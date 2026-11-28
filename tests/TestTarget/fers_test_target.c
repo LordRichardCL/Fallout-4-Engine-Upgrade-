@@ -44,14 +44,34 @@ __declspec(noinline) int dispatch(handler_fn fn, int value)
 static handler_fn const g_handlers[2] = { double_it, negate_it };
 int g_last_result;
 
+/* Phase 5 ground truth: FormID / plugin-index manipulation, written the way engine code does it
+ * (high byte = plugin index, 0xFE = light plugin, 12-bit light index and local ID). Defined after main
+ * so every address above stays unchanged. */
+unsigned plugin_index_of(unsigned formid);
+unsigned make_form_id(unsigned index, unsigned local);
+
 int main(int argc, char **argv)
 {
     int id = register_archive("Fallout4 - Textures1.ba2");
     int r = dispatch(g_handlers[argc & 1], id);
     HANDLE heap = GetProcessHeap();
     void *scratch = HeapAlloc(heap, 0, 64);
-    g_last_result = r + (scratch != NULL);
+    g_last_result = r + (scratch != NULL) + (int)plugin_index_of(make_form_id((unsigned)argc, (unsigned)id));
     HeapFree(heap, 0, scratch);
     printf("result %d\n", g_last_result);
     return 0;
+}
+
+__declspec(noinline) unsigned plugin_index_of(unsigned formid)
+{
+    if ((formid >> 24) == 0xFE)                      /* light plugin: FE xxx yyy */
+        return 0xFE000u | ((formid >> 12) & 0xFFFu);
+    return formid >> 24;                              /* full plugin index */
+}
+
+__declspec(noinline) unsigned make_form_id(unsigned index, unsigned local)
+{
+    if (index > 0xFD)                                 /* beyond the full-plugin range: light encoding */
+        return 0xFE000000u | ((index & 0xFFFu) << 12) | (local & 0xFFFu);
+    return (index << 24) | (local & 0xFFFFFFu);
 }

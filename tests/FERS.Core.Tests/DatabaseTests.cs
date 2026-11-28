@@ -22,10 +22,10 @@ public class DatabaseTests : IDisposable
     [Fact]
     public void Import_counts_match_fixture()
     {
-        Assert.Equal(8, _import.Functions);
-        Assert.Equal(8, _import.Decompiled);
+        Assert.Equal(10, _import.Functions);
+        Assert.Equal(10, _import.Decompiled);
         var summary = _db.GetSummary();
-        Assert.Equal(8, summary.FunctionCount);
+        Assert.Equal(10, summary.FunctionCount);
         Assert.Equal(Fixtures.ImageBase, summary.ImageBase);
         Assert.Equal("11.4.2", summary.GhidraVersion);
     }
@@ -79,7 +79,7 @@ public class DatabaseTests : IDisposable
         Assert.True(bySize[0].Size >= bySize[^1].Size);
         var limited = _db.Search(new FunctionQuery { Limit = 3 });
         Assert.Equal(3, limited.Rows.Count);
-        Assert.Equal(8, limited.TotalMatches);
+        Assert.Equal(10, limited.TotalMatches);
     }
 
     [Fact]

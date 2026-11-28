@@ -26,5 +26,6 @@
   <ItemGroup>
     <EmbeddedResource Include="Highlighting\*.xshd" />
     <Content Include="..\..\GhidraScripts\*.py" Link="GhidraScripts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\atlas\data\addresses\*.tsv" Link="atlas\data\addresses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

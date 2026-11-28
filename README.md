@@ -4,7 +4,7 @@ A Windows desktop tool for read-only static analysis of Fallout 4's engine, buil
 FERS uses Ghidra as its analysis engine and builds a searchable, annotatable function database
 from Ghidra's output. It does not try to replace Ghidra's decompiler.
 
-**Current release: Phase 4 (cross-references and engine subsystem discovery).**
+**Current release: Phase 5 (Atlas research support).**
 
 FERS is the executable-analysis half of **Project Atlas** (Atlas.Research), the effort to understand and extend
 Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas needs first; see [docs/ATLAS.md](docs/ATLAS.md).
@@ -14,9 +14,9 @@ Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas need
 | 1 | Windows application, executable importer, Ghidra integration | ✅ done (reworked in Phase 2) |
 | 2 | Function database and decompiler viewer | ✅ done |
 | 3 | Assembly explorer and call graph | ✅ done |
-| 4 | Cross-references and subsystem discovery | ✅ **this release** |
-| 5 | **Atlas research support**: verify documented addresses against a profile, FormID/plugin-index pattern finder, "Plugin indexing" subsystem | next |
-| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures for verified functions | planned |
+| 4 | Cross-references and subsystem discovery | ✅ done |
+| 5 | **Atlas research support**: verify documented addresses against a profile; FormID/plugin-index pattern finder | ✅ **this release** |
+| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures for verified functions | next |
 | 7 | Hook-site research (prologues, relocatable bytes, side effects) | planned |
 | later | Old Gen / Next Gen comparison (secondary target) | planned |
 
@@ -89,6 +89,27 @@ Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas need
 - The indicators are an editable **`subsystem-rules.json`** in the workspace (**Edit rules…** creates it from the commented defaults).
   The defaults are starting heuristics from publicly known engine naming. Refine them as you confirm functions, then re-run the classification.
 - Classification runs automatically after every import. Re-run it after changing tags or rules.
+
+**Atlas Research** (Project Atlas support)
+- **Address verification:** load an Atlas address database (`atlas/data/addresses/<runtime>.tsv`, found automatically) and check every
+  entry for the profile's exact runtime:
+  - *Located*: a function entry or referenced data exists at that RVA, with an independent cue (callers, references, pointers);
+  - *Weak*: it exists, but nothing references it;
+  - *Mismatch*: the middle of a function, or code where data was claimed;
+  - *Not found*;
+  - *Skipped*: a rejected entry or another runtime. Addresses are never shared between versions.
+
+  Documented entries that check out can be exported as suggested `located` rows for review. FERS never marks anything `verified`,
+  because that requires runtime observation.
+- **FormID / plugin-index patterns:** ranks functions by distinct patterns of plugin-index handling:
+  - the light prefix `0xFE000000` and runtime prefix `0xFF000000`;
+  - comparisons with `0xFE`/`0xFD`;
+  - `SHR …,0x18`, `SHL …,0x18`, `AND …,0xFFFFFF`;
+  - 12-bit light shifts and masks;
+  - accesses to `TESFile +0x370/+0x372` and the `TESDataHandler` file collections.
+
+  Every match lists its instruction; double-click to open the Assembly Explorer at it.
+  These are leads for Atlas research questions R1–R5, not proof.
 
 A **profile selector in the sidebar** drives all research views. Every view can hand the current function to the others.
 

@@ -1,0 +1,188 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using FERS.Core.Atlas;
+using FERS.Core.Data;
+using Microsoft.Win32;
+
+namespace FERS.App.Views;
+
+public partial class AtlasResearchView : UserControl
+{
+    private readonly AppState _state;
+    private IReadOnlyList<AddressCheck> _checks = Array.Empty<AddressCheck>();
+    private CancellationTokenSource? _scanCts;
+
+    public AtlasResearchView(AppState state)
+    {
+        _state = state;
+        InitializeComponent();
+        PatternLegend.ItemsSource = FormIdPatternFinder.Patterns;
+        _state.ProfileChanged += () => Dispatcher.Invoke(OnProfileChanged);
+        OnProfileChanged();
+    }
+
+    private FersDatabase? Db => _state.CurrentDatabase;
+
+    private void OnProfileChanged()
+    {
+        var profile = _state.CurrentProfile;
+        ProfileText.Text = profile?.Label ?? "";
+        _checks = Array.Empty<AddressCheck>();
+        CheckList.ItemsSource = null;
+        CandidateList.ItemsSource = null;
+        HitList.ItemsSource = null;
+        ExportButton.IsEnabled = false;
+        VerifySummary.Text = "";
+        ScanStatus.Text = Db is null ? "No analysed profile selected." : "Scan to rank functions that handle FormID plugin-index bits.";
+
+        var runtime = AtlasAddressFile.NormalizeRuntime(profile?.FileVersion);
+        RuntimeText.Text = profile is null
+            ? "No profile selected."
+            : runtime is null
+                ? "This profile's executable has no version resource, so no Atlas entry can be matched to it."
+                : $"Profile runtime {runtime} · SHA-256 {profile.Sha256}. Only entries for exactly this runtime are checked.";
+
+        // Default to the repository's database for this runtime, if it can be found.
+        if (runtime is not null && string.IsNullOrWhiteSpace(TsvPathBox.Text))
+        {
+            var dir = AtlasAddressFile.FindAddressDirectory(AppContext.BaseDirectory);
+            var candidate = dir is null ? null : Path.Combine(dir, runtime + ".tsv");
+            if (candidate is not null && File.Exists(candidate)) TsvPathBox.Text = candidate;
+        }
+    }
+
+    // ------------------------------------------------------------------ address verification
+
+    private void BrowseTsv_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Select an Atlas address database", Filter = "Atlas address database (*.tsv)|*.tsv|All files|*.*" };
+        if (dialog.ShowDialog() == true) TsvPathBox.Text = dialog.FileName;
+    }
+
+    private async void Verify_Click(object sender, RoutedEventArgs e)
+    {
+        var db = Db;
+        var profile = _state.CurrentProfile;
+        if (db is null || profile is null) { VerifySummary.Text = "Select an analysed profile in the sidebar."; return; }
+        var path = TsvPathBox.Text.Trim();
+        if (!File.Exists(path)) { VerifySummary.Text = "Choose an Atlas address database (.tsv) first."; return; }
+
+        VerifyButton.IsEnabled = false;
+        VerifySummary.Text = "Checking…";
+        try
+        {
+            var text = await File.ReadAllTextAsync(path);
+            var (entries, errors) = AtlasAddressFile.Parse(text, Path.GetFileName(path));
+            _checks = await Task.Run(() => AddressVerifier.Verify(db, entries, profile.FileVersion, profile.Sha256, profile.Name));
+            CheckList.ItemsSource = _checks;
+            var counts = _checks.GroupBy(c => c.Outcome).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}");
+            var suggested = _checks.Count(c => c.SuggestedRow is not null);
+            VerifySummary.Text = $"{_checks.Count} entr{(_checks.Count == 1 ? "y" : "ies")}: {string.Join(", ", counts)}. " +
+                                 $"{suggested} documented entr{(suggested == 1 ? "y" : "ies")} can be suggested as located." +
+                                 (errors.Count > 0 ? $"  {errors.Count} malformed line(s) ignored: {errors[0]}" : "");
+            ExportButton.IsEnabled = suggested > 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            VerifySummary.Text = "Could not read the file: " + ex.Message;
+        }
+        finally
+        {
+            VerifyButton.IsEnabled = true;
+        }
+    }
+
+    private void CheckList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CheckList.SelectedItem is not AddressCheck c)
+        {
+            CheckDetail.Text = "";
+            CheckExplorerButton.IsEnabled = CheckAssemblyButton.IsEnabled = false;
+            return;
+        }
+        CheckDetail.Text = $"{c.Entry.Id} ({c.Entry.Kind} {c.Entry.RvaHex}, {c.DocumentedStatus}, confidence {c.Entry.Confidence})\n" +
+                           $"Source: {c.Entry.Source}\nFERS: {c.Summary}" + (c.Cues.Count > 0 ? "\nCues: " + c.CuesText : "") +
+                           (c.SuggestedRow is not null ? "\nSuggested: status 'located'" : "");
+        CheckExplorerButton.IsEnabled = CheckAssemblyButton.IsEnabled = c.FunctionId is not null;
+    }
+
+    private void CheckList_MouseDoubleClick(object sender, MouseButtonEventArgs e) => CheckExplorer_Click(sender, e);
+
+    private void CheckExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if (CheckList.SelectedItem is AddressCheck { FunctionId: { } id }) _state.RequestFunction(FunctionView.Explorer, id);
+    }
+
+    private void CheckAssembly_Click(object sender, RoutedEventArgs e)
+    {
+        if (CheckList.SelectedItem is AddressCheck { FunctionId: { } id }) _state.RequestFunction(FunctionView.Assembly, id);
+    }
+
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = _state.CurrentProfile;
+        if (profile is null || _checks.Count == 0) return;
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Atlas address rows (*.tsv)|*.tsv",
+            FileName = $"suggested-located_{profile.Name}.tsv"
+        };
+        if (dialog.ShowDialog() != true) return;
+        File.WriteAllText(dialog.FileName, AddressVerifier.ToSuggestionFile(_checks, profile.Name));
+        VerifySummary.Text = $"Saved {dialog.FileName}. Review it, then replace the matching 'documented' rows in the Atlas database.";
+    }
+
+    // ------------------------------------------------------------------ FormID patterns
+
+    private async void Scan_Click(object sender, RoutedEventArgs e)
+    {
+        if (_scanCts is not null) { _scanCts.Cancel(); return; }
+        var db = Db;
+        if (db is null) return;
+        var minimum = int.TryParse(MinScoreBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) ? Math.Clamp(m, 1, 30) : 3;
+        MinScoreBox.Text = minimum.ToString(CultureInfo.InvariantCulture);
+
+        _scanCts = new CancellationTokenSource();
+        ScanButton.Content = "Cancel";
+        var token = _scanCts.Token;
+        var progress = new Progress<int>(n => ScanStatus.Text = $"Scanning… {n:N0} functions");
+        try
+        {
+            var result = await Task.Run(() => FormIdPatternFinder.Scan(db, minimum, 500, progress, token), token);
+            CandidateList.ItemsSource = result.Candidates;
+            HitList.ItemsSource = null;
+            ScanStatus.Text = $"{result.Candidates.Count:N0} candidate function(s) with score ≥ {minimum} among {result.FunctionsScanned:N0} scanned" +
+                              (result.Candidates.Count >= 500 ? " (top 500 shown)" : "") + ". Double-click to open.";
+        }
+        catch (OperationCanceledException)
+        {
+            ScanStatus.Text = "Scan cancelled.";
+        }
+        finally
+        {
+            _scanCts.Dispose();
+            _scanCts = null;
+            ScanButton.Content = "Scan all functions";
+        }
+    }
+
+    private void CandidateList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CandidateList.SelectedItem is not FormIdCandidate c) return;
+        HitList.ItemsSource = c.Hits;
+        HitsHeader.Text = $"MATCHING INSTRUCTIONS · {c.Name} · score {c.Score}";
+    }
+
+    private void CandidateList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (CandidateList.SelectedItem is FormIdCandidate c) _state.RequestFunction(FunctionView.Explorer, c.FunctionId);
+    }
+
+    private void HitList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (CandidateList.SelectedItem is FormIdCandidate c && HitList.SelectedItem is PatternHit h)
+            _state.RequestAssemblyAt(c.FunctionId, h.Address);
+    }
+}

@@ -203,6 +203,7 @@ public static class ExportImporter
         FersDatabase.SetMeta(c, tx, "report_dir", Path.GetFullPath(reportDir));
         FersDatabase.SetMeta(c, tx, "export_format_version", meta.FormatVersion.ToString());
         FersDatabase.SetMeta(c, tx, "vtable_count", vtables.ToString());
+        FersDatabase.SetMeta(c, tx, "memory_blocks", meta.MemoryBlocks is null ? null : JsonSerializer.Serialize(meta.MemoryBlocks, JsonOptions));
         FersDatabase.SetMeta(c, tx, "classified_utc", null); // classification is rebuilt after import
 
         int preserved;

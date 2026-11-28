@@ -89,6 +89,15 @@ public class GhidraIntegrationTests
         Assert.Equal("archive", db.GetClassification(reg.Id).Single(a => a.IsPrimary).SubsystemId);
         Assert.Equal("memory", db.GetClassification(main.Id).Single(a => a.IsPrimary).SubsystemId);
 
+        // Phase 5: Atlas address verification and FormID pattern finder on the stripped binary.
+        var tsv = FERS.Core.Atlas.AtlasAddressFile.Header + "\n" +
+                  "1.10.163.0\tTest::RegisterArchive\tfunction\t0x00001050\tdocumented\tmedium\ttest\t-";
+        var check = Assert.Single(FERS.Core.Atlas.AddressVerifier.Verify(db,
+            FERS.Core.Atlas.AtlasAddressFile.Parse(tsv, "t").Entries, "1.10.163.0", result.Profile.Sha256, result.Profile.Name));
+        Assert.Equal(FERS.Core.Atlas.VerificationOutcome.Located, check.Outcome);
+        var patterns = FERS.Core.Atlas.FormIdPatternFinder.Scan(db);
+        Assert.Equal(0x140001180, patterns.Candidates[0].Entry);   // make_form_id, found without symbols
+
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);
 

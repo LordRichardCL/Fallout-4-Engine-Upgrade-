@@ -50,3 +50,12 @@ Entries are never edited after the fact; corrections go in new entries.
   - `legacy/aSWMultiplexer/` (the assessed code, from `Fallout_4_Transition_Layer@605ea56`).
 - **Quarantine:** the legacy hooks are compiled out unless `ASW_ENABLE_LEGACY_HOOKS=1`. A default build installs no hook and writes no game memory. `tools/verification/legacy_quarantine_check.sh` verifies this on the real sources: it confirms the patching calls are absent by default and present with the switch on.
 - **Status changes:** none (no engine facts changed).
+
+## 2026-11-28 · RL-0006 · Research tooling: FERS Phase 5
+
+- **Change:** FERS can now:
+  - check `atlas/data/addresses/<runtime>.tsv` entries against an analysed executable and export suggested `located` rows;
+  - rank functions by FormID / plugin-index instruction patterns.
+- **Validated on:** ground-truth functions compiled from C (`tests/TestTarget`), including the stripped-binary case.
+- **Next step for R1–R5:** analyse the 1.10.163 Fallout4.exe in FERS, run *Address verification* on the seed file (FN-0001 `0x00152C90`, FN-0002 `0x058CF080`), and run the pattern scan. Record each conclusion here before changing any status.
+- **Status changes:** none (no engine facts changed).

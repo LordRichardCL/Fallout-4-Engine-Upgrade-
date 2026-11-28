@@ -57,17 +57,22 @@
                         <TextBlock Text="▦  Engine Systems" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                     </RadioButton>
 
+                    <TextBlock Text="PROJECT ATLAS" Foreground="{StaticResource FaintBrush}" FontSize="10" FontWeight="Bold" Margin="4,20,0,8"/>
+                    <RadioButton x:Name="NavAtlas" Style="{StaticResource NavButton}" Checked="Nav_Checked" Tag="atlas">
+                        <TextBlock Text="◎  Atlas Research" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+
                     <TextBlock Text="COMING NEXT" Foreground="{StaticResource FaintBrush}" FontSize="10" FontWeight="Bold" Margin="4,20,0,8"/>
                     <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
-                        <TextBlock Text="○  Version Comparison · Phase 5" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        <TextBlock Text="○  Findings Export · Phase 6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                     </RadioButton>
                     <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
-                        <TextBlock Text="○  Hook Research · Phase 6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        <TextBlock Text="○  Hook-site Research · Phase 7" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                     </RadioButton>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="4,0">
                     <Separator Background="#303B48" Margin="0,12"/>
-                    <TextBlock Text="PHASE 4 · XREFS &amp; ENGINE SYSTEMS" Foreground="{StaticResource FaintBrush}" FontSize="10"/>
+                    <TextBlock Text="PHASE 5 · ATLAS RESEARCH SUPPORT" Foreground="{StaticResource FaintBrush}" FontSize="10"/>
                     <TextBlock Text="Read-only executable workflow" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,0"/>
                 </StackPanel>
             </DockPanel>

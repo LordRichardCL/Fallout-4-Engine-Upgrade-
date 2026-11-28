@@ -50,7 +50,7 @@ public partial class AssemblyExplorerView : UserControl
 
     private FersDatabase? Db => _state.CurrentDatabase;
 
-    public Task ShowFunctionAsync(long functionId) => LoadAsync(functionId, pushHistory: true, focusAddress: null);
+    public Task ShowFunctionAsync(long functionId, long? focusAddress = null) => LoadAsync(functionId, pushHistory: true, focusAddress: focusAddress);
 
     private void OnProfileChanged()
     {

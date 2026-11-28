@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0: Phase 5 (Atlas research support)
+- Atlas Research view:
+  - verify Atlas address databases against a profile (located / weak / mismatch / not found / skipped), with exact runtime matching;
+  - export suggested `located` rows;
+  - a FormID / plugin-index pattern finder with per-instruction evidence.
+- Memory blocks are kept at import (used to check documented globals).
+- Test target gains FormID-encoding functions as ground truth; the fixture is regenerated (all earlier addresses unchanged).
+- Project Atlas consolidated into this repository (`atlas/`, `docs/atlas/`, `tools/verification/`, `legacy/aSWMultiplexer/`).
+  The legacy plugin's hooks are quarantined behind `ASW_ENABLE_LEGACY_HOOKS` (default off).
+
 ## 0.4.0: Phase 4 (cross-references and subsystem discovery)
 - Cross References view: references to any address or function (calls, data reads/writes, function pointers, data tables,
   RTTI vtable slots), referenced-string search, imported APIs with call sites.

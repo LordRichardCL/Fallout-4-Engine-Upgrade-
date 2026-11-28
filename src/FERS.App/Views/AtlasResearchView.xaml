@@ -1,0 +1,121 @@
+<UserControl x:Class="FERS.App.Views.AtlasResearchView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="20,18,20,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBlock Text="Atlas Research" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+            <TextBlock x:Name="ProfileText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <TabControl Grid.Row="1">
+            <!-- ============================================================ Address verification -->
+            <TabItem Header="Address verification">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="Browse…" Click="BrowseTsv_Click" Style="{StaticResource SmallButton}"/>
+                                    <Button x:Name="VerifyButton" Content="Check against profile" Click="Verify_Click" Style="{StaticResource SmallButton}"/>
+                                    <Button x:Name="ExportButton" Content="Export suggested rows…" Click="Export_Click" Style="{StaticResource SmallButton}" Margin="0" IsEnabled="False"/>
+                                </StackPanel>
+                                <TextBox x:Name="TsvPathBox" FontFamily="{StaticResource CodeFont}" Margin="0,2,10,2"
+                                         ToolTip="An Atlas address database, e.g. atlas\data\addresses\1.10.163.0.tsv"/>
+                            </DockPanel>
+                            <TextBlock x:Name="RuntimeText" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="Located = a function entry (or referenced data) exists at the RVA in this exact executable, with at least one independent cue (callers, references, pointers). FERS never marks anything verified: that needs runtime observation on a disposable install (docs/atlas/TESTING.md §3). Suggested rows are for review, not applied automatically."/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="VerifySummary" DockPanel.Dock="Bottom" Foreground="{StaticResource MutedBrush}" Margin="2,6,0,0" TextWrapping="Wrap"/>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="CheckExplorerButton" Content="ƒ Function Explorer" Click="CheckExplorer_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                            <Button x:Name="CheckAssemblyButton" Content="⌗ Assembly" Click="CheckAssembly_Click" Style="{StaticResource SmallButton}" Margin="0" IsEnabled="False"/>
+                        </StackPanel>
+                        <TextBox x:Name="CheckDetail" Style="{StaticResource FieldValue}" Foreground="{StaticResource MutedBrush}"/>
+                    </DockPanel>
+                    <ListView x:Name="CheckList" SelectionChanged="CheckList_SelectionChanged" MouseDoubleClick="CheckList_MouseDoubleClick">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Result" Width="90" DisplayMemberBinding="{Binding Outcome}"/>
+                                <GridViewColumn Header="Id" Width="230" DisplayMemberBinding="{Binding Id}"/>
+                                <GridViewColumn Header="Kind" Width="70" DisplayMemberBinding="{Binding Kind}"/>
+                                <GridViewColumn Header="RVA" Width="100" DisplayMemberBinding="{Binding RvaHex}"/>
+                                <GridViewColumn Header="Status in file" Width="95" DisplayMemberBinding="{Binding DocumentedStatus}"/>
+                                <GridViewColumn Header="Finding" Width="460" DisplayMemberBinding="{Binding Summary}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </DockPanel>
+            </TabItem>
+
+            <!-- ============================================================ FormID patterns -->
+            <TabItem Header="FormID / plugin-index patterns">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="3*"/>
+                        <RowDefinition Height="8"/>
+                        <RowDefinition Height="2*"/>
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <TextBlock Text="Min score" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="MinScoreBox" Width="40" Text="3" Margin="0,2,8,2"/>
+                                    <Button x:Name="ScanButton" Content="Scan all functions" Click="Scan_Click" Style="{StaticResource SmallButton}" Margin="0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="ScanStatus" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                            <ItemsControl x:Name="PatternLegend" Margin="0,6,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock FontSize="11" Foreground="{StaticResource FaintBrush}" TextWrapping="Wrap">
+                                            <Run Text="{Binding Id, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" FontFamily="{StaticResource CodeFont}"/>
+                                            <Run Text="{Binding Weight, Mode=OneWay, StringFormat='(+{0})'}"/>
+                                            <Run Text="{Binding Description, Mode=OneWay}"/>
+                                            <Run Text="{Binding Basis, Mode=OneWay, StringFormat='[{0}]'}"/>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <ListView x:Name="CandidateList" Grid.Row="1" SelectionChanged="CandidateList_SelectionChanged" MouseDoubleClick="CandidateList_MouseDoubleClick">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Score" Width="56" DisplayMemberBinding="{Binding Score}"/>
+                                <GridViewColumn Header="Entry" Width="125" DisplayMemberBinding="{Binding EntryHex}"/>
+                                <GridViewColumn Header="Function" Width="260" DisplayMemberBinding="{Binding Name}"/>
+                                <GridViewColumn Header="Patterns (strongest first)" Width="520" DisplayMemberBinding="{Binding PatternsText}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <DockPanel Grid.Row="3">
+                        <TextBlock DockPanel.Dock="Top" x:Name="HitsHeader" Text="MATCHING INSTRUCTIONS" Style="{StaticResource SectionLabel}"/>
+                        <ListView x:Name="HitList" MouseDoubleClick="HitList_MouseDoubleClick" ToolTip="Double-click to open the Assembly Explorer at this instruction">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="Address" Width="130" DisplayMemberBinding="{Binding AddressHex}"/>
+                                    <GridViewColumn Header="Pattern" Width="150" DisplayMemberBinding="{Binding PatternId}"/>
+                                    <GridViewColumn Header="Instruction" Width="420" DisplayMemberBinding="{Binding Instruction}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock Grid.Row="2" Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,8,0,0" TextWrapping="Wrap"
+                   Text="Project Atlas: docs/atlas/ in this repository. Pattern matches are leads to read (Atlas research questions R1–R5), not proof; record conclusions in Notes."/>
+    </Grid>
+</UserControl>

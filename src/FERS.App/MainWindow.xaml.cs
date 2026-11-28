@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private CallGraphView? _callGraph;
     private CrossReferencesView? _xrefs;
     private EngineSystemsView? _systems;
+    private AtlasResearchView? _atlas;
 
     public MainWindow()
     {
@@ -47,6 +48,11 @@ public partial class MainWindow : Window
                     break;
             }
         };
+        _state.AssemblyAddressRequested += (id, address) =>
+        {
+            NavAssembly.IsChecked = true;
+            _ = Assembly.ShowFunctionAsync(id, address);
+        };
         _state.AddressReferencesRequested += address =>
         {
             NavXrefs.IsChecked = true;
@@ -64,6 +70,7 @@ public partial class MainWindow : Window
     private CallGraphView CallGraph => _callGraph ??= new CallGraphView(_state);
     private CrossReferencesView Xrefs => _xrefs ??= new CrossReferencesView(_state);
     private EngineSystemsView Systems => _systems ??= new EngineSystemsView(_state);
+    private AtlasResearchView Atlas => _atlas ??= new AtlasResearchView(_state);
 
     private void ReloadProfiles(string? select)
     {
@@ -109,6 +116,9 @@ public partial class MainWindow : Window
                 break;
             case "systems":
                 ContentHost.Content = Systems;
+                break;
+            case "atlas":
+                ContentHost.Content = Atlas;
                 break;
         }
     }

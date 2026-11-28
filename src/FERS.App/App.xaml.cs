@@ -96,6 +96,11 @@ public sealed class AppState
 
     public void RequestAddressReferences(long address) => AddressReferencesRequested?.Invoke(address);
 
+    /// <summary>Raised when a view asks to open a function in the Assembly Explorer at a specific instruction.</summary>
+    public event Action<long, long>? AssemblyAddressRequested;
+
+    public void RequestAssemblyAt(long functionId, long address) => AssemblyAddressRequested?.Invoke(functionId, address);
+
     /// <summary>Raised after notes or rules change so classification-based views can refresh.</summary>
     public event Action? ClassificationChanged;
 

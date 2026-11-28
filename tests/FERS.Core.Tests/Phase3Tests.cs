@@ -133,7 +133,7 @@ public class AssemblyTests : IDisposable
 
         var db = new FersDatabase(tmp.Combine("x.db"));
         var result = ExportImporter.Import(tmp.Path, db);
-        Assert.Equal(8, result.Functions);
+        Assert.Equal(10, result.Functions);
         Assert.Equal("2", db.GetMeta("export_format_version"));
     }
 }

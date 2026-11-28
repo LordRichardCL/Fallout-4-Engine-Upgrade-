@@ -46,6 +46,19 @@ public sealed record VtableMembership(long Vtable, string Class, int Slot)
 
 public sealed partial class FersDatabase
 {
+    private static readonly System.Text.Json.JsonSerializerOptions BlockJsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower
+    };
+
+    /// <summary>Memory blocks (sections) of the analysed program, from the export metadata. Empty for older imports.</summary>
+    public IReadOnlyList<ExportMemoryBlock> GetMemoryBlocks()
+    {
+        var json = GetMeta("memory_blocks");
+        if (string.IsNullOrEmpty(json)) return Array.Empty<ExportMemoryBlock>();
+        return System.Text.Json.JsonSerializer.Deserialize<List<ExportMemoryBlock>>(json, BlockJsonOptions) ?? new List<ExportMemoryBlock>();
+    }
+
     /// <summary>
     /// Everything that refers to <paramref name="address"/>: calls and tail calls, data reads/writes, strings,
     /// function pointers taken in code, pointers stored in data tables, and vtable slots.

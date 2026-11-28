@@ -2,9 +2,9 @@
   "compiler_spec": "clangwindows",
   "executable_format": "Portable Executable (PE)",
   "executable_path": "fers_test_target.exe",
-  "executable_sha256": "e90ab67c1157a668cb0890a6f9ee299f9114f9475384206bab5a288c782120ad",
+  "executable_sha256": "0a16916ad3ca1ce96c51fee89c72a9efe08a94102d04b39a2c51c80f81c8a1ad",
   "export_seconds": 10,
-  "exported_utc": "2026-11-28T14:31:59Z",
+  "exported_utc": "2026-11-28T19:31:22Z",
   "format": "fers-export",
   "format_version": 4,
   "ghidra_version": "11.4.2",
@@ -102,7 +102,7 @@
       "write": true
     }
   ],
-  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1), PDB present. vtables.jsonl comes from labelling g_handlers (0x14002A040) as BSResource::ArchiveHandler::vftable, standing in for MSVC RTTI.",
+  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1), PDB present. vtables.jsonl comes from labelling g_handlers (0x14002A040) as BSResource::ArchiveHandler::vftable (tests/TestTarget/FersTestLabelVtable.py), standing in for MSVC RTTI.",
   "options": {
     "decompile": 1,
     "decompile_timeout": 60,
@@ -112,14 +112,14 @@
   "pointer_size": 8,
   "program_name": "fers_test_target.exe",
   "stats": {
-    "blocks": 5477,
-    "calls": 1264,
+    "blocks": 5481,
+    "calls": 1266,
     "data_refs": 1798,
-    "decompile_complete": 548,
+    "decompile_complete": 550,
     "decompile_failed": 1,
     "decompile_skipped": 0,
     "decompile_timeout": 0,
-    "functions": 8,
+    "functions": 10,
     "indirect_calls": 27,
     "vtables": 1
   }
