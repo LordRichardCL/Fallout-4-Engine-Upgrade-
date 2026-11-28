@@ -146,7 +146,10 @@ namespace
         atlas::core::AddressDatabase addresses;
         atlas::core::SignatureDatabase signatures;
         std::vector<std::string> errors;
-        const bool ok = addresses.LoadFile(addressFile, errors) & signatures.LoadFile(signatureFile, errors);
+        // Load both files even if the first fails, so every error is reported in one run.
+        const bool addressesOk = addresses.LoadFile(addressFile, errors);
+        const bool signaturesOk = signatures.LoadFile(signatureFile, errors);
+        const bool ok = addressesOk && signaturesOk;
         for (const auto& e : errors) std::printf("ERROR: %s\n", e.c_str());
         if (!ok) return 1;
         auto runtime = runtimeText ? atlas::core::RuntimeVersion::Parse(runtimeText) : atlas::core::ReadExecutableVersion(exe);
