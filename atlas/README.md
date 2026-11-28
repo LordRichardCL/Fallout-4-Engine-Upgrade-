@@ -33,6 +33,7 @@ atlas-inspect plugin    "C:\Games\Fallout 4\Data\SomeMod.esp"
 atlas-inspect loadorder "C:\Games\Fallout 4\Data" "%LOCALAPPDATA%\Fallout4\plugins.txt"
 atlas-inspect formid    FE012800
 atlas-inspect addresses atlas\data\addresses\1.10.163.0.tsv 1.10.163 TESForm::LookupByID hook
+atlas-inspect signature "C:\Games\Fallout 4\Fallout4.exe" atlas\data\signatures\1.10.163.0.tsv SomeFunction
 ```
 
 `loadorder` reads plugin headers only, never writes anything, and reports the projected runtime index of every active

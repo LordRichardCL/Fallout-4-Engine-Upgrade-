@@ -70,3 +70,36 @@ public sealed partial class FersDatabase
         return list;
     }
 }
+
+public sealed partial class FersDatabase
+{
+    /// <summary>Functions you have annotated with one of the given research statuses (e.g. "Confirmed").</summary>
+    public IReadOnlyList<(FunctionSummary Function, Annotation Note)> GetAnnotatedFunctions(IReadOnlyCollection<string> statuses)
+    {
+        var list = new List<(FunctionSummary, Annotation)>();
+        if (statuses.Count == 0) return list;
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        var names = statuses.Select((_, i) => "$s" + i).ToArray();
+        var n = 0;
+        foreach (var s in statuses) cmd.Parameters.AddWithValue(names[n++], s);
+        cmd.CommandText = $"""
+            SELECT {SummaryColumns}, a.tags, a.comment, a.notes, a.updated_utc
+            FROM annotations a JOIN functions f ON f.entry = a.entry
+            WHERE a.status IN ({string.Join(",", names)}) ORDER BY f.entry
+            """;
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var summary = ReadSummary(r);
+            string? S(int k) => r.IsDBNull(k) ? null : r.GetString(k);
+            list.Add((summary, new Annotation
+            {
+                Entry = summary.Entry, UserName = summary.UserName, Status = summary.ResearchStatus,
+                Tags = S(15), Comment = S(16), Notes = S(17),
+                UpdatedUtc = DateTime.TryParse(S(18), null, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : null
+            }));
+        }
+        return list;
+    }
+}

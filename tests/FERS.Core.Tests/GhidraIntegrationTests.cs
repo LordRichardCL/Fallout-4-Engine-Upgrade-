@@ -98,6 +98,17 @@ public class GhidraIntegrationTests
         var patterns = FERS.Core.Atlas.FormIdPatternFinder.Scan(db);
         Assert.Equal(0x140001180, patterns.Candidates[0].Entry);   // make_form_id, found without symbols
 
+        // Phase 6: findings export from a confirmed note; signature written for the C++ cross-check
+        // (CI runs: atlas-inspect signature <exe> $FERS_SIGNATURE_OUT Test::RegisterArchive 1.10.163.0).
+        db.SaveAnnotation(new Annotation { Entry = Fixtures.RegisterArchive, UserName = "Test::RegisterArchive", Status = ResearchStatuses.Confirmed });
+        var findings = FERS.Core.Atlas.FindingsExporter.Collect(db, "1.10.163.0", result.Profile.Sha256, result.Profile.Name,
+            new FERS.Core.Atlas.FindingsOptions());
+        var record = Assert.Single(findings.Records);
+        Assert.NotNull(record.BytePattern);
+        Assert.Equal("located", record.AddressStatus);
+        if (Environment.GetEnvironmentVariable("FERS_SIGNATURE_OUT") is { Length: > 0 } sigOut)
+            File.WriteAllText(sigOut, FERS.Core.Atlas.FindingsExporter.ToSignatureRows(findings));
+
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);
 

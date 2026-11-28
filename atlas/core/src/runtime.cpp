@@ -86,6 +86,35 @@ namespace atlas::core
         return std::nullopt;
     }
 
+    std::optional<std::vector<std::uint8_t>> ReadBytesAtRva(const std::filesystem::path& exe, std::uint64_t rva, std::size_t count)
+    {
+        std::ifstream in(exe, std::ios::binary);
+        if (!in) return std::nullopt;
+        unsigned char header[0x1000] = {};
+        in.read(reinterpret_cast<char*>(header), sizeof header);
+        const auto got = static_cast<std::size_t>(in.gcount());
+        auto u16 = [&](std::size_t o) -> std::uint32_t { std::uint16_t v; std::memcpy(&v, header + o, 2); return v; };
+        auto u32 = [&](std::size_t o) -> std::uint32_t { std::uint32_t v; std::memcpy(&v, header + o, 4); return v; };
+        if (got < 0x40 || u16(0) != 0x5A4D) return std::nullopt;
+        const std::size_t pe = u32(0x3C);
+        if (pe + 24 > got || u32(pe) != 0x00004550) return std::nullopt;
+        const std::uint32_t sections = u16(pe + 6);
+        std::size_t table = pe + 24 + u16(pe + 20);
+        for (std::uint32_t i = 0; i < sections; ++i, table += 40)
+        {
+            if (table + 40 > got) return std::nullopt;
+            const std::uint64_t va = u32(table + 12), rawSize = u32(table + 16), raw = u32(table + 20);
+            if (rva < va || rva + count > va + rawSize) continue;   // must be fully backed by file data
+            std::vector<std::uint8_t> bytes(count);
+            in.clear();
+            in.seekg(static_cast<std::streamoff>(raw + (rva - va)));
+            in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(count));
+            if (static_cast<std::size_t>(in.gcount()) != count) return std::nullopt;
+            return bytes;
+        }
+        return std::nullopt;
+    }
+
     std::optional<RuntimeVersion> DetectHostRuntime()
     {
 #ifdef _WIN32

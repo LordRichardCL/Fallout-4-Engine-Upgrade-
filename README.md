@@ -4,7 +4,7 @@ A Windows desktop tool for read-only static analysis of Fallout 4's engine, buil
 FERS uses Ghidra as its analysis engine and builds a searchable, annotatable function database
 from Ghidra's output. It does not try to replace Ghidra's decompiler.
 
-**Current release: Phase 5 (Atlas research support).**
+**Current release: Phase 6 (Atlas findings export).**
 
 FERS is the executable-analysis half of **Project Atlas** (Atlas.Research), the effort to understand and extend
 Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas needs first; see [docs/ATLAS.md](docs/ATLAS.md).
@@ -15,9 +15,9 @@ Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas need
 | 2 | Function database and decompiler viewer | ✅ done |
 | 3 | Assembly explorer and call graph | ✅ done |
 | 4 | Cross-references and subsystem discovery | ✅ done |
-| 5 | **Atlas research support**: verify documented addresses against a profile; FormID/plugin-index pattern finder | ✅ **this release** |
-| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures for verified functions | next |
-| 7 | Hook-site research (prologues, relocatable bytes, side effects) | planned |
+| 5 | **Atlas research support**: verify documented addresses against a profile; FormID/plugin-index pattern finder | ✅ done |
+| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures | ✅ **this release** |
+| 7 | Hook-site research (prologues, relocatable bytes, side effects) | next |
 | later | Old Gen / Next Gen comparison (secondary target) | planned |
 
 ## What it does
@@ -110,6 +110,15 @@ Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas need
 
   Every match lists its instruction; double-click to open the Assembly Explorer at it.
   These are leads for Atlas research questions R1–R5, not proof.
+- **Findings export:** functions you mark *Confirmed* in Notes are exported as:
+  - `atlas-findings.md` and `atlas-findings.json`: Atlas function records with every rule-10 field;
+  - `addresses-located.tsv`: address rows with status `located`;
+  - `signatures.tsv`: byte signatures.
+
+  *Hypothesis* notes can be included as records, but never as address rows.
+- **Byte signatures:** the shortest unique prefix of a function, in whole instructions. Call/jump displacements and address operands are
+  wildcarded **exactly**: the address in the operand is re-encoded (rel32, abs64, abs32) and only the matching bytes become `??`.
+  Atlas (`atlas-inspect signature`) checks a signature against the executable on disk, which is the hook manager's install-time check.
 
 A **profile selector in the sidebar** drives all research views. Every view can hand the current function to the others.
 

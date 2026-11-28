@@ -1,7 +1,9 @@
 #include "atlas/core/address_db.hpp"
 #include "atlas/core/runtime.hpp"
+#include "atlas/core/signatures.hpp"
 #include "atlas_test.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 
@@ -37,6 +39,7 @@ namespace
         put16(0x98, 0x20B);
         const std::size_t sec = 0x98 + 240;
         std::memcpy(&f[sec], ".rsrc", 5);
+        put32(sec + 12, 0x1000); // virtual address
         put32(sec + 16, 0x200);  // raw size
         put32(sec + 20, 0x200);  // raw pointer
         put32(0x208, 0xFEEF04BD);
@@ -128,6 +131,61 @@ TEST_CASE("malformed address files are rejected with precise errors")
     CHECK(!db.LoadText(text, "bad.tsv", errors));
     CHECK_EQ(errors.size(), static_cast<std::size_t>(6));
     CHECK(errors[0].find("bad.tsv:1: verified entries need evidence") == 0);
+}
+
+TEST_CASE("byte patterns parse, print and match with wildcards")
+{
+    const auto p = BytePattern::Parse("55 48 89 e5 E8 ?? ?? ?? ?? c3");
+    CHECK(p.has_value());
+    CHECK_EQ(p->Size(), static_cast<std::size_t>(10));
+    CHECK_EQ(p->Wildcards(), static_cast<std::size_t>(4));
+    CHECK_EQ(p->ToString(), std::string("55 48 89 E5 E8 ?? ?? ?? ?? C3"));
+    const std::uint8_t code[] = { 0x55, 0x48, 0x89, 0xE5, 0xE8, 0x12, 0x34, 0x56, 0x78, 0xC3, 0x90 };
+    CHECK(p->MatchesPrefix(code));
+    std::uint8_t patched[sizeof code];
+    std::copy(std::begin(code), std::end(code), patched);
+    patched[0] = 0xE9;   // e.g. someone else's detour already installed
+    CHECK(!p->MatchesPrefix(patched));
+    CHECK(!p->MatchesPrefix(std::span<const std::uint8_t>(code, 5)));
+    CHECK(BytePattern::Parse("488B??05").has_value());
+    CHECK(!BytePattern::Parse("?? ??").has_value());
+    CHECK(!BytePattern::Parse("4").has_value());
+    CHECK(!BytePattern::Parse("ZZ").has_value());
+}
+
+TEST_CASE("signature database checks the exact runtime, id and RVA before saying match")
+{
+    SignatureDatabase db;
+    std::vector<std::string> errors;
+    CHECK(db.LoadText("runtime\tid\trva\tpattern\tsource\n"
+                      "1.10.163.0\tTest::Fn\t0x00001050\t55 48 89 E5 E8 ?? ?? ?? ??\tFERS profile X\n", "sig.tsv", errors));
+    const std::uint8_t code[] = { 0x55, 0x48, 0x89, 0xE5, 0xE8, 1, 2, 3, 4 };
+    CHECK(db.Check(kOG, "Test::Fn", 0x1050, code) == SignatureCheck::Match);
+    CHECK(db.Check(kOG, "Test::Fn", 0x1054, code) == SignatureCheck::RvaMismatch);
+    CHECK(db.Check(kNG, "Test::Fn", 0x1050, code) == SignatureCheck::NoSignature);
+    CHECK(db.Check(kOG, "Other", 0x1050, code) == SignatureCheck::NoSignature);
+    CHECK(db.Check(kOG, "Test::Fn", 0x1050, std::span<const std::uint8_t>(code, 3)) == SignatureCheck::TooFewBytes);
+    const std::uint8_t other[] = { 0x48, 0x83, 0xEC, 0x28, 0xE8, 1, 2, 3, 4 };
+    CHECK(db.Check(kOG, "Test::Fn", 0x1050, other) == SignatureCheck::Mismatch);
+}
+
+TEST_CASE("bytes are read at an RVA through the section table")
+{
+    // Synthetic PE: one .rsrc section at RVA 0x1000 backed by file offset 0x200 (see WritePe).
+    const auto exe = WritePe(1, 10, 163, 0);
+    const auto bytes = ReadBytesAtRva(exe, 0x1008, 4);
+    CHECK(bytes.has_value());
+    CHECK((*bytes)[0] == 0xBD && (*bytes)[1] == 0x04 && (*bytes)[2] == 0xEF && (*bytes)[3] == 0xFE);   // VS_FIXEDFILEINFO signature
+    CHECK(!ReadBytesAtRva(exe, 0x0800, 4).has_value());    // not inside any section
+    CHECK(!ReadBytesAtRva(exe, 0x11FE, 4).has_value());    // runs past the raw data
+}
+
+TEST_CASE("repository signature file loads (header only until functions are confirmed)")
+{
+    SignatureDatabase db;
+    std::vector<std::string> errors;
+    CHECK(db.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "signatures" / "1.10.163.0.tsv", errors));
+    CHECK(errors.empty());
 }
 
 TEST_MAIN("Atlas.Core")

@@ -12,6 +12,7 @@
 
 #include "atlas/core/address_db.hpp"
 #include "atlas/core/runtime.hpp"
+#include "atlas/core/signatures.hpp"
 #include "atlas/formid/formid.hpp"
 #include "atlas/research/load_order.hpp"
 #include "atlas/research/plugin_file.hpp"
@@ -30,7 +31,8 @@ namespace
                   "  atlas-inspect plugin <file>\n"
                   "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
                   "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|read|call|hook]\n"
-                  "  atlas-inspect version <Fallout4.exe>");
+                  "  atlas-inspect version <Fallout4.exe>\n"
+                  "  atlas-inspect signature <Fallout4.exe> <signatures.tsv> <id> [runtime]");
         return 2;
     }
 
@@ -118,6 +120,25 @@ namespace
         return r.rva ? 0 : 3;
     }
 
+    int CmdSignature(const char* exe, const char* file, const char* id, const char* runtimeText)
+    {
+        atlas::core::SignatureDatabase db;
+        std::vector<std::string> errors;
+        const bool ok = db.LoadFile(file, errors);
+        for (const auto& e : errors) std::printf("ERROR: %s\n", e.c_str());
+        if (!ok) return 1;
+        auto runtime = runtimeText ? atlas::core::RuntimeVersion::Parse(runtimeText) : atlas::core::ReadExecutableVersion(exe);
+        if (!runtime) { std::puts("no runtime: the executable has no version resource; pass it explicitly"); return 2; }
+        const auto* e = db.Find(*runtime, id);
+        if (!e) { std::printf("no signature for '%s' on runtime %s\n", id, runtime->ToString().c_str()); return 3; }
+        const auto bytes = atlas::core::ReadBytesAtRva(exe, e->rva, e->pattern.Size());
+        if (!bytes) { std::printf("RVA 0x%08llX is not backed by file data in %s\n", static_cast<unsigned long long>(e->rva), exe); return 3; }
+        const auto result = db.Check(*runtime, id, e->rva, *bytes);
+        std::printf("signature %s @ RVA 0x%08llX (%zu bytes, %zu wildcards): %s\n", id, static_cast<unsigned long long>(e->rva),
+                    e->pattern.Size(), e->pattern.Wildcards(), atlas::core::ToString(result));
+        return result == atlas::core::SignatureCheck::Match ? 0 : 4;
+    }
+
     int CmdVersion(const char* exe)
     {
         const auto v = atlas::core::ReadExecutableVersion(exe);
@@ -138,6 +159,7 @@ int main(int argc, char** argv)
     if (cmd == "plugin") return CmdPlugin(argv[2]);
     if (cmd == "version") return CmdVersion(argv[2]);
     if (cmd == "loadorder" && argc >= 4) return CmdLoadOrder(argv[2], argv[3], argc >= 5 && std::string(argv[4]) == "--all-active");
+    if (cmd == "signature" && argc >= 5) return CmdSignature(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
     if (cmd == "addresses" && argc >= 5) return CmdAddresses(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
     return Usage();
 }

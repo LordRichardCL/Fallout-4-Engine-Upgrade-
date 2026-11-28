@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace atlas::core
 {
@@ -31,6 +32,10 @@ namespace atlas::core
 
     /// Reads the file version from a PE executable's version resource. nullopt if absent or not a PE file.
     [[nodiscard]] std::optional<RuntimeVersion> ReadExecutableVersion(const std::filesystem::path& exe);
+
+    /// Reads `count` bytes at `rva` from a PE file on disk (RVA mapped through the section table). Read-only.
+    /// nullopt if the RVA is not backed by file data or the file is not a PE executable.
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>> ReadBytesAtRva(const std::filesystem::path& exe, std::uint64_t rva, std::size_t count);
 
     /// Version of the executable hosting this process (Windows only; nullopt elsewhere).
     [[nodiscard]] std::optional<RuntimeVersion> DetectHostRuntime();

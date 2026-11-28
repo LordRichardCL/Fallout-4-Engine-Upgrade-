@@ -113,6 +113,65 @@
                     </DockPanel>
                 </Grid>
             </TabItem>
+            <!-- ============================================================ Findings export -->
+            <TabItem Header="Findings export">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
+                        <StackPanel>
+                            <WrapPanel>
+                                <CheckBox x:Name="IncludeHypothesesCheck" Content="Include Hypothesis notes (records only, never address rows)"/>
+                                <CheckBox x:Name="IncludeSignaturesCheck" Content="Generate byte signatures" IsChecked="True"/>
+                                <Button x:Name="PreviewButton" Content="Preview" Click="PreviewFindings_Click" Style="{StaticResource SmallButton}"/>
+                                <Button x:Name="ExportFindingsButton" Content="Export to folder…" Click="ExportFindings_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                            </WrapPanel>
+                            <TextBlock Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="Exports functions whose research status (Function Explorer → Notes) is Confirmed: atlas-findings.md (records with every Atlas rule-10 field, for docs/atlas/FUNCTION_DATABASE.md), atlas-findings.json, addresses-located.tsv (status 'located') and signatures.tsv (for atlas/data/signatures/). Nothing is ever exported as 'verified'."/>
+                        </StackPanel>
+                    </Border>
+                    <Border DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,8,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Generate signature" Click="Signature_Click" Style="{StaticResource SmallButton}" Margin="0"/>
+                                <TextBlock Text="SIGNATURE FOR" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                                <TextBox x:Name="SignatureTargetBox" FontFamily="{StaticResource CodeFont}" Margin="0,2,10,2"
+                                         ToolTip="Address (0x…), RVA (+0x…), FUN_… or function / research name"/>
+                            </DockPanel>
+                            <TextBox x:Name="SignatureResult" Style="{StaticResource FieldValue}"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="FindingsStatus" DockPanel.Dock="Bottom" Foreground="{StaticResource MutedBrush}" Margin="2,6,0,0" TextWrapping="Wrap"/>
+                    <ListView x:Name="FindingsList" MouseDoubleClick="FindingsList_MouseDoubleClick">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Identifier" Width="240" DisplayMemberBinding="{Binding Identifier}"/>
+                                <GridViewColumn Header="RVA" Width="100" DisplayMemberBinding="{Binding Rva}"/>
+                                <GridViewColumn Header="Research" Width="90" DisplayMemberBinding="{Binding ResearchStatus}"/>
+                                <GridViewColumn Header="Address status" Width="170" DisplayMemberBinding="{Binding AddressStatus}"/>
+                                <GridViewColumn Header="Callers" Width="60" DisplayMemberBinding="{Binding CallerCount}"/>
+                                <GridViewColumn Header="Byte signature" Width="420">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="{Binding BytePattern}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding BytePattern}" Value="{x:Null}">
+                                                                <Setter Property="Text" Value="{Binding BytePatternProblem, TargetNullValue='not generated'}"/>
+                                                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </DockPanel>
+            </TabItem>
         </TabControl>
 
         <TextBlock Grid.Row="2" Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,8,0,0" TextWrapping="Wrap"

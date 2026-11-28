@@ -61,4 +61,10 @@ jobs:
         run: |
           export FERS_GHIDRA_HEADLESS="$(ls -d ~/ghidra/ghidra_*_PUBLIC)/support/analyzeHeadless"
           export FERS_TEST_TARGET="$RUNNER_TEMP/fers_test_target.exe"
+          export FERS_SIGNATURE_OUT="$RUNNER_TEMP/signatures.tsv"
           dotnet test tests/FERS.Core.Tests -c Release --filter "FullyQualifiedName~GhidraIntegration" --logger "console;verbosity=detailed"
+      - name: Cross-check FERS signature with Atlas C++ on the real executable
+        run: |
+          cmake -S atlas -B atlas/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build atlas/build --target atlas-inspect
+          atlas/build/atlas-inspect signature "$RUNNER_TEMP/fers_test_target.exe" "$RUNNER_TEMP/signatures.tsv" Test::RegisterArchive 1.10.163.0

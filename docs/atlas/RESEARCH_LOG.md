@@ -59,3 +59,18 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Validated on:** ground-truth functions compiled from C (`tests/TestTarget`), including the stripped-binary case.
 - **Next step for R1–R5:** analyse the 1.10.163 Fallout4.exe in FERS, run *Address verification* on the seed file (FN-0001 `0x00152C90`, FN-0002 `0x058CF080`), and run the pattern scan. Record each conclusion here before changing any status.
 - **Status changes:** none (no engine facts changed).
+
+## 2026-11-28 · RL-0007 · Findings export and signatures (FERS Phase 6)
+
+- **Change:**
+  - FERS exports Confirmed notes as Atlas function records, `located` address rows and byte signatures.
+  - Atlas.Core gained the install-time signature check (`SignatureDatabase`) and `atlas-inspect signature`.
+- **Validated on:** the stripped test executable analysed by Ghidra 11.4.2. FERS produced a 21-byte signature for `register_archive` with the RIP-relative string operand wildcarded. The Atlas C++ checker reports `match` against the executable on disk, and `mismatch` after a single-byte change to a copy. This runs in CI.
+- **Note:** the workflow for promoting an address is now complete up to `located`:
+  1. FERS Address verification, or your own analysis.
+  2. Mark it *Confirmed* in Notes.
+  3. Export.
+  4. Review and merge into `atlas/data`.
+
+  `verified` still requires the runtime procedure in `TESTING.md` §3.
+- **Status changes:** none (no engine facts changed).

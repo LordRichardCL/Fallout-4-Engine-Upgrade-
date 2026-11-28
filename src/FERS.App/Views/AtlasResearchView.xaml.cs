@@ -13,6 +13,7 @@ public partial class AtlasResearchView : UserControl
     private readonly AppState _state;
     private IReadOnlyList<AddressCheck> _checks = Array.Empty<AddressCheck>();
     private CancellationTokenSource? _scanCts;
+    private FindingsResult? _findings;
 
     public AtlasResearchView(AppState state)
     {
@@ -35,6 +36,11 @@ public partial class AtlasResearchView : UserControl
         HitList.ItemsSource = null;
         ExportButton.IsEnabled = false;
         VerifySummary.Text = "";
+        _findings = null;
+        FindingsList.ItemsSource = null;
+        ExportFindingsButton.IsEnabled = false;
+        FindingsStatus.Text = "";
+        SignatureResult.Text = "";
         ScanStatus.Text = Db is null ? "No analysed profile selected." : "Scan to rank functions that handle FormID plugin-index bits.";
 
         var runtime = AtlasAddressFile.NormalizeRuntime(profile?.FileVersion);
@@ -178,6 +184,88 @@ public partial class AtlasResearchView : UserControl
     private void CandidateList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (CandidateList.SelectedItem is FormIdCandidate c) _state.RequestFunction(FunctionView.Explorer, c.FunctionId);
+    }
+
+    // ------------------------------------------------------------------ findings export
+
+    private async void PreviewFindings_Click(object sender, RoutedEventArgs e)
+    {
+        var db = Db;
+        var profile = _state.CurrentProfile;
+        if (db is null || profile is null) { FindingsStatus.Text = "Select an analysed profile in the sidebar."; return; }
+        var options = new FindingsOptions
+        {
+            IncludeHypotheses = IncludeHypothesesCheck.IsChecked == true,
+            IncludeSignatures = IncludeSignaturesCheck.IsChecked == true
+        };
+        PreviewButton.IsEnabled = false;
+        var progress = new Progress<string>(stage => FindingsStatus.Text = stage + "…");
+        try
+        {
+            _findings = await Task.Run(() => FindingsExporter.Collect(db, profile.FileVersion, profile.Sha256, profile.Name, options, progress));
+            FindingsList.ItemsSource = _findings.Records;
+            var located = _findings.Records.Count(r => r.AddressStatus == "located");
+            var signed = _findings.Records.Count(r => r.BytePattern is not null);
+            FindingsStatus.Text = $"{_findings.Records.Count} record(s): {located} address row(s) as 'located', {signed} unique signature(s)." +
+                                  (_findings.Warnings.Count > 0 ? "  " + string.Join("  ", _findings.Warnings) : "");
+            ExportFindingsButton.IsEnabled = _findings.Records.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            FindingsStatus.Text = "Export preview failed: " + ex.Message;
+        }
+        finally
+        {
+            PreviewButton.IsEnabled = true;
+        }
+    }
+
+    private void ExportFindings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_findings is null) return;
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Choose a folder for the Atlas findings files",
+            UseDescriptionForTitle = true
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        var dir = dialog.SelectedPath;
+        File.WriteAllText(Path.Combine(dir, "atlas-findings.md"), FindingsExporter.ToMarkdown(_findings));
+        File.WriteAllText(Path.Combine(dir, "atlas-findings.json"), FindingsExporter.ToJson(_findings));
+        File.WriteAllText(Path.Combine(dir, "addresses-located.tsv"), FindingsExporter.ToAddressRows(_findings));
+        File.WriteAllText(Path.Combine(dir, "signatures.tsv"), FindingsExporter.ToSignatureRows(_findings));
+        FindingsStatus.Text = $"Wrote atlas-findings.md, atlas-findings.json, addresses-located.tsv and signatures.tsv to {dir}. " +
+                              "Review them before merging into docs/atlas and atlas/data.";
+    }
+
+    private void FindingsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindingsList.SelectedItem is FunctionRecord r) _state.RequestFunction(FunctionView.Explorer, r.FunctionId);
+    }
+
+    private async void Signature_Click(object sender, RoutedEventArgs e)
+    {
+        var db = Db;
+        var text = SignatureTargetBox.Text.Trim();
+        if (db is null || text.Length == 0) return;
+        SignatureResult.Text = "Indexing code and searching…";
+        try
+        {
+            var result = await Task.Run<(FunctionSummary? Function, ByteSignature? Signature)>(() =>
+            {
+                var f = FunctionResolver.Resolve(db, text, FunctionResolver.ImageBase(db));
+                return f is null ? (null, null) : (f, SignatureGenerator.ForFunction(db, CodeIndex.Build(db), f.Id));
+            });
+            if (result.Function is null) { SignatureResult.Text = $"\"{text}\" is not a function in this profile."; return; }
+            var sig = result.Signature!;
+            SignatureResult.Text = $"{result.Function.DisplayName} {sig.EntryHex} (RVA {result.Function.RvaHex}): " +
+                                   (sig.Unique ? $"unique, {sig.Length} bytes, {sig.Wildcards} wildcard(s)\n{sig.Pattern}"
+                                               : $"{sig.Problem}\n{sig.Pattern}");
+        }
+        catch (Exception ex)
+        {
+            SignatureResult.Text = "Signature failed: " + ex.Message;
+        }
     }
 
     private void HitList_MouseDoubleClick(object sender, MouseButtonEventArgs e)

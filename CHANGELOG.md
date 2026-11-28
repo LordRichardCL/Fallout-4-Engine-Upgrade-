@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0: Phase 6 (Atlas findings export)
+- Findings export from research notes: Atlas function records (Markdown + JSON, every rule-10 field), `located` address rows
+  (Confirmed only), and signature rows. Hypotheses are records only; nothing is ever exported as `verified`.
+- Byte signature generator: exact wildcarding of relocation-sensitive bytes, shortest unique prefix, uniqueness over all function code.
+- Atlas: `atlas::core::BytePattern` / `SignatureDatabase` (install-time check), `ReadBytesAtRva`,
+  `atlas-inspect signature`, and `atlas/data/signatures/`.
+- CI cross-checks a FERS-generated signature with the Atlas C++ checker on the real test executable.
+
 ## 0.5.0: Phase 5 (Atlas research support)
 - Atlas Research view:
   - verify Atlas address databases against a profile (located / weak / mismatch / not found / skipped), with exact runtime matching;
