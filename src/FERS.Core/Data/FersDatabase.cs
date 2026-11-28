@@ -370,7 +370,7 @@ public sealed partial class FersDatabase
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
-            SELECT c.call_site, c.callee_entry, f.id, COALESCE(NULLIF(a.user_name,''), f.name), c.kind
+            SELECT c.call_site, c.callee_entry, f.id, COALESCE(NULLIF(a.user_name,''), f.name, c.callee_name), c.kind
             FROM calls c
             LEFT JOIN functions f ON f.id = c.callee_id
             LEFT JOIN annotations a ON a.entry = f.entry

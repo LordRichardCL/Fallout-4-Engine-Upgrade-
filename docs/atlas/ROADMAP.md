@@ -23,7 +23,7 @@ The original FERS phases 5–7 are re-ordered so that FERS answers Atlas questio
 |---|---|---|
 | 5 ✅ | Old Gen / Next Gen comparison | **Atlas research support (done):** import `atlas/data/addresses/*.tsv` and check each entry against a profile (function at that RVA? signature shape? callers?), producing `located` evidence. A **FormID-pattern finder** flags instructions and functions that manipulate plugin-index bits (`SHR …,0x18`, `AND …,0xFFFFFF`, `0xFE`/`0xFF` comparisons, `0xFE000000`, `SHR …,0xC` + `AND …,0xFFF`), plus accesses to `+0x370`/`+0x372`/`+0xFC0`/`+0xFD8`. A new "Plugin indexing" subsystem. |
 | 6 ✅ | Hook research and signatures | **Findings export (done):** Atlas function records (all rule-10 fields) and address TSV rows from FERS annotations; byte signatures for verified functions (used by the hook manager's install-time check) |
-| 7 | Export | Hook-site research (prologues, relocatable bytes, side effects) for A3 |
+| 7 ✅ | Export | Hook-site research (prologues, relocatable bytes, side effects) for A3 |
 | later | — | Old Gen / Next Gen comparison (secondary target; never weakens Old Gen) |
 
 ## §R — Reverse-engineering research plan (Atlas Phase 1)

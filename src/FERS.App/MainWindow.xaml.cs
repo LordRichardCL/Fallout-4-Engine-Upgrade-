@@ -42,6 +42,13 @@ public partial class MainWindow : Window
                     NavCallGraph.IsChecked = true;
                     _ = CallGraph.ShowFunctionAsync(id);
                     break;
+                case FunctionView.HookSites:
+                    if (_state.CurrentDatabase?.FindById(id) is { } f)
+                    {
+                        NavAtlas.IsChecked = true;
+                        Atlas.ShowHookSites(f.EntryHex);
+                    }
+                    break;
                 case FunctionView.CrossReferences:
                     NavXrefs.IsChecked = true;
                     _ = Xrefs.ShowFunctionAsync(id);

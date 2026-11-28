@@ -50,13 +50,18 @@ int g_last_result;
 unsigned plugin_index_of(unsigned formid);
 unsigned make_form_id(unsigned index, unsigned local);
 
+/* Phase 7 ground truth: a function whose loop branches back INTO its first 5 bytes, so an entry detour
+ * there would be unsafe. Written in assembly so the compiler cannot move the loop label. */
+unsigned loop_into_prologue(unsigned v);
+
 int main(int argc, char **argv)
 {
     int id = register_archive("Fallout4 - Textures1.ba2");
     int r = dispatch(g_handlers[argc & 1], id);
     HANDLE heap = GetProcessHeap();
     void *scratch = HeapAlloc(heap, 0, 64);
-    g_last_result = r + (scratch != NULL) + (int)plugin_index_of(make_form_id((unsigned)argc, (unsigned)id));
+    g_last_result = r + (scratch != NULL) + (int)plugin_index_of(make_form_id((unsigned)argc, (unsigned)id))
+                    + (int)loop_into_prologue((unsigned)argc);
     HeapFree(heap, 0, scratch);
     printf("result %d\n", g_last_result);
     return 0;
@@ -74,4 +79,16 @@ __declspec(noinline) unsigned make_form_id(unsigned index, unsigned local)
     if (index > 0xFD)                                 /* beyond the full-plugin range: light encoding */
         return 0xFE000000u | ((index & 0xFFFu) << 12) | (local & 0xFFFu);
     return (index << 24) | (local & 0xFFFFFFu);
+}
+
+/* xor eax,eax (2 bytes) ; 1: inc eax ; shr ecx,1 ; jnz 1b ; ret  -- the jnz targets entry+2. */
+__attribute__((naked, noinline)) unsigned loop_into_prologue(unsigned v)
+{
+    __asm__ volatile(
+        "xorl %eax, %eax\n"
+        "1:\n"
+        "incl %eax\n"
+        "shrl $1, %ecx\n"
+        "jnz 1b\n"
+        "ret\n");
 }

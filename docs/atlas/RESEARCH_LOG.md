@@ -74,3 +74,20 @@ Entries are never edited after the fact; corrections go in new entries.
 
   `verified` still requires the runtime procedure in `TESTING.md` §3.
 - **Status changes:** none (no engine facts changed).
+
+## 2026-11-28 · RL-0008 · Hook-site research and the hook gate (FERS Phase 7)
+
+- **Change:**
+  - FERS analyses hook sites per function: entry detours, call sites, pointer swaps, registers and side effects.
+  - Atlas.Core has `EvaluateHook`: a verified address, a recorded signature and matching bytes, or refused.
+- **Validated on:** ground truth in `tests/TestTarget`:
+  - `loop_into_prologue` branches into its own first 5 bytes; both detours are reported unsafe and its call site is recommended;
+  - `register_archive` has a clean prologue;
+  - `archive_checksum` has a relative `JZ` within 14 bytes;
+  - `__main` has a RIP-relative `CMP` within 14 bytes;
+  - `double_it` is shorter than 14 bytes and has a vtable slot in read-only `.rdata`.
+
+  The hook gate allows a demo verified row only while the executable's bytes match, and refuses every entry of the real seed database.
+- **Found and fixed:** outgoing calls to imports were displayed as "(no function at target)" because the import name stored since Phase 4 was not read back.
+- **Next:** with Fallout4.exe analysed, run Hook sites on FN-0001 once it is `located`. Its call-site list is likely the safest first A3 diagnostic, since it observes selected callers without patching the lookup itself.
+- **Status changes:** none (no engine facts changed).

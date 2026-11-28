@@ -13,6 +13,7 @@
 #include "atlas/core/address_db.hpp"
 #include "atlas/core/runtime.hpp"
 #include "atlas/core/signatures.hpp"
+#include "atlas/core/hook_gate.hpp"
 #include "atlas/formid/formid.hpp"
 #include "atlas/research/load_order.hpp"
 #include "atlas/research/plugin_file.hpp"
@@ -32,7 +33,8 @@ namespace
                   "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
                   "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|read|call|hook]\n"
                   "  atlas-inspect version <Fallout4.exe>\n"
-                  "  atlas-inspect signature <Fallout4.exe> <signatures.tsv> <id> [runtime]");
+                  "  atlas-inspect signature <Fallout4.exe> <signatures.tsv> <id> [runtime]\n"
+                  "  atlas-inspect hookgate <Fallout4.exe> <addresses.tsv> <signatures.tsv> <id> [runtime]");
         return 2;
     }
 
@@ -139,6 +141,27 @@ namespace
         return result == atlas::core::SignatureCheck::Match ? 0 : 4;
     }
 
+    int CmdHookGate(const char* exe, const char* addressFile, const char* signatureFile, const char* id, const char* runtimeText)
+    {
+        atlas::core::AddressDatabase addresses;
+        atlas::core::SignatureDatabase signatures;
+        std::vector<std::string> errors;
+        const bool ok = addresses.LoadFile(addressFile, errors) & signatures.LoadFile(signatureFile, errors);
+        for (const auto& e : errors) std::printf("ERROR: %s\n", e.c_str());
+        if (!ok) return 1;
+        auto runtime = runtimeText ? atlas::core::RuntimeVersion::Parse(runtimeText) : atlas::core::ReadExecutableVersion(exe);
+        if (!runtime) { std::puts("no runtime: the executable has no version resource; pass it explicitly"); return 2; }
+        const auto* sig = signatures.Find(*runtime, id);
+        const auto* addr = addresses.Find(*runtime, id);
+        const std::size_t count = sig ? sig->pattern.Size() : 16;
+        std::vector<std::uint8_t> bytes;
+        if (addr)
+            if (const auto read = atlas::core::ReadBytesAtRva(exe, addr->rva, count)) bytes = *read;
+        const auto d = atlas::core::EvaluateHook(addresses, signatures, *runtime, id, bytes);
+        std::printf("hook gate for %s on %s: %s (%s)\n", id, runtime->ToString().c_str(), d.allowed ? "ALLOWED" : "REFUSED", d.reason.c_str());
+        return d.allowed ? 0 : 5;
+    }
+
     int CmdVersion(const char* exe)
     {
         const auto v = atlas::core::ReadExecutableVersion(exe);
@@ -159,6 +182,7 @@ int main(int argc, char** argv)
     if (cmd == "plugin") return CmdPlugin(argv[2]);
     if (cmd == "version") return CmdVersion(argv[2]);
     if (cmd == "loadorder" && argc >= 4) return CmdLoadOrder(argv[2], argv[3], argc >= 5 && std::string(argv[4]) == "--all-active");
+    if (cmd == "hookgate" && argc >= 6) return CmdHookGate(argv[2], argv[3], argv[4], argv[5], argc >= 7 ? argv[6] : nullptr);
     if (cmd == "signature" && argc >= 5) return CmdSignature(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
     if (cmd == "addresses" && argc >= 5) return CmdAddresses(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
     return Usage();

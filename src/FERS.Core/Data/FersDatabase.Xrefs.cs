@@ -198,3 +198,26 @@ public sealed partial class FersDatabase
         return list;
     }
 }
+
+public sealed partial class FersDatabase
+{
+    /// <summary>Calls and jumps from OTHER functions that land inside this function's body (not at its entry).</summary>
+    public IReadOnlyList<(long Target, string Kind, string From)> GetBranchesIntoBody(long functionId, long entry, long maxAddress)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT c.callee_entry, c.kind, COALESCE(NULLIF(an.user_name,''), f.name) FROM calls c
+            JOIN functions f ON f.id = c.caller_id LEFT JOIN annotations an ON an.entry = f.entry
+            WHERE c.callee_entry > $entry AND c.callee_entry <= $max AND c.caller_id <> $id AND c.kind <> 'external'
+            ORDER BY c.callee_entry
+            """;
+        cmd.Parameters.AddWithValue("$entry", entry);
+        cmd.Parameters.AddWithValue("$max", maxAddress);
+        cmd.Parameters.AddWithValue("$id", functionId);
+        var list = new List<(long, string, string)>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+        return list;
+    }
+}

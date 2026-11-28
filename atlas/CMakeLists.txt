@@ -20,7 +20,7 @@ add_library(atlas_formid formid/src/formid.cpp)
 target_include_directories(atlas_formid PUBLIC formid/include)
 
 # Atlas.Core - runtime/version identification and the version-specific address database.
-add_library(atlas_core core/src/address_db.cpp core/src/runtime.cpp core/src/signatures.cpp)
+add_library(atlas_core core/src/address_db.cpp core/src/runtime.cpp core/src/signatures.cpp core/src/hook_gate.cpp)
 target_include_directories(atlas_core PUBLIC core/include)
 
 # Atlas.Diagnostics - structured [ATLAS] logging with per-channel switches (no hooks).

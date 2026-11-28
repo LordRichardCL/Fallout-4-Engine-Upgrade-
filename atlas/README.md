@@ -34,6 +34,7 @@ atlas-inspect loadorder "C:\Games\Fallout 4\Data" "%LOCALAPPDATA%\Fallout4\plugi
 atlas-inspect formid    FE012800
 atlas-inspect addresses atlas\data\addresses\1.10.163.0.tsv 1.10.163 TESForm::LookupByID hook
 atlas-inspect signature "C:\Games\Fallout 4\Fallout4.exe" atlas\data\signatures\1.10.163.0.tsv SomeFunction
+atlas-inspect hookgate  "C:\Games\Fallout 4\Fallout4.exe" atlas\data\addresses\1.10.163.0.tsv atlas\data\signatures\1.10.163.0.tsv SomeFunction
 ```
 
 `loadorder` reads plugin headers only, never writes anything, and reports the projected runtime index of every active

@@ -1,4 +1,5 @@
 #include "atlas/core/address_db.hpp"
+#include "atlas/core/hook_gate.hpp"
 #include "atlas/core/runtime.hpp"
 #include "atlas/core/signatures.hpp"
 #include "atlas_test.hpp"
@@ -186,6 +187,49 @@ TEST_CASE("repository signature file loads (header only until functions are conf
     std::vector<std::string> errors;
     CHECK(db.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "signatures" / "1.10.163.0.tsv", errors));
     CHECK(errors.empty());
+}
+
+TEST_CASE("hook gate needs a verified address AND a matching signature")
+{
+    AddressDatabase addresses;
+    SignatureDatabase signatures;
+    std::vector<std::string> errors;
+    CHECK(addresses.LoadText(
+        "1.10.163.0\tTest::Verified\tfunction\t0x1050\tverified\thigh\tFERS + x64dbg\ttrace RL-9999\n"
+        "1.10.163.0\tTest::Documented\tfunction\t0x2000\tdocumented\tmedium\tF4SE\t-\n"
+        "1.10.163.0\tTest::NoSignature\tfunction\t0x3000\tverified\thigh\tFERS\ttrace\n", "a", errors));
+    CHECK(signatures.LoadText(
+        "1.10.163.0\tTest::Verified\t0x1050\t55 56 48 83 EC 28\tFERS\n"
+        "1.10.163.0\tTest::Documented\t0x2000\t55 48 89 E5\tFERS\n", "s", errors));
+    const std::uint8_t good[] = { 0x55, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x90 };
+    const std::uint8_t patched[] = { 0xE9, 0x00, 0x00, 0x00, 0x00, 0x28, 0x90 };
+
+    auto d = EvaluateHook(addresses, signatures, kOG, "Test::Verified", good);
+    CHECK(d.allowed && d.rva == 0x1050u);
+
+    d = EvaluateHook(addresses, signatures, kOG, "Test::Verified", patched);
+    CHECK(!d.allowed && d.reason == "signature: mismatch");
+
+    d = EvaluateHook(addresses, signatures, kOG, "Test::Documented", good);
+    CHECK(!d.allowed && d.reason.find("address policy") == 0 && d.reason.find("requires verified") != std::string::npos);
+
+    d = EvaluateHook(addresses, signatures, kOG, "Test::NoSignature", good);
+    CHECK(!d.allowed && d.reason == "signature: no signature recorded");
+
+    d = EvaluateHook(addresses, signatures, kNG, "Test::Verified", good);
+    CHECK(!d.allowed && d.reason.find("another runtime") != std::string::npos);
+}
+
+TEST_CASE("hook gate refuses everything in the repository seed data")
+{
+    AddressDatabase addresses;
+    SignatureDatabase signatures;
+    std::vector<std::string> errors;
+    CHECK(addresses.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "addresses" / "1.10.163.0.tsv", errors));
+    CHECK(signatures.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "signatures" / "1.10.163.0.tsv", errors));
+    const std::uint8_t any[64] = {};
+    for (const auto& e : addresses.Entries())
+        CHECK(!EvaluateHook(addresses, signatures, e.runtime, e.id, any).allowed);   // nothing is verified yet
 }
 
 TEST_MAIN("Atlas.Core")

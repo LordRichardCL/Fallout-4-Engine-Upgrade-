@@ -113,6 +113,29 @@
                     </DockPanel>
                 </Grid>
             </TabItem>
+            <!-- ============================================================ Hook sites -->
+            <TabItem Header="Hook sites">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="Analyse" Click="HookSites_Click" Style="{StaticResource SmallButton}"/>
+                                    <Button Content="Copy report" Click="CopyHookReport_Click" Style="{StaticResource SmallButton}" Margin="0"/>
+                                </StackPanel>
+                                <TextBlock Text="FUNCTION" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                                <TextBox x:Name="HookTargetBox" FontFamily="{StaticResource CodeFont}" Margin="0,2,10,2" KeyDown="HookTargetBox_KeyDown"
+                                         ToolTip="Address (0x…), RVA (+0x…), FUN_… or function / research name"/>
+                            </DockPanel>
+                            <TextBlock Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="Static research for Atlas A3: entry detours (5-byte rel32 and 14-byte absolute) with the instructions they would relocate, branches into the patched bytes, call sites (Write5Call), vtable and data pointers, argument registers read by the entry block, and side effects. Research input only: Atlas hooks require status 'verified' and a matching signature (atlas-inspect hookgate)."/>
+                        </StackPanel>
+                    </Border>
+                    <TextBox x:Name="HookReportBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{StaticResource CodeFont}" FontSize="12"
+                             Background="{StaticResource CodeBrush}" BorderThickness="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Margin="0"/>
+                </DockPanel>
+            </TabItem>
+
             <!-- ============================================================ Findings export -->
             <TabItem Header="Findings export">
                 <DockPanel>
@@ -125,7 +148,7 @@
                                 <Button x:Name="ExportFindingsButton" Content="Export to folder…" Click="ExportFindings_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
                             </WrapPanel>
                             <TextBlock Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
-                                       Text="Exports functions whose research status (Function Explorer → Notes) is Confirmed: atlas-findings.md (records with every Atlas rule-10 field, for docs/atlas/FUNCTION_DATABASE.md), atlas-findings.json, addresses-located.tsv (status 'located') and signatures.tsv (for atlas/data/signatures/). Nothing is ever exported as 'verified'."/>
+                                       Text="Exports functions whose research status (Function Explorer → Notes) is Confirmed: atlas-findings.md (records with every Atlas rule-10 field, for docs/atlas/FUNCTION_DATABASE.md), atlas-findings.json, addresses-located.tsv (status 'located'), signatures.tsv (for atlas/data/signatures/) and hook-sites.md. Nothing is ever exported as 'verified'."/>
                         </StackPanel>
                     </Border>
                     <Border DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,8,0,0">

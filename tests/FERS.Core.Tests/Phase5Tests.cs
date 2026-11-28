@@ -170,7 +170,7 @@ public class FormIdPatternTests : IDisposable
     public void FormId_functions_rank_first_with_their_evidence()
     {
         var result = FormIdPatternFinder.Scan(_db);
-        Assert.Equal(10, result.FunctionsScanned);
+        Assert.Equal(11, result.FunctionsScanned);
         Assert.Equal(new[] { "make_form_id", "plugin_index_of" }, result.Candidates.Take(2).Select(c => c.Name));
 
         var make = result.Candidates[0];
@@ -183,7 +183,7 @@ public class FormIdPatternTests : IDisposable
         var index = result.Candidates[1];
         Assert.Equal(4, index.Score);
         Assert.Equal(new[] { "light-compare", "index-extract", "light-index" }, index.Patterns);
-        Assert.Contains(index.Hits, h => h.Instruction == "SHR EAX,0x18" && h.Address == 0x140001166);
+        Assert.Contains(index.Hits, h => h.Instruction == "SHR EAX,0x18" && h.Address == 0x140001176);
     }
 
     [Fact]

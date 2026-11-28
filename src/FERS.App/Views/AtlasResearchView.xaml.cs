@@ -234,8 +234,51 @@ public partial class AtlasResearchView : UserControl
         File.WriteAllText(Path.Combine(dir, "atlas-findings.json"), FindingsExporter.ToJson(_findings));
         File.WriteAllText(Path.Combine(dir, "addresses-located.tsv"), FindingsExporter.ToAddressRows(_findings));
         File.WriteAllText(Path.Combine(dir, "signatures.tsv"), FindingsExporter.ToSignatureRows(_findings));
-        FindingsStatus.Text = $"Wrote atlas-findings.md, atlas-findings.json, addresses-located.tsv and signatures.tsv to {dir}. " +
+        if (Db is { } db)
+            File.WriteAllText(Path.Combine(dir, "hook-sites.md"),
+                HookSiteAnalyzer.ToMarkdown(_findings.Records.Select(r => HookSiteAnalyzer.Analyze(db, r.FunctionId))));
+        FindingsStatus.Text = $"Wrote atlas-findings.md, atlas-findings.json, addresses-located.tsv, signatures.tsv and hook-sites.md to {dir}. " +
                               "Review them before merging into docs/atlas and atlas/data.";
+    }
+
+    // ------------------------------------------------------------------ hook sites
+
+    private void HookTargetBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) HookSites_Click(sender, e);
+    }
+
+    private async void HookSites_Click(object sender, RoutedEventArgs e)
+    {
+        var db = Db;
+        var text = HookTargetBox.Text.Trim();
+        if (db is null || text.Length == 0) return;
+        HookReportBox.Text = "Analysing…";
+        try
+        {
+            var report = await Task.Run(() =>
+            {
+                var f = FunctionResolver.Resolve(db, text, FunctionResolver.ImageBase(db));
+                return f is null ? null : HookSiteAnalyzer.Analyze(db, f.Id);
+            });
+            HookReportBox.Text = report is null ? $"\"{text}\" is not a function in this profile." : HookSiteAnalyzer.ToText(report);
+        }
+        catch (Exception ex)
+        {
+            HookReportBox.Text = "Analysis failed: " + ex.Message;
+        }
+    }
+
+    private void CopyHookReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(HookReportBox.Text)) Clipboard.SetText(HookReportBox.Text);
+    }
+
+    /// <summary>Lets other views open a function's hook-site report.</summary>
+    public void ShowHookSites(string target)
+    {
+        HookTargetBox.Text = target;
+        HookSites_Click(this, new RoutedEventArgs());
     }
 
     private void FindingsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)

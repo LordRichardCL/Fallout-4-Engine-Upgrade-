@@ -4,7 +4,7 @@ A Windows desktop tool for read-only static analysis of Fallout 4's engine, buil
 FERS uses Ghidra as its analysis engine and builds a searchable, annotatable function database
 from Ghidra's output. It does not try to replace Ghidra's decompiler.
 
-**Current release: Phase 6 (Atlas findings export).**
+**Current release: Phase 7 (hook-site research).**
 
 FERS is the executable-analysis half of **Project Atlas** (Atlas.Research), the effort to understand and extend
 Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas needs first; see [docs/ATLAS.md](docs/ATLAS.md).
@@ -16,8 +16,8 @@ Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas need
 | 3 | Assembly explorer and call graph | ✅ done |
 | 4 | Cross-references and subsystem discovery | ✅ done |
 | 5 | **Atlas research support**: verify documented addresses against a profile; FormID/plugin-index pattern finder | ✅ done |
-| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures | ✅ **this release** |
-| 7 | Hook-site research (prologues, relocatable bytes, side effects) | next |
+| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures | ✅ done |
+| 7 | **Hook-site research**: entry detours, call sites, pointers, registers, side effects; Atlas hook gate | ✅ **this release** |
 | later | Old Gen / Next Gen comparison (secondary target) | planned |
 
 ## What it does
@@ -119,6 +119,17 @@ Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas need
 - **Byte signatures:** the shortest unique prefix of a function, in whole instructions. Call/jump displacements and address operands are
   wildcarded **exactly**: the address in the operand is re-encoded (rel32, abs64, abs32) and only the matching bytes become `??`.
   Atlas (`atlas-inspect signature`) checks a signature against the executable on disk, which is the hook manager's install-time check.
+- **Hook sites** (also ⚓ in the Function Explorer header): static research for Atlas phase A3.
+  - **Entry detours** (5-byte JMP rel32 to a nearby trampoline, and 14-byte absolute JMP). Each lists the instructions it would relocate,
+    flagging RIP-relative operands, relative branches and control leaving the function. It is **unsafe** when anything jumps into the
+    patched bytes (taken/jump/switch edges, branch targets, or branches from other functions) or when the function is shorter than the patch.
+  - **Call sites:** `CALL rel32` → Write5Call (recommended), tail `JMP rel32`, short branches (unsafe).
+  - **Pointer swaps:** vtable slots and data pointers, flagging read-only pages.
+  - **Entry-block registers:** argument registers read before being written, callee-saved pushes, stack allocation, frame pointer.
+  - **Side effects:** globals written, imports, synchronisation calls, indirect calls.
+  - `hook-sites.md` is included in the findings export.
+  - Atlas's **hook gate** (`atlas::core::EvaluateHook`, `atlas-inspect hookgate`) is the one decision a future hook installer needs.
+    It allows a hook only for a `verified` address with a recorded signature that matches the bytes in the executable.
 
 A **profile selector in the sidebar** drives all research views. Every view can hand the current function to the others.
 

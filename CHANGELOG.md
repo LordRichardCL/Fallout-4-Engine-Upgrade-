@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0: Phase 7 (hook-site research)
+- Hook-site analyser and Atlas Research → Hook sites tab:
+  - entry detours (5/14 bytes) with relocation flags and branch-into-patch detection;
+  - call-site (Write5Call) and pointer-swap candidates;
+  - entry-block register usage and side effects;
+  - `hook-sites.md` in the findings export.
+- Atlas.Core hook gate (`EvaluateHook`, `atlas-inspect hookgate`): verified address + recorded signature + matching bytes, or refused.
+- Fix: outgoing calls to imports now show the import name (e.g. `KERNEL32.DLL::HeapAlloc`) instead of "(no function at target)";
+  this also corrects callee names in the Calls tab and the findings export.
+- Test target gains `loop_into_prologue` (naked asm, branch into its own first 5 bytes) as ground truth.
+
 ## 0.6.0: Phase 6 (Atlas findings export)
 - Findings export from research notes: Atlas function records (Markdown + JSON, every rule-10 field), `located` address rows
   (Confirmed only), and signature rows. Hypotheses are records only; nothing is ever exported as `verified`.

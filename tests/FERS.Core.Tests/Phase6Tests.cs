@@ -100,7 +100,7 @@ public class FindingsExportTests : IDisposable
             Entry = Fixtures.RegisterArchive, UserName = "Test::RegisterArchive", Status = ResearchStatuses.Confirmed,
             Tags = "archive", Notes = "Registers an archive by name."
         });
-        _db.SaveAnnotation(new Annotation { Entry = 0x140001180, UserName = "Test::MakeFormId", Status = ResearchStatuses.Hypothesis });
+        _db.SaveAnnotation(new Annotation { Entry = 0x140001190, UserName = "Test::MakeFormId", Status = ResearchStatuses.Hypothesis });
         _db.SaveAnnotation(new Annotation { Entry = Fixtures.Main, Comment = "no status: never exported" });
     }
 

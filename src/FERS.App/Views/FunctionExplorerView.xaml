@@ -127,9 +127,10 @@
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,-30">
                                 <Button Content="⬡ Call graph" Click="OpenCallGraph_Click" Style="{StaticResource SmallButton}" ToolTip="Show callers and callees of this function"/>
                                 <Button Content="⌗ Control flow" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" ToolTip="Open in the Assembly Explorer"/>
-                                <Button Content="⇄ Xrefs" Click="OpenXrefs_Click" Style="{StaticResource SmallButton}" Margin="0" ToolTip="Everything that references this function"/>
+                                <Button Content="⇄ Xrefs" Click="OpenXrefs_Click" Style="{StaticResource SmallButton}" ToolTip="Everything that references this function"/>
+                                <Button Content="⚓ Hook sites" Click="OpenHookSites_Click" Style="{StaticResource SmallButton}" Margin="0" ToolTip="Hook-site research (Atlas Research)"/>
                             </StackPanel>
-                            <TextBox x:Name="TitleText" Margin="0,4,300,4" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap"/>
+                            <TextBox x:Name="TitleText" Margin="0,4,400,4" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap"/>
                             <TextBlock x:Name="SubtitleText" Foreground="{StaticResource MutedBrush}" FontFamily="{StaticResource CodeFont}" FontSize="12" Margin="0,2,0,0"/>
                             <TextBox x:Name="SignatureText" Style="{StaticResource FieldValue}" Foreground="#C3E88D" Margin="0,6,0,0"/>
                         </StackPanel>

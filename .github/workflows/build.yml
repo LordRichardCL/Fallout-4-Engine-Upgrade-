@@ -68,3 +68,10 @@ jobs:
           cmake -S atlas -B atlas/build -DCMAKE_BUILD_TYPE=Release
           cmake --build atlas/build --target atlas-inspect
           atlas/build/atlas-inspect signature "$RUNNER_TEMP/fers_test_target.exe" "$RUNNER_TEMP/signatures.tsv" Test::RegisterArchive 1.10.163.0
+      - name: Hook gate on the real executable (allowed only with a verified address and matching bytes)
+        run: |
+          printf '1.10.163.0\tTest::RegisterArchive\tfunction\t0x00001050\tverified\thigh\tCI\tdemo row\n' > "$RUNNER_TEMP/demo.tsv"
+          atlas/build/atlas-inspect hookgate "$RUNNER_TEMP/fers_test_target.exe" "$RUNNER_TEMP/demo.tsv" "$RUNNER_TEMP/signatures.tsv" Test::RegisterArchive 1.10.163.0
+          # The real seed database must refuse: nothing there is verified.
+          if atlas/build/atlas-inspect hookgate "$RUNNER_TEMP/fers_test_target.exe" atlas/data/addresses/1.10.163.0.tsv atlas/data/signatures/1.10.163.0.tsv TESForm::LookupByID 1.10.163.0; then
+            echo "hook gate allowed an unverified address"; exit 1; fi

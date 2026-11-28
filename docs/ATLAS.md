@@ -22,7 +22,7 @@ Atlas code refuses to hook anything that is not `verified`, so FERS is the gate 
 |---|---|---|
 | **5 Atlas research support** ✅ | Import an Atlas address TSV and check each entry against the profile (function or data at that RVA, signature shape, callers), reporting `located` evidence. **FormID pattern finder:** instructions and functions that manipulate plugin-index bits (`SHR …,0x18`, `AND …,0xFFFFFF`, comparisons with `0xFD/0xFE/0xFF`, `0xFE000000`, `SHR …,0xC` with `AND …,0xFFF`) and accesses to the documented `TESFile`/`TESDataHandler` offsets (`+0x370`, `+0x372`, `+0xFB0`, `+0xFC0`, `+0xFD8`, `+0xFF0`). (Delivered as the dedicated *FormID / plugin-index patterns* tab rather than subsystem rules, so instruction-level evidence stays separate from the string/import/RTTI classification.) | R1 registration, R2 index exhaustion, R3 load-time translation, R5 runtime IDs |
 | **6 Findings export** ✅ | Atlas `FUNCTION_DATABASE.md` records (identifier, runtime, RVA, signature, calling convention, parameters, return, structures, callers, callees, verification method, confidence) and address TSV rows from FERS notes; byte signatures for verified functions | rule 10 record keeping; the hook manager's install-time check |
-| **7 Hook-site research** | prologue analysis, relocatable byte counts, side effects at candidate sites | A3 traced diagnostics |
+| **7 Hook-site research** ✅ | prologue analysis, relocatable byte counts, side effects at candidate sites | A3 traced diagnostics |
 | later | Old Gen / Next Gen comparison | secondary target only |
 
 ## What already helps today (Phases 1–4)

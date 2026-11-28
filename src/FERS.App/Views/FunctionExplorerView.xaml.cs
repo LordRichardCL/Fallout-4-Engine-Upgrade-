@@ -235,6 +235,11 @@ public partial class FunctionExplorerView : UserControl
         DataRefList.ItemsSource = dataRefs;
     }
 
+    private void OpenHookSites_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current is not null) _state.RequestFunction(FunctionView.HookSites, _current.Summary.Id);
+    }
+
     private void OpenXrefs_Click(object sender, RoutedEventArgs e)
     {
         if (_current is not null) _state.RequestFunction(FunctionView.CrossReferences, _current.Summary.Id);

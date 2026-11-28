@@ -96,6 +96,14 @@ public class CrossReferenceTests : IDisposable
     }
 
     [Fact]
+    public void Outgoing_calls_name_imports()
+    {
+        var heap = _db.GetOutgoingCalls(Id(Fixtures.Main)).Where(e => e.Kind == "external").Select(e => e.DisplayName).ToList();
+        Assert.Contains("KERNEL32.DLL::HeapAlloc", heap);
+        Assert.DoesNotContain("(no function at target)", heap);
+    }
+
+    [Fact]
     public void External_calls_do_not_resolve_to_internal_functions()
     {
         // External call targets live in Ghidra's EXTERNAL address space (small numbers) and must never

@@ -96,7 +96,7 @@ public class GhidraIntegrationTests
             FERS.Core.Atlas.AtlasAddressFile.Parse(tsv, "t").Entries, "1.10.163.0", result.Profile.Sha256, result.Profile.Name));
         Assert.Equal(FERS.Core.Atlas.VerificationOutcome.Located, check.Outcome);
         var patterns = FERS.Core.Atlas.FormIdPatternFinder.Scan(db);
-        Assert.Equal(0x140001180, patterns.Candidates[0].Entry);   // make_form_id, found without symbols
+        Assert.Equal(0x140001190, patterns.Candidates[0].Entry);   // make_form_id, found without symbols
 
         // Phase 6: findings export from a confirmed note; signature written for the C++ cross-check
         // (CI runs: atlas-inspect signature <exe> $FERS_SIGNATURE_OUT Test::RegisterArchive 1.10.163.0).
@@ -108,6 +108,12 @@ public class GhidraIntegrationTests
         Assert.Equal("located", record.AddressStatus);
         if (Environment.GetEnvironmentVariable("FERS_SIGNATURE_OUT") is { Length: > 0 } sigOut)
             File.WriteAllText(sigOut, FERS.Core.Atlas.FindingsExporter.ToSignatureRows(findings));
+
+        // Phase 7: hook-site research on the stripped binary.
+        var loop = db.FindByEntry(0x1400011D0)!;
+        var sites = FERS.Core.Atlas.HookSiteAnalyzer.Analyze(db, loop.Id);
+        Assert.All(sites.EntryDetours, d => Assert.Equal(FERS.Core.Atlas.HookVerdict.Unsafe, d.Verdict));
+        Assert.Equal(FERS.Core.Atlas.HookVerdict.Recommended, Assert.Single(sites.CallSites).Verdict);
 
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);

@@ -40,7 +40,8 @@ public enum FunctionView
     Explorer,
     Assembly,
     CallGraph,
-    CrossReferences
+    CrossReferences,
+    HookSites
 }
 
 /// <summary>State shared between the views: settings, the selected profile and cross-view navigation.</summary>
