@@ -6,15 +6,19 @@ from Ghidra's output. It does not try to replace Ghidra's decompiler.
 
 **Current release: Phase 4 (cross-references and engine subsystem discovery).**
 
+FERS is the executable-analysis half of **Project Atlas** (Atlas.Research), the effort to understand and extend
+Fallout 4's plugin indexing. The remaining phases are ordered by what Atlas needs first; see [docs/ATLAS.md](docs/ATLAS.md).
+
 | Phase | Deliverable | Status |
 |---|---|---|
 | 1 | Windows application, executable importer, Ghidra integration | ✅ done (reworked in Phase 2) |
 | 2 | Function database and decompiler viewer | ✅ done |
 | 3 | Assembly explorer and call graph | ✅ done |
 | 4 | Cross-references and subsystem discovery | ✅ **this release** |
-| 5 | Old Gen / Next Gen comparison | planned |
-| 6 | Hook research and signature database | planned |
-| 7 | Export to C++, JSON, CSV and documentation | planned |
+| 5 | **Atlas research support**: verify documented addresses against a profile, FormID/plugin-index pattern finder, "Plugin indexing" subsystem | next |
+| 6 | **Findings export**: Atlas function records and address-database rows from your notes; byte signatures for verified functions | planned |
+| 7 | Hook-site research (prologues, relocatable bytes, side effects) | planned |
+| later | Old Gen / Next Gen comparison (secondary target) | planned |
 
 ## What it does
 
