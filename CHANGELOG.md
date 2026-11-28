@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1: Fix Ghidra launch from folders with parentheses
+- Fix: analysis failed immediately with "\GhidraScripts was unexpected at this time" (Ghidra exit code 255) when FERS was
+  extracted to a folder such as `FERS-win-x64 (1)`. Ghidra's `launch.bat` expands arguments unquoted inside an IF block,
+  so `)` (and `! % ^ & | < >`) in any path broke it.
+  - FERS now copies the Ghidra scripts to `%LOCALAPPDATA%\FERS\GhidraScripts-<id>` when their folder is affected.
+  - Other paths fall back to their 8.3 short name; if none exists, FERS stops with a message naming the folder to rename.
+- Regression test runs real cmd.exe with Ghidra 11.4.2's argument-parsing code on Windows CI.
+
 ## 0.8.0: Atlas A2 passive diagnostics plugin
 - `AtlasDiagnostics.dll` (F4SE 0.6.23, Fallout 4 1.10.163). It is passive: no hooks, no game-memory writes, no save access.
   - Logs the runtime and every F4SE lifecycle message.

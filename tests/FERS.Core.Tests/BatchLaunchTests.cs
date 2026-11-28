@@ -1,0 +1,161 @@
+using FERS.Core.Ghidra;
+using Xunit;
+
+namespace FERS.Core.Tests;
+
+/// <summary>
+/// Regression for "\GhidraScripts was unexpected at this time" (Ghidra exit code 255) when FERS lives in a folder
+/// such as "FERS-win-x64 (1)". Ghidra's launch.bat expands each argument unquoted inside an IF block.
+/// </summary>
+public class BatchLaunchTests
+{
+    [Theory]
+    [InlineData(@"E:\Tools\FERS-win-x64 (1)\GhidraScripts", ')')]
+    [InlineData(@"C:\Users\A!B\x", '!')]
+    [InlineData(@"C:\R&D\x", '&')]
+    [InlineData(@"C:\100%\x", '%')]
+    public void Detects_characters_launch_bat_cannot_pass(string path, char expected)
+    {
+        Assert.Equal(expected == ')' ? '(' : expected, BatchArgumentGuard.FirstUnsafeCharacter(path));
+        Assert.False(BatchArgumentGuard.IsSafe(path));
+    }
+
+    [Fact]
+    public void Spaces_and_equals_are_fine()
+    {
+        Assert.True(BatchArgumentGuard.IsSafe(@"E:\Fallout4 Modding support\Fallout Engine Research Suite\Targets\Fallout4.exe"));
+        Assert.True(BatchArgumentGuard.IsSafe("decompile_timeout=60"));
+    }
+
+    [Fact]
+    public void Script_folder_with_parentheses_is_staged_to_a_safe_copy()
+    {
+        using var tmp = new TempDir();
+        var scripts = tmp.Combine("FERS-win-x64 (1)", "GhidraScripts");
+        Directory.CreateDirectory(Path.Combine(scripts, "fers_lib"));
+        File.WriteAllText(Path.Combine(scripts, GhidraCommands.ExportScript), "# export");
+        File.WriteAllText(Path.Combine(scripts, "fers_lib", "util.py"), "# helper");
+        var log = new List<string>();
+
+        var args = BatchArgumentGuard.Prepare(new[] { "proj", "-scriptPath", scripts, "-postScript", GhidraCommands.ExportScript },
+            log.Add, _ => null, new[] { tmp.Combine("staging") });
+
+        var staged = args[2];
+        Assert.True(BatchArgumentGuard.IsSafe(staged));
+        Assert.StartsWith(tmp.Combine("staging"), staged);
+        Assert.True(File.Exists(Path.Combine(staged, GhidraCommands.ExportScript)));
+        Assert.True(File.Exists(Path.Combine(staged, "fers_lib", "util.py")));
+        Assert.Equal(new[] { "proj", "-scriptPath" }, args.Take(2));
+        Assert.Contains(log, l => l.Contains("Ghidra scripts copied"));
+    }
+
+    [Fact]
+    public void Other_paths_use_the_short_name_or_are_refused_with_an_explanation()
+    {
+        using var tmp = new TempDir();
+        var dir = tmp.Combine("Work (old)");
+        Directory.CreateDirectory(dir);
+        var shortDir = tmp.Combine("WORKOL~1");
+
+        var args = BatchArgumentGuard.Prepare(new[] { dir, Path.Combine(dir, "ghidra.log") }, _ => { },
+            p => p == dir ? shortDir : null);
+        Assert.Equal(new[] { shortDir, Path.Combine(shortDir, "ghidra.log") }, args);
+
+        var ex = Assert.Throws<GhidraLaunchException>(() => BatchArgumentGuard.Prepare(new[] { dir }, _ => { }, _ => null));
+        Assert.Contains("Rename or move the folder", ex.Message);
+        Assert.Contains(dir, ex.Message);
+    }
+
+    /// <summary>
+    /// Real cmd.exe: the argument loops of Ghidra 11.4.2's analyzeHeadless.bat and launch.bat (Apache-2.0), unchanged,
+    /// with launch.bat stopped right after parsing. Proves the failure exists and that the guard avoids it.
+    /// </summary>
+    [SkippableFact]
+    public async Task Real_cmd_exe_with_ghidra_argument_parsing()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "needs cmd.exe");
+        using var tmp = new TempDir();
+        var support = tmp.Combine("ghidra", "support");
+        Directory.CreateDirectory(support);
+        var launcher = Path.Combine(support, "analyzeHeadless.bat");
+        File.WriteAllText(launcher, AnalyzeHeadlessBat);
+        File.WriteAllText(Path.Combine(support, "launch.bat"), LaunchBatParseOnly);
+
+        var scripts = tmp.Combine("FERS-win-x64 (1)", "GhidraScripts");
+        Directory.CreateDirectory(scripts);
+        File.WriteAllText(Path.Combine(scripts, GhidraCommands.ExportScript), "# export");
+        var args = new[] { tmp.Combine("proj"), "P", "-scriptPath", scripts, "-postScript", GhidraCommands.ExportScript };
+
+        // Without the guard: exactly the user's failure.
+        var raw = new List<string>();
+        using (var p = new System.Diagnostics.Process { StartInfo = GhidraCommands.CreateStartInfo(launcher, args) })
+        {
+            p.OutputDataReceived += (_, e) => { if (e.Data is not null) raw.Add(e.Data); };
+            p.ErrorDataReceived += (_, e) => { if (e.Data is not null) raw.Add(e.Data); };
+            p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); await p.WaitForExitAsync(); p.WaitForExit();
+        }
+        Assert.Contains(raw, l => l.Contains("was unexpected at this time"));
+
+        // Through GhidraRunner (guard applied): every argument arrives intact.
+        var output = new List<string>();
+        var exit = await GhidraRunner.RunAsync(launcher, args, output.Add);
+        Assert.Equal(0, exit);
+        var parsed = Assert.Single(output, l => l.StartsWith("FERS_ARGS="));
+        Assert.Contains("\"-scriptPath\"", parsed);
+        Assert.Contains("GhidraScripts-", parsed);
+        Assert.Contains("\"" + GhidraCommands.ExportScript + "\"", parsed);
+        Assert.DoesNotContain(output, l => l.Contains("was unexpected"));
+    }
+
+    private const string AnalyzeHeadlessBat = """
+        @echo off
+        setlocal
+        set MAXMEM=2G
+        set LAUNCH_MODE=fg
+        set VMARG_LIST=-XX:ParallelGCThreads=2 -XX:CICompilerCount=2
+        set "SCRIPT_DIR=%~dp0"
+        setlocal EnableDelayedExpansion
+        set params=
+        :Loop
+        if "%~1" == "" goto cont
+        if "%~1" == "-import" (
+        	set params=!params! -import
+        	for %%f in ("%~2") DO (
+        		call set params=!params! "%%~ff"
+        	)
+        	SHIFT
+        ) else (
+        	set params=!params! "%~1"
+        )
+        shift
+        goto Loop
+        :cont
+        setlocal DisableDelayedExpansion
+        call "%SCRIPT_DIR%launch.bat" %LAUNCH_MODE% jdk Ghidra-Headless "%MAXMEM%" "%VMARG_LIST%" ghidra.app.util.headless.AnalyzeHeadless %params%
+        """;
+
+    private const string LaunchBatParseOnly = """
+        @echo off
+        setlocal enabledelayedexpansion
+        set VMARG_LIST=
+        set ARGS=
+        set /A INDEX=0
+        :shift_loop
+        SET ARG=%1
+        IF DEFINED ARG (
+            set /A INDEX+=1
+            if "!INDEX!"=="1" ( set MODE=%~1
+            ) else if "!INDEX!"=="2" ( if "%~1" == "jre" (set JAVA_TYPE_ARG=-java_home) else (set JAVA_TYPE_ARG=-jdk_home)
+            ) else if "!INDEX!"=="3" ( set APPNAME=%~1
+            ) else if "!INDEX!"=="4" ( set MAXMEM=%~1
+            ) else if "!INDEX!"=="5" ( if not "%~1"=="" set VMARG_LIST=%~1
+            ) else if "!INDEX!"=="6" ( set CLASSNAME=%~1
+            ) else set ARGS=!ARGS! "%~1"
+
+            SHIFT
+            GOTO shift_loop
+        )
+        echo FERS_ARGS=!ARGS!
+        exit /b 0
+        """;
+}

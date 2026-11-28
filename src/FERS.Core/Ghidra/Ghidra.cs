@@ -78,8 +78,7 @@ public static class GhidraCommands
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(launcher))!
         };
 
-        if (launcher.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) ||
-            launcher.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
+        if (IsBatchLauncher(launcher))
         {
             psi.FileName = "cmd.exe";
             psi.Arguments = BuildCmdArguments(launcher, args);
@@ -91,6 +90,9 @@ public static class GhidraCommands
         }
         return psi;
     }
+
+    public static bool IsBatchLauncher(string launcher) =>
+        launcher.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) || launcher.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>cmd.exe /s /c "…": the outer quotes are stripped and the rest is run verbatim.</summary>
     public static string BuildCmdArguments(string launcher, IReadOnlyList<string> args)
@@ -115,6 +117,7 @@ public static class GhidraRunner
         Action<string> onOutput, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(launcher)) throw new FileNotFoundException("Ghidra launcher not found.", launcher);
+        if (GhidraCommands.IsBatchLauncher(launcher)) args = BatchArgumentGuard.Prepare(args, onOutput);
 
         using var process = new Process { StartInfo = GhidraCommands.CreateStartInfo(launcher, args) };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) onOutput(e.Data); };
