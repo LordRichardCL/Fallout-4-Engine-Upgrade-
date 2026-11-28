@@ -171,6 +171,11 @@ src/FERS.Core/          platform-independent core: PE reader, identification, wo
 src/FERS.App/           WPF application (Executable Analysis, Function Explorer, Assembly Explorer,
                         Call Graph, Cross References, Engine Systems)
 GhidraScripts/          FERS_Export.py, FERS_DecompileOne.py (Jython 2.7 and PyGhidra/Python 3)
+atlas/                  Project Atlas C++ libraries (FormID model, address database, diagnostics,
+                        plugin reader) and the atlas-inspect CLI; see atlas/README.md
+docs/atlas/             Project Atlas design, research log, function/structure databases
+legacy/aSWMultiplexer/  the earlier multiplexer plugin (hooks quarantined by default), kept for reference
+tools/verification/     scripts that reproduce the Atlas assessment findings
 tests/FERS.Core.Tests/  unit tests + an end-to-end test against real Ghidra
 tests/TestTarget/       small C program used to validate the pipeline against known ground truth
 docs/                   scope notes and export format

@@ -1,0 +1,133 @@
+#include "atlas/core/address_db.hpp"
+#include "atlas/core/runtime.hpp"
+#include "atlas_test.hpp"
+
+#include <cstring>
+#include <fstream>
+
+using namespace atlas::core;
+
+namespace
+{
+    const RuntimeVersion kOG{ 1, 10, 163, 0 };
+    const RuntimeVersion kNG{ 1, 10, 984, 0 };
+
+    AddressDatabase LoadSeed()
+    {
+        AddressDatabase db;
+        std::vector<std::string> errors;
+        const bool ok = db.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "addresses" / "1.10.163.0.tsv", errors);
+        CHECK(ok);
+        CHECK(errors.empty());
+        return db;
+    }
+
+    /// Minimal PE32+ with a version resource, written to a temp file.
+    std::filesystem::path WritePe(std::uint16_t a, std::uint16_t b, std::uint16_t c, std::uint16_t d)
+    {
+        std::vector<unsigned char> f(0x400, 0);
+        auto put16 = [&](std::size_t o, std::uint32_t v) { f[o] = static_cast<unsigned char>(v); f[o + 1] = static_cast<unsigned char>(v >> 8); };
+        auto put32 = [&](std::size_t o, std::uint32_t v) { for (int i = 0; i < 4; ++i) f[o + static_cast<std::size_t>(i)] = static_cast<unsigned char>(v >> (8 * i)); };
+        put16(0, 0x5A4D);
+        put32(0x3C, 0x80);
+        put32(0x80, 0x00004550);
+        put16(0x84, 0x8664);
+        put16(0x86, 1);          // one section
+        put16(0x94, 240);        // optional header size
+        put16(0x98, 0x20B);
+        const std::size_t sec = 0x98 + 240;
+        std::memcpy(&f[sec], ".rsrc", 5);
+        put32(sec + 16, 0x200);  // raw size
+        put32(sec + 20, 0x200);  // raw pointer
+        put32(0x208, 0xFEEF04BD);
+        put32(0x210, static_cast<std::uint32_t>(a) << 16 | b);
+        put32(0x214, static_cast<std::uint32_t>(c) << 16 | d);
+        const auto path = std::filesystem::temp_directory_path() / "atlas_test_pe.exe";
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(f.data()), static_cast<std::streamsize>(f.size()));
+        return path;
+    }
+}
+
+TEST_CASE("runtime versions parse and classify")
+{
+    CHECK(RuntimeVersion::Parse("1.10.163") == kOG);
+    CHECK(RuntimeVersion::Parse("1.10.163.0") == kOG);
+    CHECK(!RuntimeVersion::Parse("1.10").has_value());
+    CHECK(!RuntimeVersion::Parse("1.x.163").has_value());
+    CHECK(Classify(kOG) == Generation::OldGen);
+    CHECK(Classify(kNG) == Generation::NextGen);
+    CHECK(Classify(RuntimeVersion{ 1, 10, 138, 0 }) == Generation::Unknown);
+    CHECK_EQ(kOG.ToString(), std::string("1.10.163.0"));
+}
+
+TEST_CASE("executable version is read from the PE version resource")
+{
+    const auto v = ReadExecutableVersion(WritePe(1, 10, 163, 0));
+    CHECK(v.has_value() && *v == kOG);
+    CHECK(!ReadExecutableVersion(std::filesystem::path(ATLAS_DATA_DIR) / "addresses" / "1.10.163.0.tsv").has_value());
+}
+
+TEST_CASE("seed database loads and documented addresses are research-only")
+{
+    const auto db = LoadSeed();
+    const auto research = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Research);
+    CHECK(research.rva == 0x00152C90u);
+
+    const auto call = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Call);
+    CHECK(!call.rva.has_value());
+    CHECK(call.refusal.find("requires located") != std::string::npos);
+
+    const auto hook = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Hook);
+    CHECK(!hook.rva.has_value());
+    CHECK(hook.refusal.find("requires verified") != std::string::npos);
+}
+
+TEST_CASE("rejected addresses from the original plugin can never be resolved")
+{
+    const auto db = LoadSeed();
+    const auto r = db.Resolve(kOG, "DataHandler::LookupModByName", Purpose::Research);
+    CHECK(!r.rva.has_value());
+    CHECK(r.refusal.find("rejected") != std::string::npos);
+    // The rejected 0x3C2F90 entry shares an id with the documented one; the documented one wins.
+    CHECK_EQ(db.Find(kOG, "TESForm::LookupByID")->rva, 0x00152C90u);
+}
+
+TEST_CASE("addresses are never shared between runtime versions")
+{
+    const auto db = LoadSeed();
+    const auto r = db.Resolve(kNG, "TESForm::LookupByID", Purpose::Research);
+    CHECK(!r.rva.has_value());
+    CHECK(r.refusal.find("another runtime") != std::string::npos);
+}
+
+TEST_CASE("only verified entries with evidence can be hooked")
+{
+    AddressDatabase db;
+    std::vector<std::string> errors;
+    const std::string text =
+        "1.10.163.0\tTest::Hookable\tfunction\t0x1000\tverified\thigh\tFERS profile X\tcallers + runtime trace\n"
+        "1.10.163.0\tTest::Located\tfunction\t0x2000\tlocated\tmedium\tFERS profile X\t\n";
+    CHECK(db.LoadText(text, "inline", errors));
+    CHECK(db.Resolve(kOG, "Test::Hookable", Purpose::Hook).rva == 0x1000u);
+    CHECK(!db.Resolve(kOG, "Test::Located", Purpose::Hook).rva.has_value());
+    CHECK(db.Resolve(kOG, "Test::Located", Purpose::Call).rva == 0x2000u);
+}
+
+TEST_CASE("malformed address files are rejected with precise errors")
+{
+    AddressDatabase db;
+    std::vector<std::string> errors;
+    const std::string text =
+        "1.10.163.0\tA\tfunction\t0x1000\tverified\thigh\tsrc\t\n"        // verified without evidence
+        "1.10.163.0\tB\tfunction\t0x0\tdocumented\tlow\tsrc\tx\n"           // zero address
+        "1.10.163.0\tC\tfunction\t0x3000\tguessed\tlow\tsrc\tx\n"           // unknown status
+        "1.10.163.0\tD\tfunction\t0x4000\tdocumented\tlow\t\tx\n"           // no source
+        "1.10.163.0\tE\tfunction\t0x5000\tdocumented\tlow\tsrc\tx\n"
+        "1.10.163.0\tE\tfunction\t0x5004\tdocumented\tlow\tsrc\tx\n"        // duplicate id
+        "1.10.163.0\tF\tfunction\n";                                       // too few columns
+    CHECK(!db.LoadText(text, "bad.tsv", errors));
+    CHECK_EQ(errors.size(), static_cast<std::size_t>(6));
+    CHECK(errors[0].find("bad.tsv:1: verified entries need evidence") == 0);
+}
+
+TEST_MAIN("Atlas.Core")

@@ -1,0 +1,80 @@
+#include "atlas/diagnostics/diagnostics.hpp"
+#include "atlas_test.hpp"
+
+#include <fstream>
+
+using namespace atlas::diagnostics;
+
+TEST_CASE("everything is off by default and disabled channels emit nothing")
+{
+    Diagnostics d;
+    auto sink = std::make_shared<MemorySink>();
+    d.AddSink(sink);
+    for (std::size_t i = 0; i < kChannelCount; ++i) CHECK(!d.IsEnabled(static_cast<Channel>(i)));
+    d.Emit(Channel::FormLookup, "FormID lookup detected", { { "FormID", Hex8(0x0501ABCD) } });
+    CHECK(sink->Lines().empty());
+}
+
+TEST_CASE("event lines follow the [ATLAS] format")
+{
+    Diagnostics d;
+    auto sink = std::make_shared<MemorySink>();
+    d.AddSink(sink);
+    d.SetEnabled(Channel::PluginIndexing, true);
+    d.Emit(Channel::PluginIndexing, "Plugin registration detected", { { "Plugin", "Example.esp" }, { "Assigned index", Hex2(0x2A) } });
+    const auto lines = sink->Lines();
+    CHECK_EQ(lines.size(), static_cast<std::size_t>(1));
+    CHECK_EQ(lines[0], std::string("[ATLAS] [PluginIndexing] Plugin registration detected | Plugin: Example.esp | Assigned index: 0x2A"));
+}
+
+TEST_CASE("INI config switches channels individually and reports unknown keys")
+{
+    std::vector<std::string> warnings;
+    const auto config = Config::FromIni(
+        "[Diagnostics]\n"
+        "; comment\n"
+        "bPluginIndexing=1\n"
+        "bFormLookup = true\n"
+        "iFormLookupMaxPerSecond=2\n"
+        "bSerialization=0\n"
+        "bNoSuchChannel=1\n", &warnings);
+    CHECK(config.channels[static_cast<std::size_t>(Channel::PluginIndexing)].enabled);
+    CHECK(config.channels[static_cast<std::size_t>(Channel::FormLookup)].enabled);
+    CHECK_EQ(config.channels[static_cast<std::size_t>(Channel::FormLookup)].maxEventsPerSecond, 2u);
+    CHECK(!config.channels[static_cast<std::size_t>(Channel::Serialization)].enabled);
+    CHECK(!config.channels[static_cast<std::size_t>(Channel::Papyrus)].enabled);
+    CHECK_EQ(warnings.size(), static_cast<std::size_t>(1));
+    CHECK(warnings[0].find("bNoSuchChannel") != std::string::npos);
+}
+
+TEST_CASE("hot channels are rate limited and suppressed events are counted")
+{
+    const auto config = Config::FromIni("bFormLookup=1\niFormLookupMaxPerSecond=3\n");
+    Diagnostics d(config);
+    auto sink = std::make_shared<MemorySink>();
+    d.AddSink(sink);
+    for (int i = 0; i < 10; ++i) d.Emit(Channel::FormLookup, "lookup");
+    CHECK_EQ(sink->Lines().size(), static_cast<std::size_t>(3));
+    CHECK_EQ(d.Suppressed(Channel::FormLookup), 7u);
+    d.Summary();
+    const auto lines = sink->Lines();
+    CHECK_EQ(lines.back(), std::string("[ATLAS] [FormLookup] Summary | emitted: 3 | suppressed by rate limit: 7"));
+}
+
+TEST_CASE("file sink appends lines")
+{
+    const auto path = std::filesystem::temp_directory_path() / "atlas_diag_test.log";
+    std::filesystem::remove(path);
+    {
+        Diagnostics d;
+        d.AddSink(std::shared_ptr<Sink>(MakeFileSink(path)));
+        d.SetEnabled(Channel::Runtime, true);
+        d.Emit(Channel::Runtime, "Runtime", { { "Version", "1.10.163.0" } });
+    }
+    std::ifstream in(path);
+    std::string line;
+    std::getline(in, line);
+    CHECK_EQ(line, std::string("[ATLAS] [Runtime] Runtime | Version: 1.10.163.0"));
+}
+
+TEST_MAIN("Atlas.Diagnostics")

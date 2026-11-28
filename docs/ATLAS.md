@@ -1,6 +1,6 @@
 # FERS and Project Atlas
 
-Project Atlas (repository `LordRichardCL/Fallout_4_Transition_Layer`, `docs/atlas/`) investigates the engine's plugin
+Project Atlas (this repository: `docs/atlas/`, `atlas/`) investigates the engine's plugin
 indexing limits: 254 full and 4,096 light plugins under the documented model. FERS is its executable-analysis tool.
 Every remaining FERS phase is chosen to answer an Atlas Phase 1 research question with evidence.
 

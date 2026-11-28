@@ -1,0 +1,48 @@
+name: atlas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Windows MSVC", os: windows-latest, cxx: "" }
+          - { name: "Ubuntu GCC",   os: ubuntu-latest,  cxx: "g++" }
+          - { name: "Ubuntu Clang", os: ubuntu-latest,  cxx: "clang++" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (MSVC)
+        if: runner.os == 'Windows'
+        run: cmake -S atlas -B atlas/build -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: Configure (Linux)
+        if: runner.os != 'Windows'
+        run: cmake -S atlas -B atlas/build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake --build atlas/build --config Release
+      - run: ctest --test-dir atlas/build -C Release --output-on-failure
+
+  legacy-quarantine:
+    name: Legacy hooks quarantined
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/verification/legacy_quarantine_check.sh
+
+  verify-existing-code:
+    name: Reproduce assessment findings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+      - run: tools/verification/existing_code_probe/run.sh | tee verification.txt
+      - name: Assert the documented results still hold
+        run: |
+          grep -q "=== AtlasProbe.esp" verification.txt
+          grep -A1 "=== AtlasProbe.esp" verification.txt | grep -q "records_found=0"
+          grep -q "count_override_records = Ok(1)" verification.txt

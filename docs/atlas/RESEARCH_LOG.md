@@ -1,0 +1,52 @@
+# Project Atlas — Research Log
+
+Append-only. Each entry records what was examined, how, what was found, and the resulting status changes.
+Entries are never edited after the fact; corrections go in new entries.
+
+---
+
+## 2026-11-28 · RL-0001 · Repository assessment
+
+- **Examined:** every file in `Fallout_4_Transition_Layer` at `605ea56`.
+- **Method:** full source read. The repository's own `scanner.cpp` and `AnalyzePluginRecords` were compiled unmodified on Linux, with shims for Windows calls only (`tools/verification/existing_code_probe`).
+- **Result:** see `REPOSITORY_ASSESSMENT.md` H1–H5 and F1–F10. The existing plugin hooks three unverified addresses at start-up, finds no records in real plugins, and injects nothing.
+- **Status changes:** R-0001..R-0003 → `rejected`.
+
+## 2026-11-28 · RL-0002 · Plugin file format ground truth
+
+- **Examined:** a hand-built probe plugin (2 WEAP, 1 CELL, master `Fallout4.esm`, form version 131 copied from the repo's dummy ESPs).
+- **Method:** parsed with LOOT's `esplugin` 6.1.4 (independent oracle), the original scanner, and the new `atlas/research` reader.
+- **Result:**
+  - esplugin reports 3 records and 1 override. Atlas agrees on all counts (unit test `test_research`).
+  - The original code reports 0 records.
+  - ESL flag: esplugin treats `0x200` as light and `0x2` as not light, matching F4SE `kRecordFlags_ESL = 1 << 9`.
+- **Status changes:** FID-004 → corroborated. The ESL flag value is corroborated (F4SE + esplugin).
+
+## 2026-11-28 · RL-0003 · Secondary sources: F4SE v0.6.23 and CommonLibF4
+
+- **Examined:** F4SE tag `v0.6.23` (`GameData.h/.cpp`, `GameForms.cpp`, `Serialization.cpp`, `InternalSerialization.cpp`); CommonLibF4 `67173f8` (`TESFile.h`, `TESDataHandler.h`, `TESForms.h`, `BSScript.h`).
+- **Findings** (all secondary, none verified in the executable):
+  - `LookupFormByID` at RVA `0x00152C90` (F4SE `GameForms.cpp:4`). `g_dataHandler` at `0x058CF080` (F4SE `GameData.cpp:4`).
+  - `TESFile +0x370` `uint8` index, `+0x372` `uint16` light index. Both sources agree, under different names.
+  - `TESDataHandler` file list at `+0xFB0`, collections at `+0xFC0`; both sources agree.
+  - CommonLibF4 resolves forms through a global `BSTHashMap<uint32_t, TESForm*>` and a lock (Address Library IDs 422985 and 691815), not through `0x152C90`.
+  - The F4SE co-save stores `UInt8 numSavedMods` (legacy) and remaps 8-bit / `0xFE000 | light` partial indices; a missing plugin becomes `0xFF`.
+  - Papyrus handles are 64-bit (CommonLibF4). F4SE `ResolveHandle` rewrites bits 24–31 only.
+- **Status changes:** FN-0001, FN-0002 → `documented`. FID-001/002 → corroborated. Bottlenecks B1–B3, B7 and B9 → STRONG HYPOTHESIS. E1–E3 confirmed from source.
+- **Open:** the Address Library 1.10.163 database is needed to turn CommonLibF4 IDs into RVAs.
+
+## 2026-11-28 · RL-0004 · Baseline capacity
+
+- **Reasoning:** with `0xFE` reserved for light plugins and `0xFF` for runtime forms and the inactive sentinel, the documented model allows 254 full plugins (`0x00–0xFD`).
+- **Consequence:** the Atlas "257 full plugins" milestone is 3 beyond the documented baseline. Confirm in R2 whether the engine stops at 0xFD and how.
+- **Status:** STRONG HYPOTHESIS (FID-001..003 corroborated; engine behaviour at exhaustion unknown).
+
+## 2026-11-28 · RL-0005 · Consolidation and quarantine
+
+- **Change:** all Atlas work now lives in one repository, `LordRichardCL/Fallout-4-Engine-Upgrade-`, alongside FERS:
+  - `atlas/` (libraries);
+  - `docs/atlas/` (documents);
+  - `tools/verification/` (evidence scripts);
+  - `legacy/aSWMultiplexer/` (the assessed code, from `Fallout_4_Transition_Layer@605ea56`).
+- **Quarantine:** the legacy hooks are compiled out unless `ASW_ENABLE_LEGACY_HOOKS=1`. A default build installs no hook and writes no game memory. `tools/verification/legacy_quarantine_check.sh` verifies this on the real sources: it confirms the patching calls are absent by default and present with the switch on.
+- **Status changes:** none (no engine facts changed).

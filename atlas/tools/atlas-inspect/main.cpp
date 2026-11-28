@@ -1,0 +1,143 @@
+// atlas-inspect: offline, read-only research CLI for Project Atlas.
+//
+//   atlas-inspect formid <hex>                          decode a FormID under the documented model
+//   atlas-inspect plugin <file.esp|esm|esl>             header, masters, record/override counts, light-range checks
+//   atlas-inspect loadorder <DataDir> <plugins.txt>     project runtime indices; flags capacity and ordering issues
+//                [--all-active]                         treat every line as active (loadorder.txt style)
+//   atlas-inspect addresses <file.tsv> <runtime> <id> [research|read|call|hook]
+//                                                       show what the address policy allows
+//   atlas-inspect version <Fallout4.exe>                read the runtime version from the executable
+//
+// Nothing here touches a running game, writes to the Data folder, or modifies any file.
+
+#include "atlas/core/address_db.hpp"
+#include "atlas/core/runtime.hpp"
+#include "atlas/formid/formid.hpp"
+#include "atlas/research/load_order.hpp"
+#include "atlas/research/plugin_file.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+
+namespace
+{
+    int Usage()
+    {
+        std::puts("usage:\n"
+                  "  atlas-inspect formid <hex>\n"
+                  "  atlas-inspect plugin <file>\n"
+                  "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
+                  "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|read|call|hook]\n"
+                  "  atlas-inspect version <Fallout4.exe>");
+        return 2;
+    }
+
+    int CmdFormId(const char* text)
+    {
+        const auto value = static_cast<std::uint32_t>(std::strtoul(text, nullptr, 16));
+        const auto d = atlas::formid::Decode(value);
+        const char* space = d.space == atlas::formid::Space::Light ? "light (FE)"
+                          : d.space == atlas::formid::Space::Runtime ? "runtime-created (FF)" : "full plugin";
+        std::printf("FormID      0x%08X  (%s)\nspace       %s\npartial idx 0x%X\nlocal ID    0x%X\n",
+                    value, atlas::formid::Describe(value).c_str(), space, d.PartialIndex(), d.localId);
+        std::puts("model       documented (F4SE 0.6.23 / CommonLibF4); not yet verified in-engine by Atlas");
+        return 0;
+    }
+
+    int CmdPlugin(const char* path)
+    {
+        const auto r = atlas::research::ReadPlugin(path);
+        for (const auto& p : r.problems) std::printf("PROBLEM: %s\n", p.c_str());
+        if (!r.summary) return 1;
+        const auto& s = *r.summary;
+        std::printf("plugin        %s\nflags         0x%08X  master=%s light=%s localized=%s\nform version  %u\n",
+                    s.fileName.c_str(), s.header.flags, s.IsMaster() ? "yes" : "no", s.IsLight() ? "yes" : "no",
+                    (s.header.flags & atlas::research::kFlagLocalized) ? "yes" : "no", s.header.formVersion);
+        std::printf("HEDR          version %.2f, records+groups %u, next object 0x%X\n", static_cast<double>(s.header.version),
+                    s.header.numRecords, s.header.nextObjectId);
+        std::printf("masters (%zu):\n", s.header.masters.size());
+        for (std::size_t i = 0; i < s.header.masters.size(); ++i) std::printf("  [%02zX] %s\n", i, s.header.masters[i].c_str());
+        std::printf("records       %llu in %llu groups (%llu compressed)\n", static_cast<unsigned long long>(s.records),
+                    static_cast<unsigned long long>(s.groups), static_cast<unsigned long long>(s.compressedRecords));
+        std::printf("new records   %llu (local IDs 0x%06X-0x%06X)\noverrides     %llu\nmalformed IDs %llu\n",
+                    static_cast<unsigned long long>(s.newRecords), s.minNewLocalId, s.maxNewLocalId,
+                    static_cast<unsigned long long>(s.overrideRecords), static_cast<unsigned long long>(s.malformedFormIds));
+        std::printf("world data    %s\n", s.touchesWorldData ? "yes (WRLD/CELL/REFR/...)" : "no");
+        if (s.IsLight() && s.newRecordsAboveLightRange > 0)
+            std::printf("ERROR: %llu new record(s) have local IDs above 0xFFF and cannot be addressed in a light plugin\n",
+                        static_cast<unsigned long long>(s.newRecordsAboveLightRange));
+        else if (!s.IsLight() && s.newRecords > 0 && s.newRecordsAboveLightRange == 0)
+            std::puts("note          every new record fits the 12-bit light range (candidate for ESL flagging)");
+        std::puts("record types:");
+        for (const auto& [type, count] : s.recordsByType) std::printf("  %s %llu\n", type.c_str(), static_cast<unsigned long long>(count));
+        return 0;
+    }
+
+    int CmdLoadOrder(const char* dataDir, const char* listPath, bool allActive)
+    {
+        std::ifstream list(listPath);
+        if (!list) { std::printf("cannot open %s\n", listPath); return 1; }
+        const auto order = atlas::research::ParseLoadOrder(list, !allActive);
+        const auto p = atlas::research::ProjectLoadOrder(order, dataDir);
+        std::puts("slot      type   plugin");
+        for (const auto& pl : p.plugins)
+        {
+            char slot[16] = "  --  ";
+            if (pl.slot) std::snprintf(slot, sizeof slot, pl.slot->light ? "FE:%03X" : "%02X", pl.slot->index);
+            std::printf("%-8s  %-5s  %s\n", slot, !pl.found ? "?" : pl.light ? "light" : pl.master ? "full*" : "full", pl.name.c_str());
+            for (const auto& n : pl.notes) std::printf("                  ! %s\n", n.c_str());
+        }
+        std::printf("\nfull plugins  %u / %u   (over capacity: %u)\nlight plugins %u / %u   (over capacity: %u)\n",
+                    p.fullPlugins, atlas::formid::kFullPluginCapacity, p.fullOverCapacity,
+                    p.lightPlugins, atlas::formid::kLightPluginCapacity, p.lightOverCapacity);
+        for (const auto& w : p.warnings) std::printf("WARNING: %s\n", w.c_str());
+        std::puts("\nModel: documented assignment rules (F4SE 0.6.23, CommonLibF4, libloadorder); not yet verified in-engine.");
+        return 0;
+    }
+
+    int CmdAddresses(const char* file, const char* runtimeText, const char* id, const char* purposeText)
+    {
+        atlas::core::AddressDatabase db;
+        std::vector<std::string> errors;
+        const bool ok = db.LoadFile(file, errors);
+        for (const auto& e : errors) std::printf("ERROR: %s\n", e.c_str());
+        if (!ok) return 1;
+        const auto runtime = atlas::core::RuntimeVersion::Parse(runtimeText);
+        if (!runtime) { std::printf("bad runtime version '%s'\n", runtimeText); return 2; }
+        const std::string pt = purposeText ? purposeText : "research";
+        const auto purpose = pt == "hook" ? atlas::core::Purpose::Hook : pt == "call" ? atlas::core::Purpose::Call
+                           : pt == "read" ? atlas::core::Purpose::Read : atlas::core::Purpose::Research;
+        if (const auto* e = db.Find(*runtime, id))
+            std::printf("entry   %s  %s  rva 0x%08llX  status %s\nsource  %s\nevidence %s\n", e->id.c_str(), e->kind.c_str(),
+                        static_cast<unsigned long long>(e->rva), atlas::core::ToString(e->status), e->source.c_str(), e->evidence.c_str());
+        const auto r = db.Resolve(*runtime, id, purpose);
+        if (r.rva) std::printf("ALLOWED for '%s': rva 0x%08llX\n", atlas::core::ToString(purpose), static_cast<unsigned long long>(*r.rva));
+        else std::printf("REFUSED for '%s': %s\n", atlas::core::ToString(purpose), r.refusal.c_str());
+        return r.rva ? 0 : 3;
+    }
+
+    int CmdVersion(const char* exe)
+    {
+        const auto v = atlas::core::ReadExecutableVersion(exe);
+        if (!v) { std::puts("no version resource found (not a PE executable?)"); return 1; }
+        const auto g = atlas::core::Classify(*v);
+        std::printf("runtime %s  (%s)\n", v->ToString().c_str(),
+                    g == atlas::core::Generation::OldGen ? "Old Gen - primary Atlas target"
+                    : g == atlas::core::Generation::NextGen ? "Next Gen - secondary target, separate address database" : "unsupported/unknown");
+        return 0;
+    }
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 3) return Usage();
+    const std::string cmd = argv[1];
+    if (cmd == "formid") return CmdFormId(argv[2]);
+    if (cmd == "plugin") return CmdPlugin(argv[2]);
+    if (cmd == "version") return CmdVersion(argv[2]);
+    if (cmd == "loadorder" && argc >= 4) return CmdLoadOrder(argv[2], argv[3], argc >= 5 && std::string(argv[4]) == "--all-active");
+    if (cmd == "addresses" && argc >= 5) return CmdAddresses(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
+    return Usage();
+}
