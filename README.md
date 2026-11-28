@@ -159,8 +159,11 @@ dotnet run --project .\src\FERS.App\FERS.App.csproj -c Release
 
 Or open `FERS.sln` in Visual Studio 2022 and start `FERS.App`.
 
-Every push is built and tested on Windows by GitHub Actions. The workflow also uploads a ready-to-run
-`FERS-win-x64` artifact (framework-dependent; needs the .NET 8 Desktop Runtime).
+**Download:** the repository's **Releases** page has a `latest` pre-release that is rebuilt on every push to `main`:
+- `FERS-win-x64.zip`: extract and run `FERS.exe`. It is framework-dependent and needs the .NET 8 Desktop Runtime.
+- `AtlasDiagnostics-F4SE.zip`: the passive Atlas F4SE plugin.
+
+Every push is built and tested on Windows by GitHub Actions, and the same files are attached to each run as artifacts.
 
 To publish yourself:
 

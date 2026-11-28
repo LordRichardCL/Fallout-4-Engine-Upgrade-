@@ -43,7 +43,8 @@ Status: Phase 0. The research and diagnostics foundations exist; no runtime hook
 | Atlas.Diagnostics | `atlas/diagnostics` | ✅ (no hooks) | — | structured `[ATLAS]` events, INI switches per channel, rate limits, sinks |
 | Atlas.Research (files) | `atlas/research` | ✅ | FormID | plugin reader (validated against esplugin), load-order projection; a save reader is planned |
 | Atlas.Research (binary) | FERS repo | ✅ (Phases 1–4) | Ghidra | function database, xrefs, CFG, subsystem evidence, export of findings |
-| Atlas.PluginManager | — | ❌ | Core, FormID, Diagnostics | Phase 2: observe registration and indexing; Phase 4: experiment |
+| Atlas.PluginManager (observer) | `atlas/pluginmanager` | ✅ (read-only) | Research | reads `TESDataHandler` file arrays through a `MemoryReader` (no write operation exists), compares with the projection |
+| Atlas Diagnostics plugin (A2) | `atlas/f4se` | ✅ (passive, no hooks) | PluginManager, Core, Diagnostics | `AtlasDiagnostics.dll` for F4SE 0.6.23: lifecycle messages, gated loaded-file observation |
 | Atlas.Serialization | — | ❌ | Core, FormID, Diagnostics | save analysis (offline first), FormID persistence |
 | Atlas.Papyrus | — | ❌ | Core, FormID, Diagnostics | handle and native diagnostics |
 | `atlas-inspect` | `atlas/tools` | ✅ | all | research CLI |
@@ -82,7 +83,17 @@ offline against the executable). Choosing *where* to hook (entry detour vs call 
   - F4SE messaging events (`kMessage_PostLoad`, `kMessage_GameDataReady`) to read `TESDataHandler` file arrays once they are located. This is read-only: it logs every file's name, `compileIndex` and `smallFileCompileIndex`, then compares them with `atlas-inspect loadorder` (predicted vs observed).
   - F4SE serialization callbacks, to observe co-save plugin tables.
 - **Hooks** (lookup/translation tracing) come only after FN-0001 and the translation routine reach `verified`.
-- **Output:** `My Games\Fallout4\F4SE\Atlas.log`, plus an optional in-memory sink for an in-game console command.
+- **Output:** `My Games\Fallout4\F4SE\AtlasDiagnostics.log` (the previous run is kept as `AtlasDiagnostics.previous.log`), plus an optional in-memory sink for an in-game console command.
+
+### 4.1 The A2 plugin as built
+
+- `atlas/f4se/include/atlas/f4se/f4se_abi.hpp`: the F4SE 0.6.23 plugin ABI (PluginAPI.h), with x64 layout `static_assert`s.
+- `atlas/f4se/src/diagnostics_plugin.cpp`: portable logic, unit-tested with a fake F4SE and fake engine memory.
+- `atlas/f4se/src/dll_main.cpp`: Windows shell. It provides the exports, paths, and a `ReadProcessMemory`-based reader, so an unmapped page fails the read instead of crashing the game.
+- **Gate:** the loaded-file read happens only if `Resolve(runtime, "TESDataHandler::Singleton", Purpose::Read)` succeeds. That needs a `located` (or better) entry for the exact running version. The shipped database is all `documented`, so a fresh install logs the refusal and reads nothing.
+- **Sanity checks:** array sizes ≤ 8192; non-null pointers; printable, NUL-terminated names; `compileIndex` must equal the array position. Failures are logged as problems, never worked around.
+- **Implicit masters:** `Fallout4.esm` and the DLC masters are prepended to `plugins.txt` before projecting, per the documented libloadorder model. Creation Club content (`Fallout4.ccc`) is not modelled yet; such plugins show up as "only observed".
+- **`kMessage_GameDataReady`:** the readiness bool is carried in the pointer value itself (`Dispatch_Message(..., (void*)isReady, 1, ...)`, F4SE 0.6.23 `Hooks_GameData.cpp`), not behind it.
 
 ## 5. The translation boundary (Phase 3 research direction, not a design decision)
 

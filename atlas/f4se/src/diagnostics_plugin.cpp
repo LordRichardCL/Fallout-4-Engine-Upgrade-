@@ -1,0 +1,256 @@
+#include "atlas/f4se/diagnostics_plugin.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+
+namespace atlas::f4se
+{
+    namespace
+    {
+        using diagnostics::Channel;
+
+        std::string Lower(std::string s)
+        {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        }
+
+        std::string Trim(std::string s)
+        {
+            const auto first = s.find_first_not_of(" \t\r");
+            if (first == std::string::npos) return {};
+            const auto last = s.find_last_not_of(" \t\r");
+            return s.substr(first, last - first + 1);
+        }
+
+        const char* RuntimeType(UInt32 packed) noexcept
+        {
+            switch (packed & 0xF)   // f4se_version.h: RUNTIME_TYPE_* in the low nibble
+            {
+            case 0: return "Bethesda/Steam";
+            case 1: return "GOG";
+            case 2: return "Epic";
+            case 3: return "MS Store";
+            default: return "unknown";
+            }
+        }
+    }
+
+    diagnostics::Config PluginSettings::DefaultDiagnostics()
+    {
+        diagnostics::Config c;
+        c.channels[static_cast<std::size_t>(Channel::Runtime)].enabled = true;
+        c.channels[static_cast<std::size_t>(Channel::PluginIndexing)].enabled = true;
+        return c;
+    }
+
+    void PluginSettings::ApplyIni(const std::string& text, std::vector<std::string>& warnings)
+    {
+        // Keys this plugin owns are removed before the rest goes to the diagnostics parser.
+        std::istringstream in(text);
+        std::string line, rest;
+        bool anyChannel = false;
+        while (std::getline(in, line))
+        {
+            const auto eq = line.find('=');
+            const std::string key = Lower(Trim(eq == std::string::npos ? line : line.substr(0, eq)));
+            if (key == "bobserveloadedfiles" && eq != std::string::npos)
+            {
+                observeLoadedFiles = Trim(line.substr(eq + 1)) != "0";
+                continue;
+            }
+            if (key.size() > 1 && (key[0] == 'b' || key[0] == 'i')) anyChannel = true;
+            rest += line + "\n";
+        }
+        if (anyChannel) diagnostics = diagnostics::Config::FromIni(rest, &warnings);
+    }
+
+    core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept
+    {
+        // MAKE_EXE_VERSION_EX: major<<24 | minor<<16 | build<<4 | runtimeType. The low nibble is the store type,
+        // not the file version's 4th part; the executables Atlas targets carry revision 0.
+        return { static_cast<std::uint16_t>((packed >> 24) & 0xFF), static_cast<std::uint16_t>((packed >> 16) & 0xFF),
+                 static_cast<std::uint16_t>((packed >> 4) & 0xFFF), 0 };
+    }
+
+    const char* MessageName(UInt32 type) noexcept
+    {
+        constexpr const char* kNames[] = { "PostLoad", "PostPostLoad", "PreLoadGame", "PostLoadGame", "PreSaveGame",
+                                           "PostSaveGame", "DeleteGame", "InputLoaded", "NewGame", "GameLoaded", "GameDataReady" };
+        return type < std::size(kNames) ? kNames[type] : "Unknown";
+    }
+
+    const std::vector<std::string>& ImplicitMasters()
+    {
+        static const std::vector<std::string> kList{ "Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm",
+                                                     "DLCworkshop02.esm", "DLCworkshop03.esm", "DLCNukaWorld.esm",
+                                                     "DLCUltraHighResolution.esm" };
+        return kList;
+    }
+
+    std::vector<research::LoadOrderEntry> WithImplicitMasters(std::vector<research::LoadOrderEntry> order, const std::filesystem::path& dataDir)
+    {
+        std::vector<research::LoadOrderEntry> result;
+        for (const auto& name : ImplicitMasters())
+        {
+            const bool listed = std::any_of(order.begin(), order.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
+            std::error_code ec;
+            if (!listed && std::filesystem::exists(dataDir / name, ec)) result.push_back({ name, true });
+        }
+        result.insert(result.end(), order.begin(), order.end());
+        return result;
+    }
+
+    DiagnosticsPlugin::DiagnosticsPlugin(std::vector<std::shared_ptr<diagnostics::Sink>> sinks)
+        : m_log(std::make_unique<diagnostics::Diagnostics>(PluginSettings::DefaultDiagnostics())), m_sinks(std::move(sinks))
+    {
+        for (const auto& s : m_sinks) m_log->AddSink(s);
+    }
+
+    bool DiagnosticsPlugin::Query(const F4SEInterface* f4se, PluginInfo* info)
+    {
+        if (info)
+        {
+            info->infoVersion = PluginInfo::kInfoVersion;
+            info->name = kPluginName;
+            info->version = kPluginVersion;
+        }
+        if (!f4se) return false;
+        if (f4se->isEditor)
+        {
+            m_log->Emit(Channel::Runtime, "Refusing to load in the Creation Kit");
+            return false;
+        }
+        m_runtime = DecodeRuntime(f4se->runtimeVersion);
+        m_log->Emit(Channel::Runtime, "Query", { { "Runtime", m_runtime->ToString() },
+                                                 { "Store", RuntimeType(f4se->runtimeVersion) },
+                                                 { "Generation", core::Classify(*m_runtime) == core::Generation::OldGen ? "Old Gen" : "not Old Gen" },
+                                                 { "F4SE", diagnostics::Hex8(f4se->f4seVersion) } });
+        return true;
+    }
+
+    bool DiagnosticsPlugin::Load(const F4SEInterface* f4se, PluginSettings settings, HostServices host, F4SEMessagingInterface::EventCallback listener)
+    {
+        if (!f4se || !m_runtime) return false;
+        m_settings = std::move(settings);
+        m_host = host;
+        m_log = std::make_unique<diagnostics::Diagnostics>(m_settings.diagnostics);
+        for (const auto& s : m_sinks) m_log->AddSink(s);
+
+        const auto file = m_settings.addressDirectory / (m_runtime->ToString() + ".tsv");
+        std::vector<std::string> errors;
+        std::error_code ec;
+        if (!std::filesystem::exists(file, ec))
+            m_log->Emit(Channel::Runtime, "No address database for this runtime; engine reads disabled", { { "Expected", file.string() } });
+        else if (!m_addresses.LoadFile(file, errors))
+            for (const auto& e : errors) m_log->Emit(Channel::Runtime, "Address database error", { { "Detail", e } });
+        else
+            m_log->Emit(Channel::Runtime, "Address database loaded", { { "File", file.filename().string() },
+                                                                      { "Entries", std::to_string(m_addresses.Entries().size()) } });
+
+        m_handle = f4se->GetPluginHandle ? f4se->GetPluginHandle() : kPluginHandle_Invalid;
+        auto* messaging = f4se->QueryInterface ? static_cast<F4SEMessagingInterface*>(f4se->QueryInterface(kInterface_Messaging)) : nullptr;
+        if (!messaging || !messaging->RegisterListener || !listener)
+        {
+            m_log->Emit(Channel::Runtime, "Messaging interface unavailable; nothing to observe");
+            return true;   // stay loaded: the Query/Load lines are still evidence
+        }
+        const bool registered = messaging->RegisterListener(m_handle, "F4SE", listener);
+        m_log->Emit(Channel::Runtime, registered ? "Listening for F4SE messages" : "RegisterListener failed",
+                    { { "Interface version", std::to_string(messaging->interfaceVersion) } });
+        return true;
+    }
+
+    void DiagnosticsPlugin::OnMessage(const F4SEMessagingInterface::Message* message)
+    {
+        if (!message) return;
+        std::string detail;
+        switch (message->type)
+        {
+        case F4SEMessagingInterface::kMessage_PreLoadGame:
+        case F4SEMessagingInterface::kMessage_PreSaveGame:
+        case F4SEMessagingInterface::kMessage_PostSaveGame:
+        case F4SEMessagingInterface::kMessage_DeleteGame:
+            // data: char* save path, dataLen: its length (Hooks_SaveLoad.cpp). Logged only; saves are never touched.
+            if (message->data) detail.assign(static_cast<const char*>(message->data), message->dataLen);
+            break;
+        case F4SEMessagingInterface::kMessage_PostLoadGame:
+        case F4SEMessagingInterface::kMessage_GameDataReady:
+            // The bool is carried IN the pointer value: Dispatch_Message(..., (void*)isReady, 1, ...).
+            detail = message->data ? "true" : "false";
+            break;
+        default:
+            break;
+        }
+        const std::string text = std::string("F4SE message ") + MessageName(message->type);
+        if (detail.empty()) m_log->Emit(Channel::Runtime, text);
+        else m_log->Emit(Channel::Runtime, text, { { "Data", detail } });
+
+        if (message->type == F4SEMessagingInterface::kMessage_GameDataReady)
+        {
+            if (message->data) ObserveLoadedFiles("GameDataReady");
+            else m_observedThisSession = false;   // data is being (re)loaded
+        }
+        else if (message->type == F4SEMessagingInterface::kMessage_GameLoaded && !m_observedThisSession)
+            ObserveLoadedFiles("GameLoaded");
+    }
+
+    void DiagnosticsPlugin::ObserveLoadedFiles(const char* trigger)
+    {
+        m_observedThisSession = true;
+        if (!m_settings.observeLoadedFiles || !m_log->IsEnabled(Channel::PluginIndexing)) return;
+        if (!m_host.memory || m_host.imageBase == 0)
+        {
+            m_log->Emit(Channel::PluginIndexing, "No memory reader; loaded files not observed");
+            return;
+        }
+        const auto resolved = m_addresses.Resolve(*m_runtime, kDataHandlerId, core::Purpose::Read);
+        if (!resolved.rva)
+        {
+            m_log->Emit(Channel::PluginIndexing, "Engine read refused by the address database",
+                        { { "Address", kDataHandlerId }, { "Reason", resolved.refusal } });
+            return;
+        }
+
+        std::uint64_t dataHandler = 0;
+        if (!m_host.memory->Read(m_host.imageBase + *resolved.rva, &dataHandler, sizeof dataHandler))
+        {
+            m_log->Emit(Channel::PluginIndexing, "Singleton pointer unreadable", { { "Address", kDataHandlerId } });
+            return;
+        }
+        ++m_observations;
+        const auto observed = pluginmanager::ReadLoadedFiles(*m_host.memory, dataHandler);
+        m_log->Emit(Channel::PluginIndexing, "Observed loaded files", { { "Trigger", trigger },
+                                                                       { "Full", std::to_string(observed.full.size()) },
+                                                                       { "Light", std::to_string(observed.light.size()) },
+                                                                       { "Problems", std::to_string(observed.problems.size()) } });
+        for (const auto& f : observed.full)
+            m_log->Emit(Channel::PluginIndexing, "Plugin: " + f.name, { { "Assigned index", diagnostics::Hex2(f.compileIndex) },
+                                                                       { "Flags", diagnostics::Hex8(f.recordFlags) } });
+        for (const auto& f : observed.light)
+            m_log->Emit(Channel::PluginIndexing, "Plugin: " + f.name, { { "Assigned index", pluginmanager::SlotText(true, f.smallFileCompileIndex) },
+                                                                       { "Flags", diagnostics::Hex8(f.recordFlags) } });
+        for (const auto& p : observed.problems)
+            m_log->Emit(Channel::PluginIndexing, "Observation problem", { { "Detail", p } });
+
+        if (m_settings.loadOrderFile.empty()) return;
+        std::ifstream in(m_settings.loadOrderFile);
+        if (!in)
+        {
+            m_log->Emit(Channel::PluginIndexing, "Load order file unreadable; comparison skipped", { { "File", m_settings.loadOrderFile.string() } });
+            return;
+        }
+        const auto order = WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory);
+        const auto comparison = pluginmanager::Compare(research::ProjectLoadOrder(order, m_settings.dataDirectory), observed);
+        for (const auto& line : comparison.lines)
+            if (!line.match)
+                m_log->Emit(Channel::PluginIndexing, "Prediction mismatch: " + line.name, { { "Predicted", line.predicted }, { "Observed", line.observed } });
+        m_log->Emit(Channel::PluginIndexing, "Prediction vs engine", { { "Matches", std::to_string(comparison.matches) },
+                                                                      { "Mismatches", std::to_string(comparison.mismatches) },
+                                                                      { "Only predicted", std::to_string(comparison.onlyPredicted) },
+                                                                      { "Only observed", std::to_string(comparison.onlyObserved) } });
+    }
+}

@@ -3,8 +3,8 @@
 Research foundation for Project Atlas, a long-term effort to understand and extend Fallout 4's plugin indexing
 (primary target 1.10.163, Old Gen). Start with the design documents in [`../docs/atlas/`](../docs/atlas/).
 
-**Nothing in this tree runs inside the game or installs hooks.** These are dependency-free, portable C++20 libraries
-with their own tests:
+**Nothing in this tree installs hooks.** The one in-game component is the passive `AtlasDiagnostics.dll` (below). Everything
+else is dependency-free, portable C++20 libraries with their own tests:
 
 | Library | Purpose |
 |---|---|
@@ -12,6 +12,8 @@ with their own tests:
 | `core/` (Atlas.Core) | runtime version detection; version-specific **address database** that refuses unverified hook targets |
 | `diagnostics/` (Atlas.Diagnostics) | `[ATLAS] …` structured events, per-channel INI switches, rate limiting |
 | `research/` (Atlas.Research) | correct plugin-file reader (validated against LOOT's esplugin) and load-order index projection |
+| `pluginmanager/` (Atlas.PluginManager) | read-only observer of the engine's loaded-file arrays; predicted-vs-observed comparison |
+| `f4se/` | `AtlasDiagnostics.dll`, the passive F4SE 0.6.23 plugin (milestone A2); `tools/f4se-host` smoke-tests it |
 | `tools/atlas-inspect` | research CLI |
 | `data/addresses/` | address databases, one file per exact runtime version |
 
@@ -41,3 +43,13 @@ atlas-inspect hookgate  "C:\Games\Fallout 4\Fallout4.exe" atlas\data\addresses\1
 plugin, the full/light totals against the documented 254 / 4,096 capacity, missing or mis-ordered masters, and
 non-masters ahead of masters. It is a prediction from the documented model; Phase A2 diagnostics will compare it with
 what the engine actually assigns.
+
+## AtlasDiagnostics (F4SE plugin, passive)
+
+Download `AtlasDiagnostics-F4SE.zip` from the repository's **Releases → latest** and extract it into a *disposable copy* of
+the game folder, then start through `f4se_loader.exe`. The log is written to `Documents\My Games\Fallout4\F4SE\AtlasDiagnostics.log`.
+
+It logs the runtime and the F4SE lifecycle messages. Engine memory is read only when the address database marks
+`TESDataHandler::Singleton` as `located` for your exact executable. Until then it logs
+`Engine read refused by the address database`, which is the expected result today. Settings: `AtlasDiagnostics.ini`.
+See `docs/atlas/TESTING.md` §4.1.

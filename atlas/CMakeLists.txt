@@ -8,6 +8,8 @@ project(ProjectAtlas LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Static CRT: the plugin DLL must not depend on a Visual C++ redistributable being installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8)
@@ -32,16 +34,46 @@ add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.
 target_include_directories(atlas_research PUBLIC research/include)
 target_link_libraries(atlas_research PUBLIC atlas_formid)
 
+# Atlas.PluginManager (observer) - reads the engine's loaded-file lists through an abstract, read-only memory
+# reader and compares them with the Atlas.Research projection. Portable; tested on fake memory.
+add_library(atlas_pluginmanager pluginmanager/src/observer.cpp)
+target_include_directories(atlas_pluginmanager PUBLIC pluginmanager/include)
+target_link_libraries(atlas_pluginmanager PUBLIC atlas_research)
+
+# Atlas Diagnostics plugin core (milestone A2, passive: no hooks, no game-memory writes). Portable logic.
+add_library(atlas_f4se f4se/src/diagnostics_plugin.cpp)
+target_include_directories(atlas_f4se PUBLIC f4se/include)
+target_link_libraries(atlas_f4se PUBLIC atlas_pluginmanager atlas_core atlas_diagnostics)
+
 # Research CLI.
 add_executable(atlas-inspect tools/atlas-inspect/main.cpp)
 target_link_libraries(atlas-inspect PRIVATE atlas_research atlas_core atlas_diagnostics atlas_formid)
 
 # Tests: one executable per component so each stays independently testable.
 enable_testing()
-foreach(component formid core diagnostics research)
+foreach(component formid core diagnostics research f4se)
     add_executable(test_${component} tests/test_${component}.cpp)
     target_include_directories(test_${component} PRIVATE tests)
     target_link_libraries(test_${component} PRIVATE atlas_${component})
     add_test(NAME atlas.${component} COMMAND test_${component})
 endforeach()
 target_compile_definitions(test_core PRIVATE ATLAS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+
+# Windows only: the F4SE plugin DLL and the fake-F4SE host that smoke-tests it in CI.
+if(WIN32)
+    add_library(AtlasDiagnostics SHARED f4se/src/dll_main.cpp)
+    target_link_libraries(AtlasDiagnostics PRIVATE atlas_f4se shell32 ole32)
+    set_target_properties(AtlasDiagnostics PROPERTIES PREFIX "")   # MinGW would add "lib"
+    # Ship the address database beside the DLL, exactly as it is laid out in Data\F4SE\Plugins.
+    add_custom_command(TARGET AtlasDiagnostics POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data/addresses
+                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/addresses)
+
+    add_executable(f4se-host tools/f4se-host/main.cpp)
+    target_include_directories(f4se-host PRIVATE f4se/include)
+    add_dependencies(f4se-host AtlasDiagnostics)
+    if(MINGW)
+        target_link_options(f4se-host PRIVATE -municode)   # wmain entry point
+    endif()
+    add_test(NAME atlas.f4se-host COMMAND f4se-host $<TARGET_FILE:AtlasDiagnostics> ${CMAKE_CURRENT_BINARY_DIR}/f4se-host-test.log)
+endif()

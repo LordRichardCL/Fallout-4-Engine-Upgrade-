@@ -1,0 +1,92 @@
+#pragma once
+// Atlas Diagnostics plugin core (milestone A2): PASSIVE. It installs no hooks, writes no game memory and never
+// touches save files. It logs F4SE lifecycle messages and, once game data is ready, reads the engine's loaded-file
+// lists and compares them with the offline load-order projection.
+//
+// Every engine read goes through atlas::core::AddressDatabase::Resolve(Purpose::Read), which refuses unless the
+// address entry for the EXACT running version is at least 'located'. With the shipped database (everything
+// 'documented') the plugin therefore logs the refusal and reads nothing; that is intended.
+//
+// This file is portable so the logic is unit-tested on any OS; the Windows DLL (dll_main.cpp) is a thin shell.
+
+#include "atlas/core/address_db.hpp"
+#include "atlas/diagnostics/diagnostics.hpp"
+#include "atlas/f4se/f4se_abi.hpp"
+#include "atlas/pluginmanager/observer.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace atlas::f4se
+{
+    inline constexpr const char* kPluginName = "AtlasDiagnostics";
+    inline constexpr UInt32 kPluginVersion = 1;
+    inline constexpr const char* kDataHandlerId = "TESDataHandler::Singleton";
+
+    struct PluginSettings
+    {
+        diagnostics::Config diagnostics = DefaultDiagnostics();
+        std::filesystem::path addressDirectory;   ///< holds <runtime>.tsv files
+        std::filesystem::path loadOrderFile;      ///< plugins.txt; empty = skip the comparison
+        std::filesystem::path dataDirectory;      ///< game Data folder, for plugin headers
+        bool observeLoadedFiles = true;
+
+        /// Runtime and PluginIndexing on; everything else off.
+        [[nodiscard]] static diagnostics::Config DefaultDiagnostics();
+        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles=0/1).
+        void ApplyIni(const std::string& text, std::vector<std::string>& warnings);
+    };
+
+    /// What the DLL shell provides about the host process.
+    struct HostServices
+    {
+        const pluginmanager::MemoryReader* memory = nullptr;   ///< nullptr = no engine reads at all
+        std::uint64_t imageBase = 0;                            ///< base of Fallout4.exe in memory
+    };
+
+    [[nodiscard]] core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept;
+    [[nodiscard]] const char* MessageName(UInt32 type) noexcept;
+
+    /// Plugins Fallout 4 loads without listing them in plugins.txt, in load order. DOCUMENTED model
+    /// (libloadorder / LOOT); the in-engine observation is what decides.
+    [[nodiscard]] const std::vector<std::string>& ImplicitMasters();
+
+    /// Prepends implicit masters that exist in `dataDir` and are not already listed.
+    [[nodiscard]] std::vector<research::LoadOrderEntry> WithImplicitMasters(std::vector<research::LoadOrderEntry> order,
+                                                                            const std::filesystem::path& dataDir);
+
+    class DiagnosticsPlugin
+    {
+    public:
+        explicit DiagnosticsPlugin(std::vector<std::shared_ptr<diagnostics::Sink>> sinks);
+
+        /// F4SEPlugin_Query: fills `info`; refuses the editor. Runtime is logged, not enforced: addresses are
+        /// keyed by exact version, so an unknown runtime simply gets no engine reads.
+        bool Query(const F4SEInterface* f4se, PluginInfo* info);
+
+        /// F4SEPlugin_Load: loads the address database and registers `listener` for F4SE messages.
+        bool Load(const F4SEInterface* f4se, PluginSettings settings, HostServices host, F4SEMessagingInterface::EventCallback listener);
+
+        void OnMessage(const F4SEMessagingInterface::Message* message);
+
+        /// Number of times the loaded-file observation actually read engine memory.
+        [[nodiscard]] int Observations() const noexcept { return m_observations; }
+        [[nodiscard]] diagnostics::Diagnostics& Log() noexcept { return *m_log; }
+
+    private:
+        void ObserveLoadedFiles(const char* trigger);
+
+        std::unique_ptr<diagnostics::Diagnostics> m_log;
+        std::vector<std::shared_ptr<diagnostics::Sink>> m_sinks;
+        PluginSettings m_settings;
+        HostServices m_host;
+        core::AddressDatabase m_addresses;
+        std::optional<core::RuntimeVersion> m_runtime;
+        PluginHandle m_handle = kPluginHandle_Invalid;
+        int m_observations = 0;
+        bool m_observedThisSession = false;
+    };
+}

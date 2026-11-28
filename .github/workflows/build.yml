@@ -22,6 +22,49 @@ jobs:
         with:
           name: FERS-win-x64
           path: publish/FERS
+      - name: Build Atlas Diagnostics F4SE plugin (+ fake-F4SE smoke test)
+        run: |
+          cmake -S atlas -B atlas/build -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build atlas/build --config Release
+          ctest --test-dir atlas/build -C Release --output-on-failure
+      - name: Package plugin in game folder layout
+        shell: pwsh
+        run: |
+          $p = "publish/AtlasDiagnostics/Data/F4SE/Plugins"
+          New-Item -ItemType Directory -Force "$p/AtlasDiagnostics" | Out-Null
+          Copy-Item atlas/build/Release/AtlasDiagnostics.dll $p
+          Copy-Item atlas/f4se/AtlasDiagnostics.ini $p
+          Copy-Item -Recurse atlas/data/addresses "$p/AtlasDiagnostics/addresses"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AtlasDiagnostics-F4SE
+          path: publish/AtlasDiagnostics
+
+  release:
+    name: Publish rolling "latest" download
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [windows, ghidra-integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Zip
+        run: |
+          cd dist
+          (cd FERS-win-x64 && zip -qr ../FERS-win-x64.zip .)
+          (cd AtlasDiagnostics-F4SE && zip -qr ../AtlasDiagnostics-F4SE.zip .)
+      - name: Replace the "latest" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/FERS-win-x64.zip dist/AtlasDiagnostics-F4SE.zip \
+            --prerelease --target "$GITHUB_SHA" --title "Latest build (main)" \
+            --notes "Built automatically from main at $GITHUB_SHA. FERS needs the .NET 8 Desktop Runtime and Ghidra 11.x. AtlasDiagnostics is a passive F4SE 0.6.23 plugin for Fallout 4 1.10.163: extract into the game folder."
 
   ghidra-integration:
     name: End-to-end test with real Ghidra

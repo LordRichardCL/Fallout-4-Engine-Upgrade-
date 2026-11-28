@@ -91,3 +91,23 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Found and fixed:** outgoing calls to imports were displayed as "(no function at target)" because the import name stored since Phase 4 was not read back.
 - **Next:** with Fallout4.exe analysed, run Hook sites on FN-0001 once it is `located`. Its call-site list is likely the safest first A3 diagnostic, since it observes selected callers without patching the lookup itself.
 - **Status changes:** none (no engine facts changed).
+
+## 2026-11-28 · RL-0009 · A2 passive diagnostics plugin
+
+- **Change:** `AtlasDiagnostics.dll` (F4SE 0.6.23 ABI). It installs no hooks, writes no game memory and never touches saves.
+  - Logs runtime, store type and every F4SE lifecycle message.
+  - On `GameDataReady(true)`, reads `TESDataHandler` `files` / `smallFiles` through `Resolve(..., Purpose::Read)` and compares them with the `plugins.txt` projection.
+- **Evidence used (F4SE v0.6.23 tag):**
+  - `PluginAPI.h`: `F4SEInterface`, `F4SEMessagingInterface`, `PluginInfo`, message order;
+  - `PluginManager.cpp:401-402`: export names;
+  - `f4se_version.h:12-13`: version packing, with the low nibble = store type;
+  - `Hooks_GameData.cpp`: the `GameDataReady` bool is passed as the pointer value;
+  - `Hooks_SaveLoad.cpp`: the save path comes as `char*` + length.
+- **Cross-version check (rule: never share addresses):** F4SE master (0.7.9, runtime 1.11.240) has `g_dataHandler` at `0x030E7100` and `LookupFormByID` at `0x00311B80`. These differ from 0.6.23's `0x058CF080` / `0x00152C90`. The 1.10.163 database is unchanged, and the plugin only consults the file for the exact running version.
+- **Validated on:**
+  - unit tests with fake engine memory and a fake F4SE (GCC, Clang; MSVC in CI);
+  - a MinGW cross-build, which confirms the two undecorated exports;
+  - the Windows CI host test, which loads the real DLL.
+
+  Not yet run inside Fallout 4.
+- **Status changes:** none. The engine read stays refused until `TESDataHandler::Singleton` is `located` (A1).

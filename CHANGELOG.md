@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0: Atlas A2 passive diagnostics plugin
+- `AtlasDiagnostics.dll` (F4SE 0.6.23, Fallout 4 1.10.163). It is passive: no hooks, no game-memory writes, no save access.
+  - Logs the runtime and every F4SE lifecycle message.
+  - Reads the engine's loaded-file arrays only when the address database allows `Purpose::Read`, then compares them with the `plugins.txt` projection.
+- Atlas.PluginManager observer: a read-only `MemoryReader` with layout sanity checks.
+- `f4se-host`: a Windows CI smoke test that loads the real DLL through a fake F4SE.
+- Downloads: a rolling `latest` pre-release with `FERS-win-x64.zip` and `AtlasDiagnostics-F4SE.zip`.
+
 ## 0.7.0: Phase 7 (hook-site research)
 - Hook-site analyser and Atlas Research → Hook sites tab:
   - entry detours (5/14 bytes) with relocation flags and branch-into-patch detection;

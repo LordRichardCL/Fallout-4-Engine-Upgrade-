@@ -1,0 +1,144 @@
+#include "atlas/pluginmanager/observer.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <map>
+
+namespace atlas::pluginmanager
+{
+    namespace
+    {
+        std::string Lower(std::string s)
+        {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        }
+
+        template <class T>
+        bool ReadValue(const MemoryReader& m, std::uint64_t address, T& out) { return m.Read(address, &out, sizeof(T)); }
+
+        void ReadArray(const MemoryReader& m, std::uint64_t dataHandler, std::uint64_t arrayOffset, bool light,
+                       const EngineLayout& layout, ObservedState& state)
+        {
+            const char* which = light ? "smallFiles" : "files";
+            std::uint64_t data = 0;
+            std::uint32_t size = 0;
+            if (!ReadValue(m, dataHandler + arrayOffset + layout.arrayData, data) ||
+                !ReadValue(m, dataHandler + arrayOffset + layout.arraySize, size))
+            {
+                state.problems.push_back(std::string(which) + ": array header unreadable");
+                return;
+            }
+            if (size > layout.maxEntries)
+            {
+                state.problems.push_back(std::string(which) + ": implausible size " + std::to_string(size) + " (layout may be wrong)");
+                return;
+            }
+            if (size > 0 && data == 0)
+            {
+                state.problems.push_back(std::string(which) + ": null data pointer with size " + std::to_string(size));
+                return;
+            }
+            for (std::uint32_t i = 0; i < size; ++i)
+            {
+                std::uint64_t file = 0;
+                if (!ReadValue(m, data + 8ull * i, file) || file == 0)
+                {
+                    state.problems.push_back(std::string(which) + "[" + std::to_string(i) + "]: unreadable or null TESFile pointer");
+                    continue;
+                }
+                ObservedFile f;
+                f.position = i;
+                f.light = light;
+                std::vector<char> name(layout.fileNameCapacity, '\0');
+                const bool ok = m.Read(file + layout.fileName, name.data(), name.size()) &&
+                                ReadValue(m, file + layout.fileRecordFlags, f.recordFlags) &&
+                                ReadValue(m, file + layout.fileCompileIndex, f.compileIndex) &&
+                                ReadValue(m, file + layout.fileSmallIndex, f.smallFileCompileIndex);
+                if (!ok)
+                {
+                    state.problems.push_back(std::string(which) + "[" + std::to_string(i) + "]: TESFile fields unreadable");
+                    continue;
+                }
+                const auto end = std::find(name.begin(), name.end(), '\0');
+                if (end == name.end() || end == name.begin() ||
+                    std::any_of(name.begin(), end, [](char c) { return static_cast<unsigned char>(c) < 0x20; }))
+                {
+                    state.problems.push_back(std::string(which) + "[" + std::to_string(i) + "]: implausible file name (layout may be wrong)");
+                    continue;
+                }
+                f.name.assign(name.begin(), end);
+                (light ? state.light : state.full).push_back(std::move(f));
+            }
+        }
+    }
+
+    ObservedState ReadLoadedFiles(const MemoryReader& memory, std::uint64_t dataHandler, const EngineLayout& layout)
+    {
+        ObservedState state;
+        if (dataHandler == 0)
+        {
+            state.problems.push_back("TESDataHandler pointer is null (data not loaded yet?)");
+            return state;
+        }
+        ReadArray(memory, dataHandler, layout.filesArray, false, layout, state);
+        ReadArray(memory, dataHandler, layout.smallFilesArray, true, layout, state);
+
+        // Cross-checks against the documented model; reported, never "fixed".
+        for (const auto& f : state.full)
+            if (f.compileIndex != f.position)
+                state.problems.push_back(f.name + ": compileIndex " + std::to_string(f.compileIndex) +
+                                         " differs from its position " + std::to_string(f.position) + " in files");
+        for (const auto& f : state.light)
+            if (f.smallFileCompileIndex != f.position)
+                state.problems.push_back(f.name + ": smallFileCompileIndex differs from its position " + std::to_string(f.position));
+        return state;
+    }
+
+    std::string SlotText(bool light, std::uint32_t index)
+    {
+        char buf[16];
+        if (light) std::snprintf(buf, sizeof buf, "FE:%03X", index);
+        else std::snprintf(buf, sizeof buf, "0x%02X", index);
+        return buf;
+    }
+
+    Comparison Compare(const research::Projection& predicted, const ObservedState& observed)
+    {
+        Comparison c;
+        std::map<std::string, std::string> observedSlots;   // lower-case name -> slot
+        std::map<std::string, std::string> displayNames;
+        for (const auto* list : { &observed.full, &observed.light })
+            for (const auto& f : *list)
+            {
+                const auto key = Lower(f.name);
+                observedSlots[key] = SlotText(f.light, f.light ? f.smallFileCompileIndex : f.compileIndex);
+                displayNames[key] = f.name;
+            }
+
+        std::map<std::string, bool> seen;
+        for (const auto& p : predicted.plugins)
+        {
+            const auto key = Lower(p.name);
+            ComparisonLine line;
+            line.name = p.name;
+            line.predicted = p.slot ? SlotText(p.slot->light, p.slot->index) : "-";
+            const auto it = observedSlots.find(key);
+            line.observed = it == observedSlots.end() ? "-" : it->second;
+            line.match = line.predicted == line.observed;
+            if (it == observedSlots.end()) ++c.onlyPredicted;
+            else if (line.match) ++c.matches;
+            else ++c.mismatches;
+            seen[key] = true;
+            c.lines.push_back(std::move(line));
+        }
+        for (const auto& [key, slot] : observedSlots)
+        {
+            if (seen.count(key)) continue;
+            c.lines.push_back({ displayNames[key], "-", slot, false });
+            ++c.onlyObserved;
+        }
+        return c;
+    }
+}
