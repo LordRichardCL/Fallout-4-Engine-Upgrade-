@@ -1,0 +1,117 @@
+<UserControl x:Class="FERS.App.Views.AssemblyExplorerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit"
+             xmlns:controls="clr-namespace:FERS.App.Controls">
+    <Grid Margin="20,18,20,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBlock Text="Assembly Explorer" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BackButton" Content="◀" ToolTip="Back (Alt+Left)" Click="Back_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                <Button x:Name="ForwardButton" Content="▶" ToolTip="Forward (Alt+Right)" Click="Forward_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                <TextBox x:Name="GotoBox" Width="200" Margin="6,0,6,0" KeyDown="GotoBox_KeyDown"
+                         ToolTip="Go to an address (0x1400…), RVA (+0x…), FUN_… or function name"/>
+                <Button Content="Go to" Click="Goto_Click" Style="{StaticResource SmallButton}"/>
+            </StackPanel>
+            <TextBlock x:Name="ProfileText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="14,8" Margin="0,0,0,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ExplorerButton" Content="ƒ Function Explorer" Click="OpenExplorer_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                    <Button x:Name="CallGraphButton" Content="⬡ Call graph" Click="OpenCallGraph_Click" Style="{StaticResource SmallButton}" Margin="0" IsEnabled="False"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBox x:Name="FunctionTitle" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="17" FontWeight="SemiBold" Text="No function selected" TextWrapping="NoWrap"/>
+                    <TextBlock x:Name="FunctionSubtitle" Foreground="{StaticResource MutedBrush}" FontFamily="{StaticResource CodeFont}" FontSize="12"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <TabControl x:Name="Tabs" Grid.Row="2">
+            <TabItem x:Name="CfgTab" Header="Control flow graph">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="−" Click="ZoomOut_Click" Style="{StaticResource SmallButton}"/>
+                            <TextBlock x:Name="ZoomText" Text="100%" Width="44" TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                            <Button Content="+" Click="ZoomIn_Click" Style="{StaticResource SmallButton}"/>
+                            <Button Content="Fit" Click="Fit_Click" Style="{StaticResource SmallButton}"/>
+                            <Button Content="PNG…" Click="ExportPng_Click" Style="{StaticResource SmallButton}"/>
+                            <Button Content="DOT…" Click="ExportDot_Click" Style="{StaticResource SmallButton}" Margin="0"/>
+                        </StackPanel>
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap">
+                            <Run Text="━ taken" Foreground="#69C58A"/><Run Text="   "/>
+                            <Run Text="━ fall-through" Foreground="#E06C75"/><Run Text="   "/>
+                            <Run Text="━ jump" Foreground="#8C99A8"/><Run Text="   "/>
+                            <Run Text="━ switch" Foreground="#C792EA"/><Run Text="   ┅ back edge (loop)   · green border = entry, red border = returns · double-click a block to open it in the listing"/>
+                        </TextBlock>
+                    </DockPanel>
+                    <Border CornerRadius="6" ClipToBounds="True" Background="{StaticResource CodeBrush}">
+                        <Grid>
+                            <controls:GraphCanvas x:Name="Cfg"/>
+                            <TextBlock x:Name="CfgEmptyText" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" TextAlignment="Center" MaxWidth="520" Text="Select a function to see its control flow."/>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem x:Name="ListingTab" Header="Listing">
+                <avalon:TextEditor x:Name="ListingEditor" Background="{StaticResource CodeBrush}" Foreground="#D6DEE8"
+                                   FontFamily="{StaticResource CodeFont}" FontSize="13" IsReadOnly="True" ShowLineNumbers="False"
+                                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="6"
+                                   MouseDoubleClick="Listing_MouseDoubleClick"/>
+            </TabItem>
+
+            <TabItem x:Name="SearchTab" Header="Instruction search">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <TextBlock Text="Limit" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="SearchLimitBox" Width="60" Text="2000" Margin="0,2,8,2"/>
+                                    <Button x:Name="SearchButton" Content="Search all functions" Click="Search_Click" Style="{StaticResource SmallButton}" Margin="0"/>
+                                </StackPanel>
+                                <TextBox x:Name="PatternBox" FontFamily="{StaticResource CodeFont}" Margin="0,2,10,2" KeyDown="PatternBox_KeyDown"/>
+                            </DockPanel>
+                            <WrapPanel Margin="0,4,0,0">
+                                <RadioButton x:Name="ModeText" Content="Instruction text" GroupName="InsMode" IsChecked="True"
+                                             ToolTip="Case-insensitive substring, e.g.  CALL qword ptr [RAX + 0x"/>
+                                <RadioButton x:Name="ModeRegex" Content="Regular expression" GroupName="InsMode"
+                                             ToolTip="e.g.  ^CALL qword ptr \[R[A-Z0-9]+ \+ 0x1[0-9a-f]0\]$"/>
+                                <RadioButton x:Name="ModeBytes" Content="Byte pattern" GroupName="InsMode"
+                                             ToolTip="Hex bytes with ?? wildcards, matched across consecutive instructions, e.g.  48 8B 05 ?? ?? ?? ??"/>
+                            </WrapPanel>
+                            <TextBlock Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="Searches the instructions of every function in this profile. Byte patterns are the starting point for signatures (Phase 6); a match here is specific to this build."/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="SearchStatus" DockPanel.Dock="Bottom" Foreground="{StaticResource MutedBrush}" Margin="2,6,0,0"/>
+                    <ListView x:Name="SearchResults" MouseDoubleClick="SearchResults_MouseDoubleClick">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Address" Width="130" DisplayMemberBinding="{Binding AddressHex}"/>
+                                <GridViewColumn Header="Instruction" Width="380" DisplayMemberBinding="{Binding Instruction}"/>
+                                <GridViewColumn Header="Function" Width="300" DisplayMemberBinding="{Binding FunctionName}"/>
+                                <GridViewColumn Header="Function entry" Width="130" DisplayMemberBinding="{Binding FunctionEntryHex}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock x:Name="StatusBar" Grid.Row="3" Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,8,0,0" TextWrapping="Wrap"
+                   Text="Basic blocks come from Ghidra's BasicBlockModel. Double-click addresses or names in the listing to follow them."/>
+    </Grid>
+</UserControl>

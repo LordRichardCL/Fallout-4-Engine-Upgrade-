@@ -1,0 +1,106 @@
+<UserControl x:Class="FERS.App.Views.CallGraphView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:FERS.App.Controls">
+    <Grid Margin="20,18,20,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Call Graph" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+            <TextBlock x:Name="ProfileText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,6" Margin="0,0,0,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="−" Click="ZoomOut_Click" Style="{StaticResource SmallButton}" ToolTip="Zoom out (Ctrl+wheel)"/>
+                    <TextBlock x:Name="ZoomText" Text="100%" Width="44" TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                    <Button Content="+" Click="ZoomIn_Click" Style="{StaticResource SmallButton}" ToolTip="Zoom in (Ctrl+wheel)"/>
+                    <Button Content="Fit" Click="Fit_Click" Style="{StaticResource SmallButton}"/>
+                    <Button Content="PNG…" Click="ExportPng_Click" Style="{StaticResource SmallButton}" ToolTip="Save the graph as an image"/>
+                    <Button Content="DOT…" Click="ExportDot_Click" Style="{StaticResource SmallButton}" Margin="0" ToolTip="Save as Graphviz DOT"/>
+                </StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="Root" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="RootBox" Width="210" Margin="0,2,6,2" KeyDown="RootBox_KeyDown"
+                             ToolTip="Address (0x…), RVA (+0x…), FUN_… or function / research name"/>
+                    <TextBlock Text="Callers" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="6,4,6,4"/>
+                    <TextBox x:Name="CallerDepthBox" Width="34" Text="1" Margin="0,2,6,2" ToolTip="Levels of callers (0–6)"/>
+                    <TextBlock Text="Callees" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="6,4,6,4"/>
+                    <TextBox x:Name="CalleeDepthBox" Width="34" Text="2" Margin="0,2,6,2" ToolTip="Levels of callees (0–6)"/>
+                    <TextBlock Text="Max nodes" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="6,4,6,4"/>
+                    <TextBox x:Name="MaxNodesBox" Width="48" Text="120" Margin="0,2,8,2" ToolTip="Stop expanding after this many functions (10–600)"/>
+                    <Button Content="Show neighbourhood" Click="Show_Click" Style="{StaticResource SmallButton}"/>
+                    <TextBlock Text="│" Foreground="{StaticResource FaintBrush}" VerticalAlignment="Center" Margin="6,0,10,0"/>
+                    <TextBlock Text="Path to" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="PathTargetBox" Width="180" Margin="0,2,6,2" KeyDown="PathTargetBox_KeyDown"
+                             ToolTip="Find the shortest call paths from the root to this function"/>
+                    <Button Content="Find call paths" Click="FindPaths_Click" Style="{StaticResource SmallButton}"/>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="290"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" CornerRadius="6" ClipToBounds="True" Background="{StaticResource CodeBrush}">
+                <Grid>
+                    <controls:GraphCanvas x:Name="Graph"/>
+                    <TextBlock x:Name="EmptyText" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="460"
+                               Text="Choose a root function, or use the ⬡ Call graph button in the Function Explorer."/>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="14,12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="SELECTED FUNCTION" Style="{StaticResource SectionLabel}"/>
+                        <TextBox x:Name="SelName" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="15" FontWeight="SemiBold" Text="—"/>
+                        <TextBox x:Name="SelDetails" Style="{StaticResource FieldValue}" Foreground="{StaticResource MutedBrush}"/>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="MakeRootButton" Content="Make root" Click="MakeRoot_Click" Style="{StaticResource SmallButton}" Margin="0,0,6,6" IsEnabled="False"/>
+                            <Button x:Name="OpenExplorerButton" Content="Function Explorer" Click="OpenExplorer_Click" Style="{StaticResource SmallButton}" Margin="0,0,6,6" IsEnabled="False"/>
+                            <Button x:Name="OpenAssemblyButton" Content="Assembly" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" Margin="0,0,6,6" IsEnabled="False"/>
+                        </WrapPanel>
+
+                        <TextBlock Text="PATHS" Style="{StaticResource SectionLabel}" Margin="0,16,0,4"/>
+                        <ItemsControl x:Name="PathList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Foreground="{StaticResource MutedBrush}" FontFamily="{StaticResource CodeFont}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="NoPathsText" Text="Use “Find call paths” to trace how the root reaches another function." Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap"/>
+
+                        <TextBlock Text="LEGEND" Style="{StaticResource SectionLabel}" Margin="0,16,0,4"/>
+                        <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" LineHeight="17">
+                            <Run Text="Rows above the root are callers, rows below are callees. Arrows point from caller to callee; dashed arrows go upwards (recursion or a call back to a higher row)."/>
+                            <LineBreak/><LineBreak/>
+                            <Run Text="▲ / ▼" Foreground="{StaticResource WarningBrush}"/><Run Text="  more callers / callees exist outside this view."/>
+                            <LineBreak/>
+                            <Run Text="+N indirect" Foreground="{StaticResource WarningBrush}"/><Run Text="  call sites with unresolved targets (virtual calls, function pointers). They are not drawn and never guessed."/>
+                            <LineBreak/>
+                            <Run Text="✎" Foreground="{StaticResource WarningBrush}"/><Run Text="  has your notes."/>
+                            <LineBreak/><LineBreak/>
+                            <Run Text="Click selects; double-click makes a node the root. Drag the background to pan."/>
+                        </TextBlock>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <TextBlock x:Name="StatusBar" Grid.Row="3" Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,8,0,0" TextWrapping="Wrap"
+                   Text="Edges are resolved direct calls from the Ghidra export."/>
+    </Grid>
+</UserControl>

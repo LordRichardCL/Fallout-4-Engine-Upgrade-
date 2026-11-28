@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,9 +15,6 @@ namespace FERS.App.Views;
 
 public partial class FunctionExplorerView : UserControl
 {
-    private static readonly Regex GeneratedName =
-        new(@"^(?:thunk_)?(?:FUN|SUB|LAB|DAT|PTR|code)_([0-9A-Fa-f]{6,16})$", RegexOptions.Compiled);
-
     private readonly AppState _state;
     private readonly DispatcherTimer _searchDebounce;
     private readonly List<long> _history = new();
@@ -28,8 +24,8 @@ public partial class FunctionExplorerView : UserControl
     private SortField _sort = SortField.Entry;
     private bool _descending;
 
-    private AnalysisProfile? _profile;
-    private FersDatabase? _db;
+    private AnalysisProfile? _profile => _state.CurrentProfile;
+    private FersDatabase? _db => _state.CurrentDatabase;
     private FunctionDetail? _current;
     private CancellationTokenSource? _redecompileCts;
 
@@ -56,51 +52,46 @@ public partial class FunctionExplorerView : UserControl
         RedecompileTimeoutBox.Text = _state.Settings.RedecompileTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
 
         PreviewKeyDown += OnPreviewKeyDown;
-        _state.ProfileImported += name => Dispatcher.Invoke(() => { ReloadProfiles(); OpenProfile(name); });
-        Loaded += (_, _) => { if (ProfileCombo.Items.Count == 0) ReloadProfiles(); };
+        _state.ProfileChanged += () => Dispatcher.Invoke(() => _ = OnProfileChangedAsync());
+        _ = OnProfileChangedAsync();
     }
 
-    // ------------------------------------------------------------------ profiles
+    public Task ShowFunctionAsync(long functionId) => NavigateAsync(functionId, pushHistory: true);
 
-    public void OpenProfile(string profileName)
+    private void OpenCallGraph_Click(object sender, RoutedEventArgs e)
     {
-        ReloadProfiles();
-        var match = ProfileCombo.Items.OfType<AnalysisProfile>().FirstOrDefault(p => p.Name == profileName);
-        if (match is not null) ProfileCombo.SelectedItem = match;
+        if (_current is not null) _state.RequestFunction(FunctionView.CallGraph, _current.Summary.Id);
     }
+
+    private void OpenAssembly_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current is not null) _state.RequestFunction(FunctionView.Assembly, _current.Summary.Id);
+    }
+
+    // ------------------------------------------------------------------ profile
 
     public void ShowPseudocodeTab() => DetailTabs.SelectedItem = PseudocodeTab;
 
-    private void ReloadProfiles()
+    private async Task OnProfileChangedAsync()
     {
-        var selected = (ProfileCombo.SelectedItem as AnalysisProfile)?.Name ?? _state.Settings.LastProfile;
-        var profiles = _state.Workspace.ListProfiles().Where(p => File.Exists(p.DatabasePath)).ToList();
-        ProfileCombo.ItemsSource = profiles;
-        var restore = profiles.FirstOrDefault(p => p.Name == selected) ?? profiles.FirstOrDefault();
-        if (restore is not null && !ReferenceEquals(ProfileCombo.SelectedItem, restore)) ProfileCombo.SelectedItem = restore;
-        if (profiles.Count == 0)
-        {
-            ShowEmpty("No analysed profiles in this workspace yet. Run an analysis from Executable Analysis.");
-            ResultCountText.Text = "";
-        }
-    }
-
-    private void ReloadProfiles_Click(object sender, RoutedEventArgs e) => ReloadProfiles();
-
-    private async void ProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ProfileCombo.SelectedItem is not AnalysisProfile profile) return;
-        _profile = profile;
-        _db = new FersDatabase(profile.DatabasePath);
-        _state.Settings.LastProfile = profile.Name;
         _history.Clear();
         _historyIndex = -1;
         UpdateHistoryButtons();
+        FunctionList.ItemsSource = null;
+        var profile = _profile;
+        var db = _db;
+        if (profile is null || db is null)
+        {
+            ProfileText.Text = "";
+            ResultCountText.Text = "";
+            ShowEmpty("No analysed profile selected. Run an analysis from Executable Analysis, then pick the profile in the sidebar.");
+            return;
+        }
+        ProfileText.Text = profile.Label;
         ShowEmpty("Select a function.");
 
         try
         {
-            var db = _db;
             var summary = await Task.Run(() => db.GetSummary());
             StatusBar.Text = $"{profile.Label} · {summary.FunctionCount:N0} functions · {summary.CallCount:N0} call sites · " +
                              $"{summary.DecompiledCount:N0} decompiled · {summary.AnnotationCount:N0} annotations · " +
@@ -259,8 +250,7 @@ public partial class FunctionExplorerView : UserControl
         var text = GotoBox.Text.Trim();
         if (text.Length == 0 || _db is null) return;
         var db = _db;
-        var imageBase = _profile is null ? 0 : await Task.Run(() => long.TryParse(db.GetMeta("image_base"), out var b) ? b : 0);
-        var target = await Task.Run(() => Resolve(db, text, imageBase));
+        var target = await Task.Run(() => FunctionResolver.Resolve(db, text, FunctionResolver.ImageBase(db)));
         if (target is null)
         {
             StatusBar.Text = $"Nothing found for \"{text}\". Addresses are build-specific: check you are in the right profile.";
@@ -269,39 +259,19 @@ public partial class FunctionExplorerView : UserControl
         await NavigateAsync(target.Id, pushHistory: true);
     }
 
-    /// <summary>Resolves a VA, an RVA ("+0x…" or "rva:…"), a generated name (FUN_…) or a function name.</summary>
-    private static FunctionSummary? Resolve(FersDatabase db, string token, long imageBase)
-    {
-        token = token.Trim();
-        if (token.StartsWith('+') || token.StartsWith("rva:", StringComparison.OrdinalIgnoreCase))
-        {
-            var rvaText = token.StartsWith('+') ? token[1..] : token[4..];
-            return Hex.TryParse(rvaText, out var rva) ? db.FindContaining(imageBase + rva) : null;
-        }
-
-        var generated = GeneratedName.Match(token);
-        if (generated.Success && Hex.TryParse(generated.Groups[1].Value, out var genAddress))
-            return db.FindContaining(genAddress);
-
-        var byName = db.FindByName(token);
-        if (byName is not null) return byName;
-
-        return Hex.TryParse(token, out var address) ? db.FindContaining(address) : null;
-    }
-
     private async void Editor_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is not TextEditor editor || _db is null) return;
         var position = editor.GetPositionFromPoint(e.GetPosition(editor));
         if (position is null) return;
         var offset = editor.Document.GetOffset(position.Value.Location);
-        var token = TokenAt(editor.Document.Text, offset);
+        var token = FunctionResolver.TokenAt(editor.Document.Text, offset);
         if (string.IsNullOrEmpty(token)) return;
 
         // Only follow things that look like code references, not every word.
-        var looksLikeAddress = token.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || GeneratedName.IsMatch(token);
+        var looksLikeAddress = FunctionResolver.LooksLikeReference(token);
         var db = _db;
-        var target = await Task.Run(() => looksLikeAddress ? Resolve(db, token, 0) : db.FindByName(token));
+        var target = await Task.Run(() => looksLikeAddress ? FunctionResolver.Resolve(db, token, 0) : db.FindByName(token));
         if (target is null)
         {
             StatusBar.Text = $"\"{token}\" is not a known function in this profile.";
@@ -310,17 +280,6 @@ public partial class FunctionExplorerView : UserControl
         if (target.Id == _current?.Summary.Id) return;
         e.Handled = true;
         await NavigateAsync(target.Id, pushHistory: true);
-    }
-
-    private static string TokenAt(string text, int offset)
-    {
-        static bool IsPart(char c) => char.IsLetterOrDigit(c) || c is '_' or ':' or '`';
-        if (offset >= text.Length) offset = text.Length - 1;
-        if (offset < 0) return "";
-        int start = offset, end = offset;
-        while (start > 0 && IsPart(text[start - 1])) start--;
-        while (end < text.Length && IsPart(text[end])) end++;
-        return text[start..end].Trim(':');
     }
 
     private void CallList_MouseDoubleClick(object sender, MouseButtonEventArgs e)

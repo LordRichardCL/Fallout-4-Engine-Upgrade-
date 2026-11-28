@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using System.Xml;
+using FERS.Core.Data;
 using FERS.Core.Ghidra;
 using FERS.Core.Workspace;
 using ICSharpCode.AvalonEdit.Highlighting;
@@ -34,7 +35,14 @@ public partial class App : Application
     }
 }
 
-/// <summary>State shared between the views.</summary>
+public enum FunctionView
+{
+    Explorer,
+    Assembly,
+    CallGraph
+}
+
+/// <summary>State shared between the views: settings, the selected profile and cross-view navigation.</summary>
 public sealed class AppState
 {
     public AppState()
@@ -50,13 +58,35 @@ public sealed class AppState
     /// <summary>GhidraScripts beside the app, or found by walking up from it in development builds.</summary>
     public string? ScriptDirectory => ScriptLocator.Find(AppContext.BaseDirectory);
 
+    /// <summary>The profile all research views work on (selected in the sidebar).</summary>
+    public AnalysisProfile? CurrentProfile { get; private set; }
+
+    public FersDatabase? CurrentDatabase { get; private set; }
+
+    /// <summary>Raised after the current profile changes (also when it is cleared).</summary>
+    public event Action? ProfileChanged;
+
     /// <summary>Raised after an analysis or re-import finishes; argument is the profile name.</summary>
     public event Action<string>? ProfileImported;
 
-    /// <summary>Raised when another view asks to open a profile in the Function Explorer.</summary>
+    /// <summary>Raised when a view asks to show a function in another (or the same) view.</summary>
+    public event Action<FunctionView, long>? FunctionRequested;
+
+    /// <summary>Raised when the analysis page asks to open a profile in the Function Explorer.</summary>
     public event Action<string>? OpenProfileRequested;
+
+    public void SelectProfile(AnalysisProfile? profile)
+    {
+        if (profile?.Name == CurrentProfile?.Name && profile?.LastImportedUtc == CurrentProfile?.LastImportedUtc) return;
+        CurrentProfile = profile;
+        CurrentDatabase = profile is not null && File.Exists(profile.DatabasePath) ? new FersDatabase(profile.DatabasePath) : null;
+        if (profile is not null) Settings.LastProfile = profile.Name;
+        ProfileChanged?.Invoke();
+    }
 
     public void NotifyProfileImported(string profileName) => ProfileImported?.Invoke(profileName);
 
     public void RequestOpenProfile(string profileName) => OpenProfileRequested?.Invoke(profileName);
+
+    public void RequestFunction(FunctionView view, long functionId) => FunctionRequested?.Invoke(view, functionId);
 }

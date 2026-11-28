@@ -70,6 +70,16 @@ public class GhidraIntegrationTests
         Assert.Contains(db.Search(new FunctionQuery { Text = "registering", Mode = SearchMode.Pseudocode }).Rows,
             r => r.Id == reg.Id);
 
+        // Phase 3: control flow, call paths and instruction search from a fresh Ghidra run.
+        var checksum = db.FindByEntry(Fixtures.ArchiveChecksum)!;
+        var blocks = db.GetBlocks(checksum.Id);
+        Assert.Equal(5, blocks.Count);
+        Assert.Contains(blocks, b => b.Successors.Any(e => e.To == b.Start)); // the loop
+        Assert.Equal(new[] { main.Id, reg.Id, checksum.Id },
+            Assert.Single(FERS.Core.Graphs.CallGraphBuilder.FindPaths(db, main.Id, checksum.Id)));
+        Assert.Contains(FERS.Core.Assembly.InstructionSearch.Run(db, "JMP RAX", FERS.Core.Assembly.InstructionSearchMode.Text).Matches,
+            m => m.Address == 0x1400010AA);
+
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);
 

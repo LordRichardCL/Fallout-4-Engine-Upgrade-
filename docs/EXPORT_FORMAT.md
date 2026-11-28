@@ -1,4 +1,6 @@
-# FERS export format, version 2
+# FERS export format, version 3
+
+Version 3 (Phase 3) adds `blocks` to every function and `stats.blocks`. Version 2 exports still import, without control-flow graphs.
 
 Written by `GhidraScripts/FERS_Export.py` into `Reports/<profile>/`.
 
@@ -7,12 +9,12 @@ Its presence means the export completed. Any stale copy is deleted when an expor
 
 | Field | Meaning |
 |---|---|
-| `format`, `format_version` | `"fers-export"`, `2` |
+| `format`, `format_version` | `"fers-export"`, `3` |
 | `program_name`, `executable_path`, `executable_sha256` | from Ghidra (`executable_sha256` is checked against the profile on import) |
 | `image_base` | integer; `RVA = entry - image_base` |
 | `language`, `compiler_spec`, `pointer_size`, `ghidra_version` | analysis environment |
 | `exported_utc`, `export_seconds`, `options` | run details |
-| `stats` | `functions`, `calls`, `indirect_calls`, `decompile_complete/failed/timeout/skipped` |
+| `stats` | `functions`, `calls`, `indirect_calls`, `blocks`, `decompile_complete/failed/timeout/skipped` |
 | `memory_blocks[]` | `name, start, end, size, read, write, execute, initialized` |
 
 ## functions.jsonl
@@ -30,6 +32,7 @@ One JSON object per line, one line per non-external function. All addresses are 
 | `no_return`, `varargs`, `stack_frame_size`, `refs_to` | flags, frame size, reference count to the entry |
 | `calls[]` | `site`, `target` (or `null`), `target_name`, `kind` |
 | `asm` | lines of `address_hex \t bytes_hex \t instruction` |
+| `blocks[]` | `start`, `end` (last address, inclusive), `succ` = `[[target, kind], …]` within the function; kind is `taken`, `fallthrough`, `jump`, `switch` or `other` (from Ghidra's `BasicBlockModel`) |
 | `decompile_status` | `complete`, `failed`, `timeout`, `skipped` |
 | `decompile_error`, `pseudocode` | decompiler message and C output |
 

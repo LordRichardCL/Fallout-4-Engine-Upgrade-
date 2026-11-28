@@ -4,13 +4,13 @@ A Windows desktop tool for read-only static analysis of Fallout 4's engine, buil
 FERS uses Ghidra as its analysis engine and builds a searchable, annotatable function database
 from Ghidra's output. It does not try to replace Ghidra's decompiler.
 
-**Current release: Phase 2 (function database and decompiler viewer).**
+**Current release: Phase 3 (assembly explorer and call graph).**
 
 | Phase | Deliverable | Status |
 |---|---|---|
 | 1 | Windows application, executable importer, Ghidra integration | ✅ done (reworked in Phase 2) |
-| 2 | Function database and decompiler viewer | ✅ **this release** |
-| 3 | Assembly explorer and call graph | planned |
+| 2 | Function database and decompiler viewer | ✅ done |
+| 3 | Assembly explorer and call graph | ✅ **this release** |
 | 4 | Cross-references and subsystem discovery | planned |
 | 5 | Old Gen / Next Gen comparison | planned |
 | 6 | Hook research and signature database | planned |
@@ -42,12 +42,35 @@ from Ghidra's output. It does not try to replace Ghidra's decompiler.
 - **Navigation**: double-click a `FUN_…` name, a function name or a `0x…` address in the pseudocode or assembly to jump to it. Double-click a row in the call lists. Back/forward with Alt+←/→. The *Go to* box takes a VA, an RVA (`+0x1234`) or a name.
 - **Re-decompile in Ghidra**: re-runs the decompiler on a single function with a longer timeout (read-only against the Ghidra project) and updates the database and search index.
 
+**Assembly Explorer**
+- **Control-flow graph** of the selected function, built from Ghidra's basic blocks. Edges are coloured by kind
+  (taken / fall-through / jump / switch), loops are dashed back edges, the entry block has a green border and returning blocks a red one.
+  Zoom with Ctrl+wheel, drag to pan, export as PNG or Graphviz DOT. Double-click a block to jump to it in the listing.
+- **Annotated listing**: block headers with predecessors and successors, call targets resolved to function names,
+  indirect calls marked *unresolved*. Double-click a jump target to go to its block, or a call target to open that function.
+- **Instruction search across every function** in the profile:
+  - *Instruction text*, e.g. `CALL qword ptr [RAX + 0x` to find virtual calls through a vtable slot.
+  - *Regular expression*.
+  - *Byte pattern* with `??` wildcards, matched across consecutive instructions, e.g. `48 8B 05 ?? ?? ?? ??`.
+
+**Call Graph**
+- The caller/callee neighbourhood of any function, with configurable depth and node limit. Callers are drawn above the root and callees below.
+- **Call-path finder**: shortest call paths from one function to another. This answers questions such as "how does
+  this entry point reach the archive-registration code?"
+- Nodes show indirect call counts and whether more callers or callees exist off-screen. Click to inspect, double-click to re-centre,
+  then open the function in the Function Explorer or Assembly Explorer. Export as PNG or DOT.
+- Only **resolved direct calls** become edges. Virtual dispatch and function pointers are counted per node but never drawn as
+  guessed edges, so a missing path may run through an indirect call.
+
+A **profile selector in the sidebar** drives all research views. Every view can hand the current function to the others.
+
 ### Accuracy rules FERS follows
 - Addresses belong to one build. Search, navigation and notes are always scoped to a profile, which is identified by SHA-256. An address from 1.10.163 is never assumed to be valid in a Next Gen executable.
 - Pseudocode is Ghidra's reconstruction, not Bethesda's source code.
 - **Confidence** measures how much recovered metadata backs a record: name source, signature source, decompiler result. It does **not** measure whether the function's behaviour is understood. A stripped `FUN_…` with an inferred signature is *Low*. *Medium* needs naming evidence (e.g. an analyzer/RTTI-derived name). *High* needs symbol-backed name and signature. Fallout4.exe is stripped, so expect almost everything to be *Low* until you name it.
 - Research status is only what you set. FERS never marks anything *Confirmed* by itself.
 - Indirect calls (virtual dispatch, function pointers) are listed as call sites with **unresolved** targets. They are not guessed.
+- Control-flow graphs are Ghidra's basic-block model. A computed jump whose table Ghidra could not recover appears as a block with no successors.
 
 ## Requirements
 
@@ -98,7 +121,7 @@ The `GhidraScripts` folder is copied beside `FERS.exe` automatically. Keep it th
   Targets\<profile>\Fallout4.exe    read-only, hash-verified working copy (what Ghidra analyses)
   GhidraProjects\<profile>.gpr      Ghidra project per build
   Reports\<profile>\                Ghidra export (functions.jsonl, metadata.json, CSVs, ghidra.log, analysis.log)
-  Profiles\<profile>\fers.db        FERS database (functions, calls, pseudocode, search index, your notes)
+  Profiles\<profile>\fers.db        FERS database (functions, calls, basic blocks, pseudocode, search index, your notes)
   Profiles\<profile>\profile.json   profile metadata
 ```
 
@@ -108,9 +131,10 @@ The `GhidraScripts` folder is copied beside `FERS.exe` automatically. Keep it th
 
 ```
 FERS.sln
-src/FERS.Core/          platform-independent core: PE reader, identification, workspace,
-                        Ghidra runner, export importer, SQLite database
-src/FERS.App/           WPF application (Executable Analysis, Function Explorer)
+src/FERS.Core/          platform-independent core: PE reader, identification, workspace, Ghidra runner,
+                        export importer, SQLite database, assembly model and instruction search,
+                        call-graph builder and path finder, layered graph layout, DOT writer
+src/FERS.App/           WPF application (Executable Analysis, Function Explorer, Assembly Explorer, Call Graph)
 GhidraScripts/          FERS_Export.py, FERS_DecompileOne.py (Jython 2.7 and PyGhidra/Python 3)
 tests/FERS.Core.Tests/  unit tests + an end-to-end test against real Ghidra
 tests/TestTarget/       small C program used to validate the pipeline against known ground truth
@@ -131,15 +155,18 @@ $env:FERS_TEST_TARGET     = "C:\path\to\fers_test_target.exe"
 dotnet test .\tests\FERS.Core.Tests
 ```
 
-It runs the whole pipeline: identify, read-only copy, Ghidra analysis, export, import, queries,
-single-function re-decompile. It also checks that the original file's hash and timestamp are unchanged.
+It runs the whole pipeline: identify, read-only copy, Ghidra analysis, export, import, queries, basic blocks,
+call paths, instruction search, single-function re-decompile. It also checks that the original file's hash and timestamp are unchanged.
 
 ## Troubleshooting
 
 - **"metadata.json missing"**: the Ghidra export did not finish. Check `Reports\<profile>\ghidra.log` and `analysis.log`.
 - **Re-decompile returns no result**: close the project in the Ghidra GUI. A headless run cannot open a project that the GUI holds locked.
 - **Java errors**: install the JDK version your Ghidra release requires.
-- **Phase 1 reports**: Phase 1's CSV output can't be imported. Re-run the analysis to produce the Phase 2 export.
+- **Phase 1 reports**: Phase 1's CSV output can't be imported. Re-run the analysis to produce a current export.
+- **"No basic blocks" in the Assembly Explorer**: the database came from a Phase 2 export. Re-run the analysis to get control-flow graphs.
+  Everything else keeps working, and your notes are preserved.
+- **Huge functions**: the graph view draws up to 500 basic blocks. For larger functions use the Listing tab, or export DOT and render it with Graphviz.
 - **Everything is `FUN_…` / Low confidence**: expected for a stripped executable. Use Notes to name functions as you confirm them.
 
 ## Legal and safety

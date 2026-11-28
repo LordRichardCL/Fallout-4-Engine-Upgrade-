@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using FERS.App.Views;
+using FERS.Core.Workspace;
 
 namespace FERS.App;
 
@@ -9,25 +10,64 @@ public partial class MainWindow : Window
     private readonly AppState _state = new();
     private AnalysisView? _analysis;
     private FunctionExplorerView? _explorer;
+    private AssemblyExplorerView? _assembly;
+    private CallGraphView? _callGraph;
 
     public MainWindow()
     {
         InitializeComponent();
-        _state.OpenProfileRequested += profile =>
+
+        _state.ProfileImported += name => Dispatcher.Invoke(() => ReloadProfiles(name));
+        _state.OpenProfileRequested += name =>
         {
+            ReloadProfiles(name);
             NavFunctions.IsChecked = true;
-            Explorer.OpenProfile(profile);
         };
-        ShowAnalysis();
+        _state.FunctionRequested += (view, id) =>
+        {
+            switch (view)
+            {
+                case FunctionView.Explorer:
+                    NavFunctions.IsChecked = true;
+                    _ = Explorer.ShowFunctionAsync(id);
+                    break;
+                case FunctionView.Assembly:
+                    NavAssembly.IsChecked = true;
+                    _ = Assembly.ShowFunctionAsync(id);
+                    break;
+                case FunctionView.CallGraph:
+                    NavCallGraph.IsChecked = true;
+                    _ = CallGraph.ShowFunctionAsync(id);
+                    break;
+            }
+        };
+
+        ContentHost.Content = Analysis;
+        ReloadProfiles(_state.Settings.LastProfile);
         Closing += (_, _) => _state.Settings.Save();
     }
 
     private AnalysisView Analysis => _analysis ??= new AnalysisView(_state);
     private FunctionExplorerView Explorer => _explorer ??= new FunctionExplorerView(_state);
+    private AssemblyExplorerView Assembly => _assembly ??= new AssemblyExplorerView(_state);
+    private CallGraphView CallGraph => _callGraph ??= new CallGraphView(_state);
 
-    private void ShowAnalysis()
+    private void ReloadProfiles(string? select)
     {
-        if (ContentHost is not null) ContentHost.Content = Analysis;
+        var profiles = _state.Workspace.ListProfiles().Where(p => File.Exists(p.DatabasePath)).ToList();
+        ProfileCombo.ItemsSource = profiles;
+        var target = profiles.FirstOrDefault(p => p.Name == select)
+                     ?? profiles.FirstOrDefault(p => p.Name == _state.CurrentProfile?.Name)
+                     ?? profiles.FirstOrDefault();
+        ProfileCombo.SelectedItem = target;
+        if (target is null) _state.SelectProfile(null);
+    }
+
+    private void ReloadProfiles_Click(object sender, RoutedEventArgs e) => ReloadProfiles(_state.CurrentProfile?.Name);
+
+    private void ProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ProfileCombo.SelectedItem is AnalysisProfile profile) _state.SelectProfile(profile);
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -44,6 +84,12 @@ public partial class MainWindow : Window
             case "decompiler":
                 ContentHost.Content = Explorer;
                 Explorer.ShowPseudocodeTab();
+                break;
+            case "assembly":
+                ContentHost.Content = Assembly;
+                break;
+            case "callgraph":
+                ContentHost.Content = CallGraph;
                 break;
         }
     }

@@ -8,9 +8,9 @@ namespace FERS.Core.Data;
 /// Per-profile SQLite database. Analysis tables are rebuilt on every import; the annotations
 /// table is never dropped, so research notes survive re-analysis.
 /// </summary>
-public sealed class FersDatabase
+public sealed partial class FersDatabase
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private readonly string _connectionString;
 
@@ -50,6 +50,8 @@ public sealed class FersDatabase
                 user_name TEXT, status TEXT, tags TEXT, comment TEXT, notes TEXT, updated_utc TEXT);
             """);
         if (!TableExists(c, "functions")) CreateAnalysisTables(c);
+        // Phase 2 databases have no cfg table; add it so CFG queries return "no blocks" instead of failing.
+        Exec(c, "CREATE TABLE IF NOT EXISTS cfg(function_id INTEGER PRIMARY KEY, json TEXT);");
     }
 
     internal static void CreateAnalysisTables(SqliteConnection c, SqliteTransaction? tx = null)
@@ -61,6 +63,7 @@ public sealed class FersDatabase
             DROP TABLE IF EXISTS pseudocode;
             DROP TABLE IF EXISTS assembly;
             DROP TABLE IF EXISTS calls;
+            DROP TABLE IF EXISTS cfg;
             CREATE TABLE functions(
                 id INTEGER PRIMARY KEY,
                 entry INTEGER NOT NULL UNIQUE,
@@ -79,6 +82,7 @@ public sealed class FersDatabase
             CREATE TABLE pseudocode(function_id INTEGER PRIMARY KEY, text TEXT);
             CREATE TABLE assembly(function_id INTEGER PRIMARY KEY, text TEXT);
             CREATE TABLE calls(caller_id INTEGER, call_site INTEGER, callee_entry INTEGER, callee_id INTEGER, kind TEXT);
+            CREATE TABLE cfg(function_id INTEGER PRIMARY KEY, json TEXT);
             CREATE VIRTUAL TABLE pseudocode_fts USING fts5(
                 text, content='pseudocode', content_rowid='function_id',
                 tokenize="unicode61 tokenchars '_'");

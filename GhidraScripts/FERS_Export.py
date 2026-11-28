@@ -1,5 +1,5 @@
 # FERS_Export.py
-# Exports a Ghidra program to the FERS export format (format version 2).
+# Exports a Ghidra program to the FERS export format (format version 3).
 #
 # Run by analyzeHeadless as a -postScript after auto-analysis:
 #   -postScript FERS_Export.py <output_dir> [decompile=1] [decompile_timeout=60]
@@ -22,8 +22,9 @@ import json
 import time
 
 from ghidra.app.decompiler import DecompInterface, DecompileOptions
+from ghidra.program.model.block import BasicBlockModel
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 
 def parse_options(raw):
@@ -81,6 +82,43 @@ def safe_file_name(value):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", value)[:90]
 
 
+def edge_kind(flow):
+    if flow.isComputed() and flow.isJump():
+        return "switch"
+    if flow.isConditional():
+        return "taken"
+    if flow.isFallthrough():
+        return "fallthrough"
+    if flow.isJump():
+        return "jump"
+    return "other"
+
+
+def basic_blocks(body):
+    """Basic blocks of a function body with intra-function successor edges."""
+    blocks = []
+    iterator = block_model.getCodeBlocksContaining(body, monitor)
+    while iterator.hasNext():
+        block = iterator.next()
+        successors = []
+        destinations = block.getDestinations(monitor)
+        while destinations.hasNext():
+            ref = destinations.next()
+            flow = ref.getFlowType()
+            if flow.isCall():
+                continue
+            dest = ref.getDestinationAddress()
+            if dest is None or not body.contains(dest):
+                continue
+            successors.append([dest.getOffset(), edge_kind(flow)])
+        successors.sort()
+        blocks.append({"start": block.getFirstStartAddress().getOffset(),
+                       "end": block.getMaxAddress().getOffset(),
+                       "succ": successors})
+    blocks.sort(key=lambda b: b["start"])
+    return blocks
+
+
 def hex_bytes(raw):
     return "".join("%02x" % (b & 0xFF) for b in raw)
 
@@ -113,6 +151,7 @@ memory = program.getMemory()
 fm = program.getFunctionManager()
 ref_manager = program.getReferenceManager()
 image_base = program.getImageBase().getOffset()
+block_model = BasicBlockModel(program)
 
 decompiler = None
 if options["decompile"]:
@@ -133,7 +172,7 @@ limit = options["max_functions"]
 print("FERS: exporting %d functions (decompile=%d, timeout=%ds)" % (
     total, 1 if decompiler else 0, options["decompile_timeout"]))
 
-stats = {"functions": 0, "calls": 0, "indirect_calls": 0,
+stats = {"functions": 0, "calls": 0, "indirect_calls": 0, "blocks": 0,
          "decompile_complete": 0, "decompile_failed": 0, "decompile_timeout": 0,
          "decompile_skipped": 0}
 
@@ -257,6 +296,8 @@ try:
 
         record["calls"] = calls
         record["asm"] = "\n".join(asm_lines)
+        record["blocks"] = basic_blocks(body)
+        stats["blocks"] += len(record["blocks"])
         stats["calls"] += len(calls)
 
         # Decompilation.

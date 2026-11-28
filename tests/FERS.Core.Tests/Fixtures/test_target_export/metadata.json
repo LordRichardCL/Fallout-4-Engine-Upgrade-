@@ -3,10 +3,10 @@
   "executable_format": "Portable Executable (PE)",
   "executable_path": "fers_test_target.exe",
   "executable_sha256": "315748d38d659e5f59664f6ce76e2c4ab3910b2205d168f8327df7a4794538a5",
-  "export_seconds": 8,
-  "exported_utc": "2026-11-28T01:43:13Z",
+  "export_seconds": 10,
+  "exported_utc": "2026-11-28T09:56:35Z",
   "format": "fers-export",
-  "format_version": 2,
+  "format_version": 3,
   "ghidra_version": "11.4.2",
   "image_base": 5368709120,
   "language": "x86:LE:64:default",
@@ -102,7 +102,7 @@
       "write": true
     }
   ],
-  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1).",
+  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1), PDB present.",
   "options": {
     "decompile": 1,
     "decompile_timeout": 60,
@@ -112,6 +112,7 @@
   "pointer_size": 8,
   "program_name": "fers_test_target.exe",
   "stats": {
+    "blocks": 5474,
     "calls": 1258,
     "decompile_complete": 545,
     "decompile_failed": 1,

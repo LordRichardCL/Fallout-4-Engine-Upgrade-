@@ -38,11 +38,7 @@
                          ToolTip="Go to an address (0x1400…), RVA (+0x…), or function name"/>
                 <Button Content="Go to" Click="Goto_Click" Style="{StaticResource SmallButton}"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="PROFILE" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="ProfileCombo" Width="380" SelectionChanged="ProfileCombo_SelectionChanged"/>
-                <Button Content="↻" ToolTip="Reload profiles" Click="ReloadProfiles_Click" Style="{StaticResource SmallButton}"/>
-            </StackPanel>
+            <TextBlock x:Name="ProfileText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
 
         <!-- Search -->
@@ -128,7 +124,11 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
                     <DockPanel x:Name="DetailPanel" Visibility="Collapsed">
                         <StackPanel DockPanel.Dock="Top">
-                            <TextBox x:Name="TitleText" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,-30">
+                                <Button Content="⬡ Call graph" Click="OpenCallGraph_Click" Style="{StaticResource SmallButton}" ToolTip="Show callers and callees of this function"/>
+                                <Button Content="⌗ Control flow" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" Margin="0" ToolTip="Open in the Assembly Explorer"/>
+                            </StackPanel>
+                            <TextBox x:Name="TitleText" Margin="0,4,230,4" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap"/>
                             <TextBlock x:Name="SubtitleText" Foreground="{StaticResource MutedBrush}" FontFamily="{StaticResource CodeFont}" FontSize="12" Margin="0,2,0,0"/>
                             <TextBox x:Name="SignatureText" Style="{StaticResource FieldValue}" Foreground="#C3E88D" Margin="0,6,0,0"/>
                         </StackPanel>

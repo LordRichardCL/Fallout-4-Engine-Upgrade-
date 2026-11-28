@@ -15,7 +15,8 @@ public static class ExportImporter
 {
     public const string MetadataFile = "metadata.json";
     public const string FunctionsFile = "functions.jsonl";
-    public const int SupportedFormatVersion = 2;
+    /// <summary>Format 2 = Phase 2 export; format 3 adds basic blocks (Phase 3).</summary>
+    public static readonly IReadOnlyList<int> SupportedFormatVersions = new[] { 2, 3 };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -37,8 +38,9 @@ public static class ExportImporter
                    ?? throw new InvalidDataException("metadata.json is empty.");
         if (meta.Format != "fers-export")
             throw new InvalidDataException($"Unexpected export format '{meta.Format}'.");
-        if (meta.FormatVersion != SupportedFormatVersion)
-            throw new InvalidDataException($"Export format version {meta.FormatVersion} is not supported (expected {SupportedFormatVersion}).");
+        if (!SupportedFormatVersions.Contains(meta.FormatVersion))
+            throw new InvalidDataException(
+                $"Export format version {meta.FormatVersion} is not supported (expected {string.Join(" or ", SupportedFormatVersions)}).");
         return meta;
     }
 
@@ -70,6 +72,7 @@ public static class ExportImporter
             "$f", "$o", "$n", "$t", "$s");
         using var insCode = Prepare(c, tx, "INSERT INTO pseudocode(function_id, text) VALUES($f, $t)", "$f", "$t");
         using var insAsm = Prepare(c, tx, "INSERT INTO assembly(function_id, text) VALUES($f, $t)", "$f", "$t");
+        using var insCfg = Prepare(c, tx, "INSERT INTO cfg(function_id, json) VALUES($f, $j)", "$f", "$j");
         using var insCall = Prepare(c, tx,
             "INSERT INTO calls(caller_id, call_site, callee_entry, kind) VALUES($f, $s, $e, $k)",
             "$f", "$s", "$e", "$k");
@@ -124,6 +127,12 @@ public static class ExportImporter
                     insAsm.ExecuteNonQuery();
                 }
 
+                if (fn.Blocks is { ValueKind: JsonValueKind.Array } blocks)
+                {
+                    Bind(insCfg, id, blocks.GetRawText());
+                    insCfg.ExecuteNonQuery();
+                }
+
                 if (fn.Calls is not null)
                     foreach (var call in fn.Calls)
                     {
@@ -159,6 +168,7 @@ public static class ExportImporter
         FersDatabase.SetMeta(c, tx, "exported_utc", meta.ExportedUtc);
         FersDatabase.SetMeta(c, tx, "imported_utc", DateTime.UtcNow.ToString("O"));
         FersDatabase.SetMeta(c, tx, "report_dir", Path.GetFullPath(reportDir));
+        FersDatabase.SetMeta(c, tx, "export_format_version", meta.FormatVersion.ToString());
 
         int preserved;
         using (var cmd = c.CreateCommand())
@@ -232,6 +242,7 @@ public sealed class ExportStats
     public int Functions { get; set; }
     public int Calls { get; set; }
     public int IndirectCalls { get; set; }
+    public int Blocks { get; set; }
     public int DecompileComplete { get; set; }
     public int DecompileFailed { get; set; }
     public int DecompileTimeout { get; set; }
@@ -273,6 +284,7 @@ internal sealed class ExportFunction
     public int RefsTo { get; set; }
     public List<ExportCall>? Calls { get; set; }
     public string? Asm { get; set; }
+    public JsonElement? Blocks { get; set; }
     public string? DecompileStatus { get; set; }
     public string? DecompileError { get; set; }
     public string? Pseudocode { get; set; }

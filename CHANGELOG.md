@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0: Phase 3 (assembly explorer and call graph)
+- Assembly Explorer: per-function control-flow graph, annotated listing, profile-wide instruction search (text, regex, byte patterns).
+- Call Graph: caller/callee neighbourhood with depth/node limits, and a shortest call-path finder; PNG and DOT export.
+- In-house layered graph layout (cycle removal, dummy nodes, crossing reduction, drift-free placement), computed off the UI thread.
+- Export format 3 adds basic blocks; format 2 databases keep working without CFGs.
+- Profile selector moved to the sidebar and shared by all views; cross-view navigation between explorers.
+
 ## 0.2.0: Phase 2 (function database and decompiler viewer)
 - New Function Explorer with decompiler, assembly, calls, inspector and notes tabs; full-text pseudocode search;
   cross-navigation with history; on-demand single-function re-decompile.
