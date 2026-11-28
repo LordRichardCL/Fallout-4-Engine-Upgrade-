@@ -1,0 +1,64 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows build + unit tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build FERS.sln -c Release
+      - run: dotnet test tests/FERS.Core.Tests -c Release --no-build
+      - name: Publish FERS (framework-dependent, win-x64)
+        run: dotnet publish src/FERS.App/FERS.App.csproj -c Release -r win-x64 --self-contained false -o publish/FERS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FERS-win-x64
+          path: publish/FERS
+
+  ghidra-integration:
+    name: End-to-end test with real Ghidra
+    runs-on: ubuntu-latest
+    env:
+      GHIDRA_VERSION: 11.4.2
+      GHIDRA_ZIP: ghidra_11.4.2_PUBLIC_20250826.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache Ghidra
+        id: ghidra-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ghidra
+          key: ghidra-${{ env.GHIDRA_VERSION }}
+      - name: Download Ghidra
+        if: steps.ghidra-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/ghidra && cd ~/ghidra
+          curl -sSL -o ghidra.zip "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/${GHIDRA_ZIP}"
+          unzip -q ghidra.zip && rm ghidra.zip
+      - name: Build test target (zig as a Windows cross-compiler)
+        run: |
+          pip install ziglang==0.17.1  # pinned: test addresses depend on the compiler output
+          python -m ziglang cc -target x86_64-windows-gnu -O1 -fno-inline -o "$RUNNER_TEMP/fers_test_target.exe" tests/TestTarget/fers_test_target.c
+      - name: Run integration test
+        run: |
+          export FERS_GHIDRA_HEADLESS="$(ls -d ~/ghidra/ghidra_*_PUBLIC)/support/analyzeHeadless"
+          export FERS_TEST_TARGET="$RUNNER_TEMP/fers_test_target.exe"
+          dotnet test tests/FERS.Core.Tests -c Release --filter "FullyQualifiedName~GhidraIntegration" --logger "console;verbosity=detailed"

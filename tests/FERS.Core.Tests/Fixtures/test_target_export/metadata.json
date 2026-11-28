@@ -1,0 +1,123 @@
+{
+  "compiler_spec": "clangwindows",
+  "executable_format": "Portable Executable (PE)",
+  "executable_path": "fers_test_target.exe",
+  "executable_sha256": "315748d38d659e5f59664f6ce76e2c4ab3910b2205d168f8327df7a4794538a5",
+  "export_seconds": 8,
+  "exported_utc": "2026-11-28T01:43:13Z",
+  "format": "fers-export",
+  "format_version": 2,
+  "ghidra_version": "11.4.2",
+  "image_base": 5368709120,
+  "language": "x86:LE:64:default",
+  "memory_blocks": [
+    {
+      "end": 5368710143,
+      "execute": false,
+      "initialized": true,
+      "name": "Headers",
+      "read": true,
+      "size": 1024,
+      "start": 5368709120,
+      "write": false
+    },
+    {
+      "end": 5368877055,
+      "execute": true,
+      "initialized": true,
+      "name": ".text",
+      "read": true,
+      "size": 163840,
+      "start": 5368713216,
+      "write": false
+    },
+    {
+      "end": 5368924159,
+      "execute": false,
+      "initialized": true,
+      "name": ".rdata",
+      "read": true,
+      "size": 47104,
+      "start": 5368877056,
+      "write": false
+    },
+    {
+      "end": 5368926719,
+      "execute": false,
+      "initialized": true,
+      "name": ".buildid",
+      "read": true,
+      "size": 512,
+      "start": 5368926208,
+      "write": false
+    },
+    {
+      "end": 5368934743,
+      "execute": false,
+      "initialized": true,
+      "name": ".data",
+      "read": true,
+      "size": 4440,
+      "start": 5368930304,
+      "write": true
+    },
+    {
+      "end": 5368944639,
+      "execute": false,
+      "initialized": true,
+      "name": ".pdata",
+      "read": true,
+      "size": 6144,
+      "start": 5368938496,
+      "write": false
+    },
+    {
+      "end": 5368947199,
+      "execute": false,
+      "initialized": true,
+      "name": ".tls",
+      "read": true,
+      "size": 512,
+      "start": 5368946688,
+      "write": true
+    },
+    {
+      "end": 5368951295,
+      "execute": false,
+      "initialized": true,
+      "name": ".reloc",
+      "read": true,
+      "size": 512,
+      "start": 5368950784,
+      "write": false
+    },
+    {
+      "end": 1095216666703,
+      "execute": false,
+      "initialized": true,
+      "name": "tdb",
+      "read": true,
+      "size": 6224,
+      "start": 1095216660480,
+      "write": true
+    }
+  ],
+  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1).",
+  "options": {
+    "decompile": 1,
+    "decompile_timeout": 60,
+    "files": 0,
+    "max_functions": 0
+  },
+  "pointer_size": 8,
+  "program_name": "fers_test_target.exe",
+  "stats": {
+    "calls": 1258,
+    "decompile_complete": 545,
+    "decompile_failed": 1,
+    "decompile_skipped": 0,
+    "decompile_timeout": 0,
+    "functions": 8,
+    "indirect_calls": 27
+  }
+}

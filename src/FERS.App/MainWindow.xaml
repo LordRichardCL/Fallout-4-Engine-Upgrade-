@@ -1,0 +1,57 @@
+<Window x:Class="FERS.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Fallout Engine Research Suite" Height="860" Width="1440"
+        MinHeight="680" MinWidth="1100" Background="{StaticResource WindowBrush}"
+        WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="14,18">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="FERS" FontSize="28" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="4,0,0,0"/>
+                    <TextBlock Text="FALLOUT ENGINE RESEARCH" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="4,0,0,24"/>
+
+                    <TextBlock Text="WORKSPACE" Foreground="{StaticResource FaintBrush}" FontSize="10" FontWeight="Bold" Margin="4,0,0,8"/>
+                    <RadioButton x:Name="NavAnalysis" Style="{StaticResource NavButton}" Checked="Nav_Checked" Tag="analysis" IsChecked="True">
+                        <TextBlock Text="◈  Executable Analysis" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                    <RadioButton x:Name="NavFunctions" Style="{StaticResource NavButton}" Checked="Nav_Checked" Tag="functions">
+                        <TextBlock Text="ƒ  Function Explorer" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                    <RadioButton x:Name="NavDecompiler" Style="{StaticResource NavButton}" Checked="Nav_Checked" Tag="decompiler">
+                        <TextBlock Text="{}{ }  Decompiler" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+
+                    <TextBlock Text="COMING NEXT" Foreground="{StaticResource FaintBrush}" FontSize="10" FontWeight="Bold" Margin="4,20,0,8"/>
+                    <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
+                        <TextBlock Text="○  Call Graph · Phase 3" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
+                        <TextBlock Text="○  Cross References · Phase 4" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
+                        <TextBlock Text="○  Engine Systems · Phase 4" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
+                        <TextBlock Text="○  Version Comparison · Phase 5" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" IsEnabled="False">
+                        <TextBlock Text="○  Hook Research · Phase 6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                    </RadioButton>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="4,0">
+                    <Separator Background="#303B48" Margin="0,12"/>
+                    <TextBlock Text="PHASE 2 · FUNCTION DATABASE" Foreground="{StaticResource FaintBrush}" FontSize="10"/>
+                    <TextBlock Text="Read-only executable workflow" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <ContentControl x:Name="ContentHost" Grid.Column="1"/>
+    </Grid>
+</Window>

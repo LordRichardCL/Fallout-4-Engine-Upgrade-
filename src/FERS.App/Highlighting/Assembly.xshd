@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!-- FERS x86-64 listing highlighting (Ghidra mnemonic syntax). -->
+<SyntaxDefinition name="FERS-Asm" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Address"  foreground="#6E7C8C" />
+  <Color name="Bytes"    foreground="#4A5563" />
+  <Color name="Flow"     foreground="#69C58A" fontWeight="bold" />
+  <Color name="Branch"   foreground="#E3B35A" />
+  <Color name="Stack"    foreground="#C792EA" />
+  <Color name="Register" foreground="#82AAFF" />
+  <Color name="Number"   foreground="#F78C6C" />
+  <Color name="Size"     foreground="#7F8C9A" fontStyle="italic" />
+  <Color name="Comment"  foreground="#5C6773" fontStyle="italic" />
+
+  <RuleSet ignoreCase="true">
+    <Span color="Comment" begin=";" />
+
+    <!-- Leading address and raw instruction bytes. -->
+    <Rule color="Address">^0x[0-9A-F]+</Rule>
+    <Rule color="Bytes">(?&lt;=^0x[0-9A-F]+\s\s)([0-9A-F]{2}\s)*[0-9A-F]{2}</Rule>
+
+    <Rule color="Flow">\b(CALL|RET|RETN|JMP|INT3|HLT|UD2|SYSCALL)\b</Rule>
+    <Rule color="Branch">\bJ(N?[ABCEGLOPSZ]|N?[AGBL]E|P[EO]|RCXZ|ECXZ)\b</Rule>
+    <Rule color="Stack">\b(PUSH|POP|ENTER|LEAVE)\b</Rule>
+
+    <Rule color="Register">\b(R[ABCD]X|R[SD]I|R[SB]P|R(8|9|1[0-5])[DWB]?|E[ABCD]X|E[SD]I|E[SB]P|[ABCD][XLH]|[SD]IL?|[SB]PL?|XMM([0-9]|1[0-5])|YMM([0-9]|1[0-5])|RIP|[CDEFGS]S)\b</Rule>
+    <Rule color="Size">\b(byte|word|dword|qword|xmmword|ymmword|tword)\s+ptr\b</Rule>
+    <Rule color="Number">\b0x[0-9A-F]+\b|-?\b[0-9]+\b</Rule>
+  </RuleSet>
+</SyntaxDefinition>

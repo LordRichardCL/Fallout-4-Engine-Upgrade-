@@ -1,0 +1,49 @@
+using System.Text.Json;
+
+namespace FERS.App;
+
+/// <summary>Per-user settings stored in %APPDATA%\FERS\settings.json.</summary>
+public sealed class AppSettings
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public string? GhidraLauncher { get; set; }
+    public string? WorkspaceRoot { get; set; }
+    public bool Decompile { get; set; } = true;
+    public int DecompileTimeoutSeconds { get; set; } = 60;
+    public int RedecompileTimeoutSeconds { get; set; } = 300;
+    public bool WritePerFunctionFiles { get; set; }
+    public string? LastProfile { get; set; }
+
+    public static string SettingsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FERS", "settings.json");
+
+    public static string DefaultWorkspace => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "FERS_Workspace");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(SettingsPath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), JsonOptions) ?? new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Fall back to defaults; a corrupt settings file must not prevent the app from starting.
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

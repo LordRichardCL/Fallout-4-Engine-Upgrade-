@@ -1,0 +1,188 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+namespace FERS.Core.Ghidra;
+
+public sealed class ExportOptions
+{
+    /// <summary>Run the decompiler for every function during export.</summary>
+    public bool Decompile { get; set; } = true;
+
+    /// <summary>Per-function decompiler timeout in seconds.</summary>
+    public int DecompileTimeoutSeconds { get; set; } = 60;
+
+    /// <summary>Also write Decompiled/*.c and Assembly/*.asm.txt (slow and large for Fallout4.exe).</summary>
+    public bool WritePerFunctionFiles { get; set; }
+
+    /// <summary>Stop after this many functions (0 = all). Useful for smoke tests.</summary>
+    public int MaxFunctions { get; set; }
+}
+
+public static class GhidraCommands
+{
+    public const string ExportScript = "FERS_Export.py";
+    public const string DecompileOneScript = "FERS_DecompileOne.py";
+
+    /// <summary>Arguments for analyzeHeadless: import + auto-analysis + FERS export.</summary>
+    public static IReadOnlyList<string> Analyze(
+        string projectDir, string projectName, string executablePath,
+        string scriptDir, string reportDir, ExportOptions options, string? logPath = null)
+    {
+        var args = new List<string>
+        {
+            projectDir, projectName,
+            "-import", executablePath,
+            "-overwrite",
+            "-scriptPath", scriptDir,
+            "-postScript", ExportScript, reportDir,
+            $"decompile={(options.Decompile ? 1 : 0)}",
+            $"decompile_timeout={Math.Max(1, options.DecompileTimeoutSeconds)}",
+            $"files={(options.WritePerFunctionFiles ? 1 : 0)}",
+            $"max_functions={Math.Max(0, options.MaxFunctions)}"
+        };
+        if (logPath is not null) args.AddRange(new[] { "-log", logPath });
+        return args;
+    }
+
+    /// <summary>Arguments for decompiling one function from the existing project, read-only.</summary>
+    public static IReadOnlyList<string> DecompileOne(
+        string projectDir, string projectName, string programName,
+        string scriptDir, long entry, string outputJson, int timeoutSeconds)
+    {
+        return new List<string>
+        {
+            projectDir, projectName,
+            "-process", programName,
+            "-noanalysis", "-readOnly",
+            "-scriptPath", scriptDir,
+            "-postScript", DecompileOneScript, entry.ToString("x"), outputJson,
+            Math.Max(1, timeoutSeconds).ToString()
+        };
+    }
+
+    /// <summary>
+    /// Builds a ProcessStartInfo. Windows batch launchers (analyzeHeadless.bat) go through cmd.exe;
+    /// the Unix shell launcher is executed directly.
+    /// </summary>
+    public static ProcessStartInfo CreateStartInfo(string launcher, IReadOnlyList<string> args)
+    {
+        var psi = new ProcessStartInfo
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(launcher))!
+        };
+
+        if (launcher.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) ||
+            launcher.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.FileName = "cmd.exe";
+            psi.Arguments = BuildCmdArguments(launcher, args);
+        }
+        else
+        {
+            psi.FileName = launcher;
+            foreach (var a in args) psi.ArgumentList.Add(a);
+        }
+        return psi;
+    }
+
+    /// <summary>cmd.exe /s /c "…": the outer quotes are stripped and the rest is run verbatim.</summary>
+    public static string BuildCmdArguments(string launcher, IReadOnlyList<string> args)
+    {
+        foreach (var a in args.Prepend(launcher))
+        {
+            if (a.Contains('"'))
+                throw new ArgumentException($"Argument contains a double quote, which cmd.exe cannot pass safely: {a}");
+        }
+        var command = string.Join(" ", args.Prepend(launcher).Select(a => "\"" + a + "\""));
+        return "/d /s /c \"" + command + "\"";
+    }
+}
+
+public static class GhidraRunner
+{
+    /// <summary>
+    /// Runs a Ghidra headless command, streaming each output line. Cancelling kills the whole process tree.
+    /// Returns the process exit code.
+    /// </summary>
+    public static async Task<int> RunAsync(string launcher, IReadOnlyList<string> args,
+        Action<string> onOutput, CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(launcher)) throw new FileNotFoundException("Ghidra launcher not found.", launcher);
+
+        using var process = new Process { StartInfo = GhidraCommands.CreateStartInfo(launcher, args) };
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) onOutput(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) onOutput("[stderr] " + e.Data); };
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw;
+        }
+        // Ensure redirected output has been fully drained.
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+}
+
+public sealed record DecompileResult(long Entry, string Status, string? Pseudocode, string? Error, string? Signature);
+
+public static class SingleFunctionDecompiler
+{
+    public static async Task<DecompileResult> RunAsync(string launcher, string projectDir, string projectName,
+        string programName, string scriptDir, long entry, int timeoutSeconds, string tempDir,
+        Action<string> onOutput, CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(tempDir);
+        var outJson = Path.Combine(tempDir, $"decompile_{entry:x}_{Guid.NewGuid():N}.json");
+        try
+        {
+            var args = GhidraCommands.DecompileOne(projectDir, projectName, programName, scriptDir, entry, outJson, timeoutSeconds);
+            var exit = await GhidraRunner.RunAsync(launcher, args, onOutput, cancellationToken).ConfigureAwait(false);
+            if (!File.Exists(outJson))
+                return new DecompileResult(entry, "failed", null,
+                    $"Ghidra exited with code {exit} without producing a result. Is the project open in the Ghidra GUI (project lock)?", null);
+
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(outJson, cancellationToken).ConfigureAwait(false));
+            var root = doc.RootElement;
+            static string? Str(JsonElement e, string name) =>
+                e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            return new DecompileResult(entry, Str(root, "status") ?? "failed", Str(root, "pseudocode"),
+                Str(root, "error"), Str(root, "signature"));
+        }
+        finally
+        {
+            if (File.Exists(outJson)) File.Delete(outJson);
+        }
+    }
+}
+
+public static class ScriptLocator
+{
+    /// <summary>Finds the GhidraScripts folder beside the app, or walks up from it (development builds).</summary>
+    public static string? Find(string startDirectory)
+    {
+        var dir = new DirectoryInfo(startDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "GhidraScripts");
+            if (File.Exists(Path.Combine(candidate, GhidraCommands.ExportScript))) return candidate;
+            dir = dir.Parent;
+        }
+        return null;
+    }
+}

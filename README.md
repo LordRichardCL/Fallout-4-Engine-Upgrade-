@@ -1,0 +1,148 @@
+# Fallout Engine Research Suite (FERS)
+
+A Windows desktop tool for read-only static analysis of Fallout 4's engine, built on Ghidra.
+FERS uses Ghidra as its analysis engine and builds a searchable, annotatable function database
+from Ghidra's output. It does not try to replace Ghidra's decompiler.
+
+**Current release: Phase 2 (function database and decompiler viewer).**
+
+| Phase | Deliverable | Status |
+|---|---|---|
+| 1 | Windows application, executable importer, Ghidra integration | ✅ done (reworked in Phase 2) |
+| 2 | Function database and decompiler viewer | ✅ **this release** |
+| 3 | Assembly explorer and call graph | planned |
+| 4 | Cross-references and subsystem discovery | planned |
+| 5 | Old Gen / Next Gen comparison | planned |
+| 6 | Hook research and signature database | planned |
+| 7 | Export to C++, JSON, CSV and documentation | planned |
+
+## What it does
+
+**Executable Analysis**
+- Reads the PE header and version resource, computes SHA-256, and identifies the build:
+  - *Verified*: the hash matches a build **you** registered in `known-builds.json`.
+  - *Unverified*: identified from the version resource only (1.10.163 → Old Gen, ≥ 1.10.980 → Next Gen).
+  - FERS ships with no hard-coded hashes, so it never claims a build it hasn't been told about.
+- Warns when a `.bind` section (SteamStub DRM wrapper) is present, because encrypted code on disk makes static analysis meaningless.
+- Copies the executable into the workspace, marks the copy read-only and checks its hash. **Ghidra only ever sees the copy.**
+- Runs Ghidra headless with the FERS export script, then imports the result into a per-build SQLite database. Each build gets its own profile.
+- Can be cancelled; re-importing an existing report keeps your notes.
+
+**Function Explorer / Decompiler**
+- Searches tens of thousands of functions by name, your research name, tags, VA, RVA, or any address inside a function.
+- **Full-text search across all pseudocode** (identifiers and string literals), e.g. search `ba2` or `archive` to find candidate code paths.
+- Filters: hide thunks, annotated only, decompile failures. Sort by entry, name, size, callers or calls.
+- For each function:
+  - **Pseudocode**: Ghidra's decompiler output with C++ highlighting and Ctrl+F.
+  - **Assembly**: address, raw bytes, instruction.
+  - **Calls**: *called by* and *calls*, with every call site. Indirect calls and indirect tail calls (`JMP RAX`) are recorded even though their target is unknown.
+  - **Inspector**: VA, RVA, address range, section, calling convention, return type, parameters with storage, name and signature provenance, thunk target, stack frame, reference counts.
+  - **Confidence**: a rule-based level with the reasons behind it (see below).
+  - **Notes**: your research name, status (*Hypothesis* / *Confirmed* / *Rejected*), tags, comment and free-form notes.
+- **Navigation**: double-click a `FUN_…` name, a function name or a `0x…` address in the pseudocode or assembly to jump to it. Double-click a row in the call lists. Back/forward with Alt+←/→. The *Go to* box takes a VA, an RVA (`+0x1234`) or a name.
+- **Re-decompile in Ghidra**: re-runs the decompiler on a single function with a longer timeout (read-only against the Ghidra project) and updates the database and search index.
+
+### Accuracy rules FERS follows
+- Addresses belong to one build. Search, navigation and notes are always scoped to a profile, which is identified by SHA-256. An address from 1.10.163 is never assumed to be valid in a Next Gen executable.
+- Pseudocode is Ghidra's reconstruction, not Bethesda's source code.
+- **Confidence** measures how much recovered metadata backs a record: name source, signature source, decompiler result. It does **not** measure whether the function's behaviour is understood. A stripped `FUN_…` with an inferred signature is *Low*. *Medium* needs naming evidence (e.g. an analyzer/RTTI-derived name). *High* needs symbol-backed name and signature. Fallout4.exe is stripped, so expect almost everything to be *Low* until you name it.
+- Research status is only what you set. FERS never marks anything *Confirmed* by itself.
+- Indirect calls (virtual dispatch, function pointers) are listed as call sites with **unresolved** targets. They are not guessed.
+
+## Requirements
+
+- Windows 10/11, .NET 8 SDK (or the .NET 8 Desktop Runtime for a published build)
+- Ghidra (tested with **11.4.2**) and the JDK it requires (JDK 21 for 11.x)
+- A Fallout 4 executable you are entitled to analyse
+
+## Build and run
+
+```powershell
+dotnet build .\FERS.sln -c Release
+dotnet run --project .\src\FERS.App\FERS.App.csproj -c Release
+```
+
+Or open `FERS.sln` in Visual Studio 2022 and start `FERS.App`.
+
+Every push is built and tested on Windows by GitHub Actions. The workflow also uploads a ready-to-run
+`FERS-win-x64` artifact (framework-dependent; needs the .NET 8 Desktop Runtime).
+
+To publish yourself:
+
+```powershell
+dotnet publish .\src\FERS.App\FERS.App.csproj -c Release -r win-x64 --self-contained false -o publish\FERS
+```
+
+The `GhidraScripts` folder is copied beside `FERS.exe` automatically. Keep it there.
+
+## Use
+
+1. Launch Ghidra's GUI once so it completes first-run setup.
+2. **Executable Analysis** → browse to `Fallout4.exe` → check the identification evidence.
+   - Once you have confirmed the build, click **Register hash as verified build…**.
+3. Browse to `…\ghidra_<version>_PUBLIC\support\analyzeHeadless.bat` and choose a workspace folder on a drive with plenty of space.
+4. Choose export options and click **Analyze executable**.
+   - Full decompilation of Fallout4.exe takes a long time (expect hours). For a first pass, untick *Decompile every function*; you can re-decompile individual functions later.
+   - *Per-function .c/.asm files* writes hundreds of thousands of files. Leave it off unless you need them.
+5. When the import finishes, click **Open in Function Explorer**.
+
+> **Validate first.** Before analysing Fallout4.exe, run FERS once on the bundled test target
+> (`tests/TestTarget`, see the build line in the `.c` file). You should see `register_archive`
+> at `0x140001050` being called from `main`, and a full-text search for `registering` should find it.
+
+### Workspace layout
+
+```
+<workspace>\
+  known-builds.json                 hashes you registered as verified
+  Targets\<profile>\Fallout4.exe    read-only, hash-verified working copy (what Ghidra analyses)
+  GhidraProjects\<profile>.gpr      Ghidra project per build
+  Reports\<profile>\                Ghidra export (functions.jsonl, metadata.json, CSVs, ghidra.log, analysis.log)
+  Profiles\<profile>\fers.db        FERS database (functions, calls, pseudocode, search index, your notes)
+  Profiles\<profile>\profile.json   profile metadata
+```
+
+`<profile>` is `<exe name>_<first 12 hex chars of SHA-256>`, e.g. `Fallout4_1A2B3C4D5E6F`.
+
+## Repository layout
+
+```
+FERS.sln
+src/FERS.Core/          platform-independent core: PE reader, identification, workspace,
+                        Ghidra runner, export importer, SQLite database
+src/FERS.App/           WPF application (Executable Analysis, Function Explorer)
+GhidraScripts/          FERS_Export.py, FERS_DecompileOne.py (Jython 2.7 and PyGhidra/Python 3)
+tests/FERS.Core.Tests/  unit tests + an end-to-end test against real Ghidra
+tests/TestTarget/       small C program used to validate the pipeline against known ground truth
+docs/                   scope notes and export format
+```
+
+## Testing
+
+```powershell
+dotnet test .\tests\FERS.Core.Tests
+```
+
+The end-to-end test runs only when both variables are set (otherwise it is skipped):
+
+```powershell
+$env:FERS_GHIDRA_HEADLESS = "C:\Tools\ghidra_11.4.2_PUBLIC\support\analyzeHeadless.bat"
+$env:FERS_TEST_TARGET     = "C:\path\to\fers_test_target.exe"
+dotnet test .\tests\FERS.Core.Tests
+```
+
+It runs the whole pipeline: identify, read-only copy, Ghidra analysis, export, import, queries,
+single-function re-decompile. It also checks that the original file's hash and timestamp are unchanged.
+
+## Troubleshooting
+
+- **"metadata.json missing"**: the Ghidra export did not finish. Check `Reports\<profile>\ghidra.log` and `analysis.log`.
+- **Re-decompile returns no result**: close the project in the Ghidra GUI. A headless run cannot open a project that the GUI holds locked.
+- **Java errors**: install the JDK version your Ghidra release requires.
+- **Phase 1 reports**: Phase 1's CSV output can't be imported. Re-run the analysis to produce the Phase 2 export.
+- **Everything is `FUN_…` / Low confidence**: expected for a stripped executable. Use Notes to name functions as you confirm them.
+
+## Legal and safety
+
+Use FERS only with software you are entitled to analyse, in compliance with applicable law and licence terms.
+FERS is an offline static-analysis tool. It does not patch, inject into, or modify Fallout 4, and it does not bypass DRM.

@@ -1,0 +1,112 @@
+<UserControl x:Class="FERS.App.Views.AnalysisView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Margin="28,24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                <TextBlock Text="Executable Analysis" FontSize="26" FontWeight="SemiBold"/>
+                <TextBlock Text="Identify a Fallout 4 build, analyse a read-only copy with Ghidra and build the function database."
+                           Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"/>
+            </StackPanel>
+
+            <Border Grid.Row="1" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="18" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="TARGET EXECUTABLE" Style="{StaticResource SectionLabel}"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseExe_Click" Margin="8,4,0,8"/>
+                        <TextBox x:Name="ExePathBox" IsReadOnly="True" Text="No executable selected"/>
+                    </DockPanel>
+                    <TextBlock Text="GHIDRA HEADLESS ANALYZER" Style="{StaticResource SectionLabel}" Margin="0,4,0,4"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseGhidra_Click" Margin="8,4,0,8"/>
+                        <TextBox x:Name="GhidraPathBox" IsReadOnly="True" Text="Select support\analyzeHeadless.bat"/>
+                    </DockPanel>
+                    <TextBlock Text="WORKSPACE DIRECTORY" Style="{StaticResource SectionLabel}" Margin="0,4,0,4"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseWorkspace_Click" Margin="8,4,0,8"/>
+                        <TextBox x:Name="WorkspaceBox" LostFocus="WorkspaceBox_LostFocus"/>
+                    </DockPanel>
+
+                    <TextBlock Text="EXPORT OPTIONS" Style="{StaticResource SectionLabel}" Margin="0,4,0,4"/>
+                    <WrapPanel>
+                        <CheckBox x:Name="DecompileCheck" Content="Decompile every function" IsChecked="True"/>
+                        <TextBlock Text="Timeout (s)" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox x:Name="TimeoutBox" Width="60" Text="60" Margin="0,4,16,4"/>
+                        <CheckBox x:Name="FilesCheck" Content="Also write per-function .c / .asm files (slow)"/>
+                    </WrapPanel>
+
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button x:Name="AnalyzeButton" Content="▶  Analyze executable" Click="Analyze_Click" Padding="18,10"/>
+                        <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
+                        <Button x:Name="ReimportButton" Content="Re-import existing report" Click="Reimport_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button x:Name="OpenExplorerButton" Content="Open in Function Explorer" Click="OpenExplorer_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
+                        <Button Content="Open workspace folder" Click="OpenWorkspace_Click" Style="{StaticResource SecondaryButton}"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,14">
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="7" Padding="15" Margin="0,0,8,0">
+                    <StackPanel>
+                        <TextBlock Text="TARGET PROFILE" Foreground="{StaticResource MutedBrush}" FontSize="10"/>
+                        <TextBlock x:Name="ProfileText" Text="Not identified" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                        <TextBlock x:Name="VerifiedText" Text="" FontSize="11" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        <Button x:Name="RegisterButton" Content="Register hash as verified build…" Click="Register_Click"
+                                Style="{StaticResource SmallButton}" HorizontalAlignment="Left" Margin="0,8,0,0" IsEnabled="False"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="7" Padding="15" Margin="0,0,8,0">
+                    <StackPanel>
+                        <TextBlock Text="SHA-256" Foreground="{StaticResource MutedBrush}" FontSize="10"/>
+                        <TextBox x:Name="HashText" Text="—" Style="{StaticResource FieldValue}"/>
+                        <TextBlock Text="PE HEADER" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,8,0,0"/>
+                        <TextBox x:Name="PeText" Text="—" Style="{StaticResource FieldValue}"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="7" Padding="15">
+                    <StackPanel>
+                        <TextBlock Text="STATUS" Foreground="{StaticResource MutedBrush}" FontSize="10"/>
+                        <TextBlock x:Name="StatusText" Text="Ready" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Margin="0,5,0,0"/>
+                        <ProgressBar x:Name="BusyBar" Height="5" Margin="0,10,0,0" Background="#10151C" Foreground="{StaticResource AccentBrush}" BorderThickness="0" Visibility="Collapsed"/>
+                        <TextBlock x:Name="ProgressText" Text="" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <Border Grid.Row="3" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="16" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="IDENTIFICATION EVIDENCE" Style="{StaticResource SectionLabel}"/>
+                    <ItemsControl x:Name="EvidenceList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding StringFormat='•  {0}'}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,2"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Row="4" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="16">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="ANALYSIS LOG" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="LogBox" Height="340" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             Background="{StaticResource CodeBrush}" FontFamily="{StaticResource CodeFont}" FontSize="12"
+                             BorderThickness="0" Margin="0"/>
+                </DockPanel>
+            </Border>
+
+            <TextBlock Grid.Row="5" Text="FERS never modifies the selected executable: Ghidra analyses a hash-verified read-only copy inside the workspace."
+                       Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,12,0,0" TextWrapping="Wrap"/>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

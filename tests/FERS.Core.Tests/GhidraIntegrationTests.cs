@@ -1,0 +1,86 @@
+using FERS.Core.Analysis;
+using FERS.Core.Data;
+using FERS.Core.Ghidra;
+using FERS.Core.Workspace;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace FERS.Core.Tests;
+
+/// <summary>
+/// End-to-end tests against a real Ghidra installation. They are skipped unless both are set:
+///   FERS_GHIDRA_HEADLESS  path to support/analyzeHeadless(.bat)
+///   FERS_TEST_TARGET      path to a compiled tests/TestTarget/fers_test_target.exe
+/// </summary>
+public class GhidraIntegrationTests
+{
+    private readonly ITestOutputHelper _output;
+
+    public GhidraIntegrationTests(ITestOutputHelper output) => _output = output;
+
+    private static (string Launcher, string Target) Require()
+    {
+        var launcher = Environment.GetEnvironmentVariable("FERS_GHIDRA_HEADLESS");
+        var target = Environment.GetEnvironmentVariable("FERS_TEST_TARGET");
+        Skip.If(string.IsNullOrEmpty(launcher) || !File.Exists(launcher), "FERS_GHIDRA_HEADLESS not set");
+        Skip.If(string.IsNullOrEmpty(target) || !File.Exists(target), "FERS_TEST_TARGET not set");
+        return (launcher!, target!);
+    }
+
+    [SkippableFact]
+    public async Task Full_pipeline_then_single_function_decompile()
+    {
+        var (launcher, target) = Require();
+        using var tmp = new TempDir();
+        var scripts = ScriptLocator.Find(AppContext.BaseDirectory)
+                      ?? throw new DirectoryNotFoundException("GhidraScripts not found above test output directory");
+
+        var originalHash = TargetIdentifier.ComputeSha256(target);
+        var originalWrite = File.GetLastWriteTimeUtc(target);
+
+        var workspace = new FersWorkspace(tmp.Combine("ws"));
+        var pipeline = new AnalysisPipeline(workspace);
+        var inspected = pipeline.Inspect(target);
+        Assert.NotNull(inspected.Pe);
+
+        var result = await pipeline.RunAsync(inspected, launcher, scripts,
+            new ExportOptions { DecompileTimeoutSeconds = 30 }, line => { if (line.Contains("FERS")) _output.WriteLine(line); });
+
+        Assert.Null(result.Problem);
+        Assert.Equal(0, result.GhidraExitCode);
+        Assert.NotNull(result.Import);
+        Assert.True(result.Import!.Functions > 10);
+
+        // The original executable is untouched; Ghidra analysed the read-only copy.
+        Assert.Equal(originalHash, TargetIdentifier.ComputeSha256(target));
+        Assert.Equal(originalWrite, File.GetLastWriteTimeUtc(target));
+        Assert.True(File.GetAttributes(result.Profile.WorkingCopyPath).HasFlag(FileAttributes.ReadOnly));
+
+        var db = new FersDatabase(result.Profile.DatabasePath);
+        // The working copy has no PDB beside it, so Ghidra sees a stripped binary (as with Fallout4.exe):
+        // identify functions by their known addresses, not by name.
+        var reg = db.FindByEntry(Fixtures.RegisterArchive)!;
+        var main = db.FindByEntry(Fixtures.Main)!;
+        Assert.StartsWith("FUN_", reg.Name);
+        var regDetail = db.GetDetail(reg.Id)!;
+        _output.WriteLine($"{reg.Name}: {reg.Confidence} name={regDetail.NameSource} sig={regDetail.SignatureSource}");
+        Assert.Equal("DEFAULT", regDetail.NameSource);
+        Assert.Equal("Low", reg.Confidence);
+        Assert.Contains(db.GetIncomingCalls(reg.Id), e => e.OtherId == main.Id);
+        Assert.Contains(db.Search(new FunctionQuery { Text = "registering", Mode = SearchMode.Pseudocode }).Rows,
+            r => r.Id == reg.Id);
+
+        // Profile can be found again by listing the workspace.
+        Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);
+
+        var dispatch = db.FindByEntry(Fixtures.Dispatch)!;
+        var single = await SingleFunctionDecompiler.RunAsync(launcher, result.Profile.GhidraProjectDir,
+            result.Profile.GhidraProjectName, result.Profile.ProgramName, scripts, dispatch.Entry, 60,
+            workspace.TempDir, _ => { });
+        Assert.Equal("complete", single.Status);
+        Assert.Contains("(*", single.Pseudocode); // the indirect call through the function pointer
+
+        db.UpdatePseudocode(dispatch.Id, single.Status, single.Pseudocode, single.Error);
+        Assert.Equal("complete", db.GetDetail(dispatch.Id)!.Summary.DecompileStatus);
+    }
+}
