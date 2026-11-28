@@ -126,9 +126,10 @@
                         <StackPanel DockPanel.Dock="Top">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,-30">
                                 <Button Content="⬡ Call graph" Click="OpenCallGraph_Click" Style="{StaticResource SmallButton}" ToolTip="Show callers and callees of this function"/>
-                                <Button Content="⌗ Control flow" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" Margin="0" ToolTip="Open in the Assembly Explorer"/>
+                                <Button Content="⌗ Control flow" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" ToolTip="Open in the Assembly Explorer"/>
+                                <Button Content="⇄ Xrefs" Click="OpenXrefs_Click" Style="{StaticResource SmallButton}" Margin="0" ToolTip="Everything that references this function"/>
                             </StackPanel>
-                            <TextBox x:Name="TitleText" Margin="0,4,230,4" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap"/>
+                            <TextBox x:Name="TitleText" Margin="0,4,300,4" Style="{StaticResource FieldValue}" FontFamily="Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap"/>
                             <TextBlock x:Name="SubtitleText" Foreground="{StaticResource MutedBrush}" FontFamily="{StaticResource CodeFont}" FontSize="12" Margin="0,2,0,0"/>
                             <TextBox x:Name="SignatureText" Style="{StaticResource FieldValue}" Foreground="#C3E88D" Margin="0,6,0,0"/>
                         </StackPanel>
@@ -215,6 +216,49 @@
                                         </ItemsControl>
                                         <TextBlock Text="Confidence measures the recovered metadata behind this record (symbols, signature provenance, decompiler success). It is not evidence of what the function does."
                                                    Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+
+                            <TabItem x:Name="ReferencesTab" Header="References">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel>
+                                        <TextBlock Text="ENGINE SUBSYSTEM" Style="{StaticResource SectionLabel}"/>
+                                        <TextBlock x:Name="SubsystemText" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                        <ListView x:Name="SubsystemEvidenceList" MaxHeight="180">
+                                            <ListView.View>
+                                                <GridView>
+                                                    <GridViewColumn Header="Subsystem" Width="110" DisplayMemberBinding="{Binding Subsystem}"/>
+                                                    <GridViewColumn Header="Type" Width="70" DisplayMemberBinding="{Binding Type}"/>
+                                                    <GridViewColumn Header="Detail" Width="420" DisplayMemberBinding="{Binding Detail}"/>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
+
+                                        <TextBlock Text="VIRTUAL METHOD OF (RTTI VTABLES)" Style="{StaticResource SectionLabel}" Margin="0,14,0,4"/>
+                                        <TextBlock x:Name="NoVtablesText" Text="Not found in any vtable labelled by RTTI analysis." Foreground="{StaticResource FaintBrush}" FontSize="11"/>
+                                        <ListView x:Name="VtableList" MaxHeight="160">
+                                            <ListView.View>
+                                                <GridView>
+                                                    <GridViewColumn Header="Class" Width="300" DisplayMemberBinding="{Binding Class}"/>
+                                                    <GridViewColumn Header="Slot" Width="50" DisplayMemberBinding="{Binding Slot}"/>
+                                                    <GridViewColumn Header="vftable" Width="130" DisplayMemberBinding="{Binding VtableHex}"/>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
+
+                                        <TextBlock Text="DATA REFERENCES FROM THIS FUNCTION" Style="{StaticResource SectionLabel}" Margin="0,14,0,4"/>
+                                        <ListView x:Name="DataRefList" MinHeight="120" MaxHeight="320" MouseDoubleClick="DataRefList_MouseDoubleClick"
+                                                  ToolTip="Double-click to list everything else that references the same address">
+                                            <ListView.View>
+                                                <GridView>
+                                                    <GridViewColumn Header="Site" Width="120" DisplayMemberBinding="{Binding SiteHex}"/>
+                                                    <GridViewColumn Header="Kind" Width="150" DisplayMemberBinding="{Binding KindText}"/>
+                                                    <GridViewColumn Header="Target" Width="120" DisplayMemberBinding="{Binding TargetHex}"/>
+                                                    <GridViewColumn Header="Detail" Width="320" DisplayMemberBinding="{Binding Detail}"/>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
                                     </StackPanel>
                                 </ScrollViewer>
                             </TabItem>

@@ -11,6 +11,7 @@
  * depend on this exact compiler version and flags.
  */
 #include <stdio.h>
+#include <windows.h>
 
 typedef int (*handler_fn)(int);
 
@@ -35,11 +36,22 @@ __declspec(noinline) int dispatch(handler_fn fn, int value)
     return fn(value); /* indirect call */
 }
 
+/* Phase 4 ground truth (only main changed, so the functions above keep their addresses):
+ * - g_handlers: a read-only table of function pointers, shaped like a C++ vtable. The integration
+ *   test labels it "vftable" in a class namespace to stand in for MSVC RTTI (this is C, so there is no real RTTI).
+ * - g_last_result: a global written by main.
+ * - HeapAlloc/HeapFree: imported Win32 heap calls (memory-management evidence; unlike malloc they cannot be optimised away). */
+static handler_fn const g_handlers[2] = { double_it, negate_it };
+int g_last_result;
+
 int main(int argc, char **argv)
 {
-    handler_fn table[2] = { double_it, negate_it };
     int id = register_archive("Fallout4 - Textures1.ba2");
-    int r = dispatch(table[argc & 1], id);
-    printf("result %d\n", r);
+    int r = dispatch(g_handlers[argc & 1], id);
+    HANDLE heap = GetProcessHeap();
+    void *scratch = HeapAlloc(heap, 0, 64);
+    g_last_result = r + (scratch != NULL);
+    HeapFree(heap, 0, scratch);
+    printf("result %d\n", g_last_result);
     return 0;
 }

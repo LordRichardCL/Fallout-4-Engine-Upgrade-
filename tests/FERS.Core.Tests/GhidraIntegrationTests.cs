@@ -80,6 +80,15 @@ public class GhidraIntegrationTests
         Assert.Contains(FERS.Core.Assembly.InstructionSearch.Run(db, "JMP RAX", FERS.Core.Assembly.InstructionSearchMode.Text).Matches,
             m => m.Address == 0x1400010AA);
 
+        // Phase 4: cross-references and classification straight from the pipeline (stripped binary, no RTTI).
+        Assert.Contains(db.ReferencesToImport("HeapAlloc"), r => r.FromFunctionId == main.Id);
+        var registering = Assert.Single(db.SearchStrings("registering archive"));
+        Assert.Contains(db.ReferencesTo(registering.Address), r => r.FromFunctionId == reg.Id && r.Kind == "string");
+        Assert.Contains(db.GetDataReferencesFrom(main.Id), r => r.Kind == "write");
+        Assert.True(db.HasClassification);
+        Assert.Equal("archive", db.GetClassification(reg.Id).Single(a => a.IsPrimary).SubsystemId);
+        Assert.Equal("memory", db.GetClassification(main.Id).Single(a => a.IsPrimary).SubsystemId);
+
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);
 

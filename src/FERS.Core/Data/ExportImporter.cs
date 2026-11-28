@@ -15,8 +15,10 @@ public static class ExportImporter
 {
     public const string MetadataFile = "metadata.json";
     public const string FunctionsFile = "functions.jsonl";
-    /// <summary>Format 2 = Phase 2 export; format 3 adds basic blocks (Phase 3).</summary>
-    public static readonly IReadOnlyList<int> SupportedFormatVersions = new[] { 2, 3 };
+    public const string VtablesFile = "vtables.jsonl";
+
+    /// <summary>Format 2 = Phase 2; 3 adds basic blocks (Phase 3); 4 adds data references, pointer sources and vtables (Phase 4).</summary>
+    public static readonly IReadOnlyList<int> SupportedFormatVersions = new[] { 2, 3, 4 };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -74,8 +76,14 @@ public static class ExportImporter
         using var insAsm = Prepare(c, tx, "INSERT INTO assembly(function_id, text) VALUES($f, $t)", "$f", "$t");
         using var insCfg = Prepare(c, tx, "INSERT INTO cfg(function_id, json) VALUES($f, $j)", "$f", "$j");
         using var insCall = Prepare(c, tx,
-            "INSERT INTO calls(caller_id, call_site, callee_entry, kind) VALUES($f, $s, $e, $k)",
-            "$f", "$s", "$e", "$k");
+            "INSERT INTO calls(caller_id, call_site, callee_entry, kind, callee_name) VALUES($f, $s, $e, $k, $n)",
+            "$f", "$s", "$e", "$k", "$n");
+        using var insRef = Prepare(c, tx,
+            "INSERT INTO data_refs(function_id, site, target, kind) VALUES($f, $s, $t, $k)", "$f", "$s", "$t", "$k");
+        using var insString = Prepare(c, tx,
+            "INSERT OR IGNORE INTO strings(address, value) VALUES($a, $v)", "$a", "$v");
+        using var insPointer = Prepare(c, tx,
+            "INSERT INTO pointer_refs(function_id, source) VALUES($f, $s)", "$f", "$s");
 
         int functions = 0, calls = 0, decompiled = 0;
         using (var reader = new StreamReader(functionsPath, Encoding.UTF8, true, 1 << 20))
@@ -136,9 +144,29 @@ public static class ExportImporter
                 if (fn.Calls is not null)
                     foreach (var call in fn.Calls)
                     {
-                        Bind(insCall, id, call.Site, call.Target, call.Kind ?? "direct");
+                        // Only imported (external) targets keep their name: internal targets are resolved by address.
+                        Bind(insCall, id, call.Site, call.Target, call.Kind ?? "direct", call.Kind == "external" ? call.TargetName : null);
                         insCall.ExecuteNonQuery();
                         calls++;
+                    }
+
+                if (fn.DataRefs is not null)
+                    foreach (var r in fn.DataRefs)
+                    {
+                        Bind(insRef, id, r.Site, r.Target, r.Kind ?? "data");
+                        insRef.ExecuteNonQuery();
+                        if (r.Kind == "string" && r.Value is not null)
+                        {
+                            Bind(insString, r.Target, r.Value);
+                            insString.ExecuteNonQuery();
+                        }
+                    }
+
+                if (fn.PointerSources is not null)
+                    foreach (var source in fn.PointerSources)
+                    {
+                        Bind(insPointer, id, source);
+                        insPointer.ExecuteNonQuery();
                     }
 
                 functions++;
@@ -147,11 +175,16 @@ public static class ExportImporter
             }
         }
 
-        progress?.Report(new ImportProgress("Resolving call targets", functions, total));
+        var vtables = ImportVtables(reportDir, c, tx, cancellationToken);
+
+        progress?.Report(new ImportProgress("Resolving references", functions, total));
         FersDatabase.CreateAnalysisIndexes(c, tx);
         FersDatabase.Exec(c, """
             UPDATE calls SET callee_id = (SELECT id FROM functions WHERE functions.entry = calls.callee_entry)
-            WHERE callee_entry IS NOT NULL;
+            WHERE callee_entry IS NOT NULL AND kind <> 'external';
+            UPDATE data_refs SET target_function_id = (SELECT id FROM functions WHERE functions.entry = data_refs.target)
+            WHERE kind = 'funcptr';
+            UPDATE vtable_slots SET function_id = (SELECT id FROM functions WHERE functions.entry = vtable_slots.function_entry);
             UPDATE functions SET caller_count = (SELECT COUNT(DISTINCT caller_id) FROM calls WHERE calls.callee_id = functions.id);
             """, tx);
 
@@ -169,6 +202,8 @@ public static class ExportImporter
         FersDatabase.SetMeta(c, tx, "imported_utc", DateTime.UtcNow.ToString("O"));
         FersDatabase.SetMeta(c, tx, "report_dir", Path.GetFullPath(reportDir));
         FersDatabase.SetMeta(c, tx, "export_format_version", meta.FormatVersion.ToString());
+        FersDatabase.SetMeta(c, tx, "vtable_count", vtables.ToString());
+        FersDatabase.SetMeta(c, tx, "classified_utc", null); // classification is rebuilt after import
 
         int preserved;
         using (var cmd = c.CreateCommand())
@@ -181,6 +216,33 @@ public static class ExportImporter
         tx.Commit();
         progress?.Report(new ImportProgress("Import complete", functions, functions));
         return new ImportResult(functions, calls, decompiled, preserved, DateTime.UtcNow - started);
+    }
+
+    private static int ImportVtables(string reportDir, SqliteConnection c, SqliteTransaction tx, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(reportDir, VtablesFile);
+        if (!File.Exists(path)) return 0;
+        using var insVtable = Prepare(c, tx, "INSERT OR REPLACE INTO vtables(address, class) VALUES($a, $c)", "$a", "$c");
+        using var insSlot = Prepare(c, tx,
+            "INSERT INTO vtable_slots(vtable, slot, function_entry) VALUES($v, $s, $e)", "$v", "$s", "$e");
+        var count = 0;
+        foreach (var line in File.ReadLines(path))
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            cancellationToken.ThrowIfCancellationRequested();
+            var vt = JsonSerializer.Deserialize<ExportVtable>(line, JsonOptions);
+            if (vt is null) continue;
+            Bind(insVtable, vt.Address, vt.Class ?? "?");
+            insVtable.ExecuteNonQuery();
+            if (vt.Slots is not null)
+                for (var i = 0; i < vt.Slots.Count; i++)
+                {
+                    Bind(insSlot, vt.Address, i, vt.Slots[i]);
+                    insSlot.ExecuteNonQuery();
+                }
+            count++;
+        }
+        return count;
     }
 
     /// <summary>Converts "addr\tbytes\ttext" lines into an aligned listing for display.</summary>
@@ -243,6 +305,8 @@ public sealed class ExportStats
     public int Calls { get; set; }
     public int IndirectCalls { get; set; }
     public int Blocks { get; set; }
+    public int DataRefs { get; set; }
+    public int Vtables { get; set; }
     public int DecompileComplete { get; set; }
     public int DecompileFailed { get; set; }
     public int DecompileTimeout { get; set; }
@@ -285,6 +349,8 @@ internal sealed class ExportFunction
     public List<ExportCall>? Calls { get; set; }
     public string? Asm { get; set; }
     public JsonElement? Blocks { get; set; }
+    public List<ExportDataRef>? DataRefs { get; set; }
+    public List<long>? PointerSources { get; set; }
     public string? DecompileStatus { get; set; }
     public string? DecompileError { get; set; }
     public string? Pseudocode { get; set; }
@@ -296,6 +362,21 @@ internal sealed class ExportParameter
     public string? Name { get; set; }
     public string? Type { get; set; }
     public string? Storage { get; set; }
+}
+
+internal sealed class ExportDataRef
+{
+    public long Site { get; set; }
+    public long Target { get; set; }
+    public string? Kind { get; set; }
+    public string? Value { get; set; }
+}
+
+internal sealed class ExportVtable
+{
+    public long Address { get; set; }
+    public string? Class { get; set; }
+    public List<long>? Slots { get; set; }
 }
 
 internal sealed class ExportCall

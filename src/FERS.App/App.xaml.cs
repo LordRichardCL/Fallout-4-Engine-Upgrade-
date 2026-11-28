@@ -39,7 +39,8 @@ public enum FunctionView
 {
     Explorer,
     Assembly,
-    CallGraph
+    CallGraph,
+    CrossReferences
 }
 
 /// <summary>State shared between the views: settings, the selected profile and cross-view navigation.</summary>
@@ -89,4 +90,14 @@ public sealed class AppState
     public void RequestOpenProfile(string profileName) => OpenProfileRequested?.Invoke(profileName);
 
     public void RequestFunction(FunctionView view, long functionId) => FunctionRequested?.Invoke(view, functionId);
+
+    /// <summary>Raised when a view asks to list the references to an address (string, global, function).</summary>
+    public event Action<long>? AddressReferencesRequested;
+
+    public void RequestAddressReferences(long address) => AddressReferencesRequested?.Invoke(address);
+
+    /// <summary>Raised after notes or rules change so classification-based views can refresh.</summary>
+    public event Action? ClassificationChanged;
+
+    public void NotifyClassificationChanged() => ClassificationChanged?.Invoke();
 }

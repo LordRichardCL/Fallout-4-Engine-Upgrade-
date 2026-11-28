@@ -1,6 +1,7 @@
 using FERS.Core.Data;
 using FERS.Core.Ghidra;
 using FERS.Core.Pe;
+using FERS.Core.Systems;
 using FERS.Core.Workspace;
 
 namespace FERS.Core.Analysis;
@@ -79,6 +80,9 @@ public sealed class AnalysisPipeline
 
         var db = new FersDatabase(profile.DatabasePath);
         var result = ExportImporter.Import(profile.ReportDir, db, progress, cancellationToken);
+
+        progress?.Report(new ImportProgress("Classifying engine subsystems", result.Functions, result.Functions));
+        SubsystemClassifier.Run(db, SubsystemRuleSet.LoadOrDefault(_workspace.SubsystemRulesPath), null, cancellationToken);
         profile.LastImportedUtc = DateTime.UtcNow;
         _workspace.SaveProfile(profile);
         return result;

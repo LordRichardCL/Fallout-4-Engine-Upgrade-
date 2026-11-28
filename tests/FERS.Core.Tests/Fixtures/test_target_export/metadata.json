@@ -2,11 +2,11 @@
   "compiler_spec": "clangwindows",
   "executable_format": "Portable Executable (PE)",
   "executable_path": "fers_test_target.exe",
-  "executable_sha256": "315748d38d659e5f59664f6ce76e2c4ab3910b2205d168f8327df7a4794538a5",
+  "executable_sha256": "e90ab67c1157a668cb0890a6f9ee299f9114f9475384206bab5a288c782120ad",
   "export_seconds": 10,
-  "exported_utc": "2026-11-28T09:56:35Z",
+  "exported_utc": "2026-11-28T14:31:59Z",
   "format": "fers-export",
-  "format_version": 3,
+  "format_version": 4,
   "ghidra_version": "11.4.2",
   "image_base": 5368709120,
   "language": "x86:LE:64:default",
@@ -22,73 +22,73 @@
       "write": false
     },
     {
-      "end": 5368877055,
+      "end": 5368877567,
       "execute": true,
       "initialized": true,
       "name": ".text",
       "read": true,
-      "size": 163840,
+      "size": 164352,
       "start": 5368713216,
       "write": false
     },
     {
-      "end": 5368924159,
+      "end": 5368928255,
       "execute": false,
       "initialized": true,
       "name": ".rdata",
       "read": true,
       "size": 47104,
-      "start": 5368877056,
+      "start": 5368881152,
       "write": false
     },
     {
-      "end": 5368926719,
+      "end": 5368930815,
       "execute": false,
       "initialized": true,
       "name": ".buildid",
       "read": true,
       "size": 512,
-      "start": 5368926208,
+      "start": 5368930304,
       "write": false
     },
     {
-      "end": 5368934743,
+      "end": 5368938839,
       "execute": false,
       "initialized": true,
       "name": ".data",
       "read": true,
       "size": 4440,
-      "start": 5368930304,
+      "start": 5368934400,
       "write": true
     },
     {
-      "end": 5368944639,
+      "end": 5368948735,
       "execute": false,
       "initialized": true,
       "name": ".pdata",
       "read": true,
       "size": 6144,
-      "start": 5368938496,
+      "start": 5368942592,
       "write": false
-    },
-    {
-      "end": 5368947199,
-      "execute": false,
-      "initialized": true,
-      "name": ".tls",
-      "read": true,
-      "size": 512,
-      "start": 5368946688,
-      "write": true
     },
     {
       "end": 5368951295,
       "execute": false,
       "initialized": true,
-      "name": ".reloc",
+      "name": ".tls",
       "read": true,
       "size": 512,
       "start": 5368950784,
+      "write": true
+    },
+    {
+      "end": 5368955391,
+      "execute": false,
+      "initialized": true,
+      "name": ".reloc",
+      "read": true,
+      "size": 512,
+      "start": 5368954880,
       "write": false
     },
     {
@@ -102,7 +102,7 @@
       "write": true
     }
   ],
-  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1), PDB present.",
+  "note": "Subset of a real Ghidra 11.4.2 export of tests/TestTarget/fers_test_target.c (zig cc 0.17.1, -O1), PDB present. vtables.jsonl comes from labelling g_handlers (0x14002A040) as BSResource::ArchiveHandler::vftable, standing in for MSVC RTTI.",
   "options": {
     "decompile": 1,
     "decompile_timeout": 60,
@@ -112,13 +112,15 @@
   "pointer_size": 8,
   "program_name": "fers_test_target.exe",
   "stats": {
-    "blocks": 5474,
-    "calls": 1258,
-    "decompile_complete": 545,
+    "blocks": 5477,
+    "calls": 1264,
+    "data_refs": 1798,
+    "decompile_complete": 548,
     "decompile_failed": 1,
     "decompile_skipped": 0,
     "decompile_timeout": 0,
     "functions": 8,
-    "indirect_calls": 27
+    "indirect_calls": 27,
+    "vtables": 1
   }
 }

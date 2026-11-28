@@ -46,6 +46,9 @@ public sealed class FersWorkspace
     public string TempDir => Path.Combine(Root, "Temp");
     public string BuildCatalogPath => Path.Combine(Root, "known-builds.json");
 
+    /// <summary>Editable subsystem rules; the built-in defaults are used while this file does not exist.</summary>
+    public string SubsystemRulesPath => Path.Combine(Root, "subsystem-rules.json");
+
     public void EnsureCreated()
     {
         foreach (var dir in new[] { Root, TargetsDir, GhidraProjectsDir, ReportsDir, ProfilesDir, TempDir })

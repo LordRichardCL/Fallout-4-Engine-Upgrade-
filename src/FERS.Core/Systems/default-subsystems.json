@@ -1,0 +1,83 @@
+{
+  // FERS default subsystem indicators for Fallout 4 / Creation Engine research.
+  // These are starting heuristics based on publicly known engine naming (RTTI class names,
+  // file extensions, settings strings). Copy this file into your workspace as subsystem-rules.json
+  // (the Engine Systems page does that for you) and refine it as you confirm functions.
+  // Every pattern is a case-insensitive .NET regular expression.
+  "version": 1,
+  "subsystems": [
+    {
+      "id": "memory",
+      "name": "Memory Management",
+      "description": "Allocation, deallocation, heaps and memory pools.",
+      "strings": [ "out of memory", "MemoryManager", "ScrapHeap", "\\bheap\\b", "allocat(e|ion|or)" ],
+      "imports": [ "::(Heap(Alloc|Free|ReAlloc|Create|Destroy|Size)|Virtual(Alloc|Free|Protect|Query)(Ex)?|LocalAlloc|LocalFree|GlobalAlloc|GlobalFree)$",
+                   "::(malloc|free|calloc|realloc|_aligned_malloc|_aligned_free|_aligned_realloc)$" ],
+      "classes": [ "MemoryManager", "ScrapHeap", "BSSmallBlockAllocator", "AbstractHeap", "MemoryPool", "BSStackAllocator", "Allocator\\b" ],
+      "tags": [ "\\bmemory\\b", "\\balloc", "\\bheap\\b" ]
+    },
+    {
+      "id": "archive",
+      "name": "Archive Management",
+      "description": "BA2 registration, loading, reading and extraction.",
+      "strings": [ "\\.ba2\\b", "\\.bsa\\b", "Archive", "ResourceDataDir", "sResourceArchive", "BTDX", "\\bGNRL\\b", "\\bDX10\\b" ],
+      "imports": [],
+      "classes": [ "BSResource::Archive2", "BSArchive", "ArchiveStream", "BSResource::.*Archive" ],
+      "tags": [ "\\bba2\\b", "\\bbsa\\b", "archive" ]
+    },
+    {
+      "id": "plugin",
+      "name": "Plugin Management",
+      "description": "ESP, ESM and ESL loading and FormID handling.",
+      "strings": [ "\\.esp\\b", "\\.esm\\b", "\\.esl\\b", "Plugins\\.txt", "\\bTES4\\b", "FormID", "bInvalidateOlderFiles", "sTestFile", "DLCList" ],
+      "imports": [],
+      "classes": [ "TESDataHandler", "TESFile\\b", "BGSFormLoad", "TESFormIDListView" ],
+      "tags": [ "plugin", "\\besp\\b", "\\besm\\b", "\\besl\\b", "formid" ]
+    },
+    {
+      "id": "papyrus",
+      "name": "Papyrus",
+      "description": "Virtual machine, scripts, events and execution.",
+      "strings": [ "Papyrus", "\\.pex\\b", "VirtualMachine", "native function", "BSScript", "bEnableTrace", "script error", "stack trace" ],
+      "imports": [],
+      "classes": [ "BSScript::", "GameVM", "VMClassRegistry", "ScriptObject" ],
+      "tags": [ "papyrus", "\\bscript", "\\bvm\\b" ]
+    },
+    {
+      "id": "rendering",
+      "name": "Rendering",
+      "description": "DirectX, rendering pipeline and resources.",
+      "strings": [ "\\bD3D", "DXGI", "\\.hlsl\\b", "shader", "\\.dds\\b", "render ?target", "swap ?chain" ],
+      "imports": [ "::(D3D11CreateDevice(AndSwapChain)?|CreateDXGIFactory\\d?|D3DCompile\\w*|D3DReflect)$" ],
+      "classes": [ "BSGraphics::", "BSShader", "BSRender", "ImageSpace", "BSLight", "NiCamera", "BSShaderManager" ],
+      "tags": [ "render", "graphics", "shader", "\\bd3d" ]
+    },
+    {
+      "id": "world",
+      "name": "World Management",
+      "description": "Cells, references, streaming and worldspaces.",
+      "strings": [ "worldspace", "\\bcell\\b", "LoadedArea", "uGridsToLoad", "exterior", "interior" ],
+      "imports": [],
+      "classes": [ "TESObjectCELL", "TESWorldSpace", "GridCellArray", "BGSLocation\\b", "\\bTES\\b" ],
+      "tags": [ "\\bworld", "\\bcell\\b" ]
+    },
+    {
+      "id": "actor",
+      "name": "Actor Systems",
+      "description": "AI, combat, movement and animation.",
+      "strings": [ "combat", "AIProcess", "animation", "havok", "behavio(u)?r", "\\.hkx\\b", "pathing" ],
+      "imports": [],
+      "classes": [ "^Actor$", "PlayerCharacter", "AIProcess", "Combat", "ActorValue", "^hkb", "BSAnimation", "MovementController", "^Character$" ],
+      "tags": [ "\\bactor", "\\bai\\b", "combat", "animation" ]
+    },
+    {
+      "id": "save",
+      "name": "Save Systems",
+      "description": "Serialization, loading and saving.",
+      "strings": [ "\\.fos\\b", "Saves\\\\", "save ?game", "autosave", "quicksave", "SaveLoad" ],
+      "imports": [],
+      "classes": [ "BGSSaveLoad", "BGSSaveFormBuffer", "BGSLoadFormBuffer", "SaveStorage", "BGSSaveGame" ],
+      "tags": [ "\\bsave", "serializ" ]
+    }
+  ]
+}

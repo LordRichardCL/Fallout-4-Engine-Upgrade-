@@ -10,7 +10,18 @@ namespace FERS.Core.Data;
 /// </summary>
 public sealed partial class FersDatabase
 {
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
+
+    /// <summary>Tables added after Phase 2. Created with IF NOT EXISTS so older databases are upgraded in place.</summary>
+    private const string LaterTables = """
+        CREATE TABLE IF NOT EXISTS cfg(function_id INTEGER PRIMARY KEY, json TEXT);
+        CREATE TABLE IF NOT EXISTS data_refs(function_id INTEGER, site INTEGER, target INTEGER, kind TEXT, target_function_id INTEGER);
+        CREATE TABLE IF NOT EXISTS strings(address INTEGER PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS pointer_refs(function_id INTEGER, source INTEGER);
+        CREATE TABLE IF NOT EXISTS vtables(address INTEGER PRIMARY KEY, class TEXT);
+        CREATE TABLE IF NOT EXISTS vtable_slots(vtable INTEGER, slot INTEGER, function_entry INTEGER, function_id INTEGER);
+        CREATE TABLE IF NOT EXISTS classification(function_id INTEGER, subsystem TEXT, score REAL, level TEXT, is_primary INTEGER, evidence TEXT);
+        """;
 
     private readonly string _connectionString;
 
@@ -50,8 +61,9 @@ public sealed partial class FersDatabase
                 user_name TEXT, status TEXT, tags TEXT, comment TEXT, notes TEXT, updated_utc TEXT);
             """);
         if (!TableExists(c, "functions")) CreateAnalysisTables(c);
-        // Phase 2 databases have no cfg table; add it so CFG queries return "no blocks" instead of failing.
-        Exec(c, "CREATE TABLE IF NOT EXISTS cfg(function_id INTEGER PRIMARY KEY, json TEXT);");
+        // Older databases lack later tables and columns: add them so queries return "nothing" instead of failing.
+        Exec(c, LaterTables);
+        if (!ColumnExists(c, "calls", "callee_name")) Exec(c, "ALTER TABLE calls ADD COLUMN callee_name TEXT;");
     }
 
     internal static void CreateAnalysisTables(SqliteConnection c, SqliteTransaction? tx = null)
@@ -64,6 +76,12 @@ public sealed partial class FersDatabase
             DROP TABLE IF EXISTS assembly;
             DROP TABLE IF EXISTS calls;
             DROP TABLE IF EXISTS cfg;
+            DROP TABLE IF EXISTS data_refs;
+            DROP TABLE IF EXISTS strings;
+            DROP TABLE IF EXISTS pointer_refs;
+            DROP TABLE IF EXISTS vtables;
+            DROP TABLE IF EXISTS vtable_slots;
+            DROP TABLE IF EXISTS classification;
             CREATE TABLE functions(
                 id INTEGER PRIMARY KEY,
                 entry INTEGER NOT NULL UNIQUE,
@@ -81,12 +99,12 @@ public sealed partial class FersDatabase
             CREATE TABLE parameters(function_id INTEGER, ordinal INTEGER, name TEXT, type TEXT, storage TEXT);
             CREATE TABLE pseudocode(function_id INTEGER PRIMARY KEY, text TEXT);
             CREATE TABLE assembly(function_id INTEGER PRIMARY KEY, text TEXT);
-            CREATE TABLE calls(caller_id INTEGER, call_site INTEGER, callee_entry INTEGER, callee_id INTEGER, kind TEXT);
-            CREATE TABLE cfg(function_id INTEGER PRIMARY KEY, json TEXT);
+            CREATE TABLE calls(caller_id INTEGER, call_site INTEGER, callee_entry INTEGER, callee_id INTEGER, kind TEXT, callee_name TEXT);
             CREATE VIRTUAL TABLE pseudocode_fts USING fts5(
                 text, content='pseudocode', content_rowid='function_id',
                 tokenize="unicode61 tokenchars '_'");
             """, tx);
+        Exec(c, LaterTables, tx);
     }
 
     internal static void CreateAnalysisIndexes(SqliteConnection c, SqliteTransaction? tx = null)
@@ -98,6 +116,15 @@ public sealed partial class FersDatabase
             CREATE INDEX IF NOT EXISTS ix_parameters_fn ON parameters(function_id);
             CREATE INDEX IF NOT EXISTS ix_calls_caller ON calls(caller_id);
             CREATE INDEX IF NOT EXISTS ix_calls_callee ON calls(callee_id);
+            CREATE INDEX IF NOT EXISTS ix_calls_callee_entry ON calls(callee_entry);
+            CREATE INDEX IF NOT EXISTS ix_calls_callee_name ON calls(callee_name);
+            CREATE INDEX IF NOT EXISTS ix_data_refs_target ON data_refs(target);
+            CREATE INDEX IF NOT EXISTS ix_data_refs_fn ON data_refs(function_id);
+            CREATE INDEX IF NOT EXISTS ix_pointer_refs_fn ON pointer_refs(function_id);
+            CREATE INDEX IF NOT EXISTS ix_pointer_refs_source ON pointer_refs(source);
+            CREATE INDEX IF NOT EXISTS ix_vtable_slots_fn ON vtable_slots(function_id);
+            CREATE INDEX IF NOT EXISTS ix_classification_fn ON classification(function_id);
+            CREATE INDEX IF NOT EXISTS ix_classification_sub ON classification(subsystem);
             """, tx);
     }
 
@@ -511,6 +538,14 @@ public sealed partial class FersDatabase
         cmd.Transaction = tx;
         cmd.CommandText = sql;
         cmd.ExecuteNonQuery();
+    }
+
+    private static bool ColumnExists(SqliteConnection c, string table, string column)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT 1 FROM pragma_table_info('{table}') WHERE name=$c";
+        cmd.Parameters.AddWithValue("$c", column);
+        return cmd.ExecuteScalar() is not null;
     }
 
     private static bool TableExists(SqliteConnection c, string name)

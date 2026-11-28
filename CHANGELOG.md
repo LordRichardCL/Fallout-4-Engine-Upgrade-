@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0: Phase 4 (cross-references and subsystem discovery)
+- Cross References view: references to any address or function (calls, data reads/writes, function pointers, data tables,
+  RTTI vtable slots), referenced-string search, imported APIs with call sites.
+- Engine Systems view: evidence-based classification into Memory, Archive, Plugin, Papyrus, Rendering, World, Actor and Save,
+  with per-function evidence, Strong/Moderate/Inferred levels and editable workspace rules.
+- Function Explorer References tab (subsystem evidence, vtable slots, data references).
+- Export format 4: data references, pointer sources, vtables, import names. Older databases upgrade in place.
+
 ## 0.3.0: Phase 3 (assembly explorer and call graph)
 - Assembly Explorer: per-function control-flow graph, annotated listing, profile-wide instruction search (text, regex, byte patterns).
 - Call Graph: caller/callee neighbourhood with depth/node limits, and a shortest call-path finder; PNG and DOT export.

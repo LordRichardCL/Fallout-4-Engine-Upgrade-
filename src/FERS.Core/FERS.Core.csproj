@@ -8,6 +8,9 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Systems\default-subsystems.json" LogicalName="FERS.Core.Systems.default-subsystems.json" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="FERS.Core.Tests" />
   </ItemGroup>
 </Project>

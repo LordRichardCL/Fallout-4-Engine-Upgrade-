@@ -1,5 +1,5 @@
 # FERS_Export.py
-# Exports a Ghidra program to the FERS export format (format version 3).
+# Exports a Ghidra program to the FERS export format (format version 4).
 #
 # Run by analyzeHeadless as a -postScript after auto-analysis:
 #   -postScript FERS_Export.py <output_dir> [decompile=1] [decompile_timeout=60]
@@ -7,6 +7,7 @@
 #
 # Output (in <output_dir>):
 #   functions.jsonl       one JSON object per function (metadata, calls, assembly, pseudocode)
+#   vtables.jsonl         one JSON object per vtable labelled by Ghidra's RTTI analysis (class, slots)
 #   metadata.json         program metadata; written LAST, so its presence means the export finished
 #   FunctionDatabase.csv  compact function table (kept for Phase 1 compatibility)
 #   FunctionCalls.csv     call-site table (kept for Phase 1 compatibility)
@@ -24,7 +25,11 @@ import time
 from ghidra.app.decompiler import DecompInterface, DecompileOptions
 from ghidra.program.model.block import BasicBlockModel
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
+MAX_STRING = 300
+MAX_VTABLE_SLOTS = 2048
+MAX_POINTER_SOURCES = 500
+UNWIND_BLOCKS = (".pdata", ".xdata")
 
 
 def parse_options(raw):
@@ -119,6 +124,70 @@ def basic_blocks(body):
     return blocks
 
 
+def data_reference(ref):
+    """Classifies a non-flow reference; returns None for stack/register/external refs."""
+    to = ref.getToAddress()
+    if to is None or not to.isMemoryAddress() or to.isExternalAddress():
+        return None
+    # Import-table slots (read by "CALL qword ptr [->KERNEL32.DLL::X]") are covered by the external call.
+    for slot_ref in ref_manager.getReferencesFrom(to):
+        if slot_ref.isExternalReference():
+            return None
+    entry = {"target": to.getOffset()}
+    target_fn = fm.getFunctionAt(to)
+    data = listing.getDefinedDataAt(to)
+    if target_fn is not None:
+        entry["kind"] = "funcptr"
+    elif data is not None and data.hasStringValue():
+        entry["kind"] = "string"
+        value = data.getValue()
+        text = u"%s" % (value,) if value is not None else u""
+        entry["value"] = text[:MAX_STRING]
+    else:
+        rtype = ref.getReferenceType()
+        entry["kind"] = "write" if rtype.isWrite() else "read" if rtype.isRead() else "data"
+    return entry
+
+
+def export_vtables(path):
+    """Writes vtables found by RTTI analysis: symbols named vftable (MSVC) or vtable (Itanium)."""
+    count = 0
+    pointer_size = program.getDefaultPointerSize()
+    handle = open(path, "w")
+    try:
+        for name in ("vftable", "vtable"):
+            symbols = symbol_table.getSymbols(name)
+            while symbols.hasNext():
+                symbol = symbols.next()
+                address = symbol.getAddress()
+                if not address.isMemoryAddress():
+                    continue
+                slots = []
+                for i in range(MAX_VTABLE_SLOTS):
+                    slot_address = address.add(i * pointer_size)
+                    if i > 0 and symbol_table.getPrimarySymbol(slot_address) is not None:
+                        break  # the next labelled object starts here
+                    try:
+                        value = memory.getLong(slot_address) if pointer_size == 8 else (memory.getInt(slot_address) & 0xFFFFFFFF)
+                    except Exception:
+                        break
+                    target = fm.getFunctionAt(address.getNewAddress(value))
+                    if target is None:
+                        break
+                    slots.append(target.getEntryPoint().getOffset())
+                if not slots:
+                    continue
+                record = {"address": address.getOffset(),
+                          "class": to_text(symbol.getParentNamespace().getName(True)),
+                          "slots": slots}
+                handle.write(json.dumps(record, ensure_ascii=True, sort_keys=True))
+                handle.write("\n")
+                count += 1
+    finally:
+        handle.close()
+    return count
+
+
 def hex_bytes(raw):
     return "".join("%02x" % (b & 0xFF) for b in raw)
 
@@ -150,6 +219,7 @@ listing = program.getListing()
 memory = program.getMemory()
 fm = program.getFunctionManager()
 ref_manager = program.getReferenceManager()
+symbol_table = program.getSymbolTable()
 image_base = program.getImageBase().getOffset()
 block_model = BasicBlockModel(program)
 
@@ -172,7 +242,7 @@ limit = options["max_functions"]
 print("FERS: exporting %d functions (decompile=%d, timeout=%ds)" % (
     total, 1 if decompiler else 0, options["decompile_timeout"]))
 
-stats = {"functions": 0, "calls": 0, "indirect_calls": 0, "blocks": 0,
+stats = {"functions": 0, "calls": 0, "indirect_calls": 0, "blocks": 0, "data_refs": 0, "vtables": 0,
          "decompile_complete": 0, "decompile_failed": 0, "decompile_timeout": 0,
          "decompile_skipped": 0}
 
@@ -242,12 +312,26 @@ try:
 
         # Assembly and call sites.
         calls = []
+        data_refs = []
         asm_lines = []
         instructions = listing.getInstructions(body, True)
         while instructions.hasNext():
             ins = instructions.next()
             site = ins.getAddress()
             asm_lines.append("%x\t%s\t%s" % (site.getOffset(), hex_bytes(ins.getBytes()), ins))
+            seen = set()
+            for ref in ins.getReferencesFrom():
+                if ref.getReferenceType().isFlow():
+                    continue
+                entry_ref = data_reference(ref)
+                if entry_ref is None:
+                    continue
+                key = (entry_ref["target"], entry_ref["kind"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                entry_ref["site"] = site.getOffset()
+                data_refs.append(entry_ref)
             flow = ins.getFlowType()
             is_call = flow.isCall()
             is_tail = flow.isJump() and flow.isUnConditional() and not is_call
@@ -295,6 +379,25 @@ try:
                 })
 
         record["calls"] = calls
+        record["data_refs"] = data_refs
+
+        # Pointers to this function stored in data (vtables, callback and registration tables).
+        pointer_sources = []
+        refs_to = ref_manager.getReferencesTo(entry)
+        while refs_to.hasNext() and len(pointer_sources) < MAX_POINTER_SOURCES:
+            ref = refs_to.next()
+            source = ref.getFromAddress()
+            if not source.isMemoryAddress() or listing.getInstructionAt(source) is not None:
+                continue
+            if fm.getFunctionContaining(source) is not None:
+                continue
+            block = memory.getBlock(source)
+            if block is not None and block.getName() in UNWIND_BLOCKS:
+                continue  # exception/unwind tables point at every function
+            pointer_sources.append(source.getOffset())
+        pointer_sources.sort()
+        record["pointer_sources"] = pointer_sources
+        stats["data_refs"] += len(data_refs)
         record["asm"] = "\n".join(asm_lines)
         record["blocks"] = basic_blocks(body)
         stats["blocks"] += len(record["blocks"])
@@ -356,6 +459,7 @@ if cancelled:
 if os.path.exists(jsonl_final):
     os.remove(jsonl_final)
 os.rename(jsonl_tmp, jsonl_final)
+stats["vtables"] = export_vtables(os.path.join(out_dir, "vtables.jsonl"))
 
 blocks = []
 for b in memory.getBlocks():

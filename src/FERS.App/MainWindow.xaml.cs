@@ -12,6 +12,8 @@ public partial class MainWindow : Window
     private FunctionExplorerView? _explorer;
     private AssemblyExplorerView? _assembly;
     private CallGraphView? _callGraph;
+    private CrossReferencesView? _xrefs;
+    private EngineSystemsView? _systems;
 
     public MainWindow()
     {
@@ -39,7 +41,16 @@ public partial class MainWindow : Window
                     NavCallGraph.IsChecked = true;
                     _ = CallGraph.ShowFunctionAsync(id);
                     break;
+                case FunctionView.CrossReferences:
+                    NavXrefs.IsChecked = true;
+                    _ = Xrefs.ShowFunctionAsync(id);
+                    break;
             }
+        };
+        _state.AddressReferencesRequested += address =>
+        {
+            NavXrefs.IsChecked = true;
+            _ = Xrefs.ShowAddressAsync(address);
         };
 
         ContentHost.Content = Analysis;
@@ -51,6 +62,8 @@ public partial class MainWindow : Window
     private FunctionExplorerView Explorer => _explorer ??= new FunctionExplorerView(_state);
     private AssemblyExplorerView Assembly => _assembly ??= new AssemblyExplorerView(_state);
     private CallGraphView CallGraph => _callGraph ??= new CallGraphView(_state);
+    private CrossReferencesView Xrefs => _xrefs ??= new CrossReferencesView(_state);
+    private EngineSystemsView Systems => _systems ??= new EngineSystemsView(_state);
 
     private void ReloadProfiles(string? select)
     {
@@ -90,6 +103,12 @@ public partial class MainWindow : Window
                 break;
             case "callgraph":
                 ContentHost.Content = CallGraph;
+                break;
+            case "xrefs":
+                ContentHost.Content = Xrefs;
+                break;
+            case "systems":
+                ContentHost.Content = Systems;
                 break;
         }
     }

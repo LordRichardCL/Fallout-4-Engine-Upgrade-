@@ -4,14 +4,14 @@ A Windows desktop tool for read-only static analysis of Fallout 4's engine, buil
 FERS uses Ghidra as its analysis engine and builds a searchable, annotatable function database
 from Ghidra's output. It does not try to replace Ghidra's decompiler.
 
-**Current release: Phase 3 (assembly explorer and call graph).**
+**Current release: Phase 4 (cross-references and engine subsystem discovery).**
 
 | Phase | Deliverable | Status |
 |---|---|---|
 | 1 | Windows application, executable importer, Ghidra integration | ✅ done (reworked in Phase 2) |
 | 2 | Function database and decompiler viewer | ✅ done |
-| 3 | Assembly explorer and call graph | ✅ **this release** |
-| 4 | Cross-references and subsystem discovery | planned |
+| 3 | Assembly explorer and call graph | ✅ done |
+| 4 | Cross-references and subsystem discovery | ✅ **this release** |
 | 5 | Old Gen / Next Gen comparison | planned |
 | 6 | Hook research and signature database | planned |
 | 7 | Export to C++, JSON, CSV and documentation | planned |
@@ -62,6 +62,30 @@ from Ghidra's output. It does not try to replace Ghidra's decompiler.
 - Only **resolved direct calls** become edges. Virtual dispatch and function pointers are counted per node but never drawn as
   guessed edges, so a missing path may run through an indirect call.
 
+**Cross References**
+- **References to any address**: calls and tail calls, data reads and writes, address-taken references, function pointers taken in code,
+  pointers stored in data tables, and **RTTI vtable slots** (e.g. `BSResource::Archive2::vftable slot 3`).
+- **String search**: find string literals the code references (e.g. `.ba2`, `Papyrus`, an INI setting name), then the functions that use each one.
+- **Imported APIs**: every import the program calls (`HeapAlloc`, `D3D11CreateDevice`, `CreateFileW` …), with all call sites.
+- The Function Explorer's new **References** tab shows the function's data references, its vtable slots and its subsystem evidence.
+
+**Engine Systems**
+- Groups functions into Memory, Archive (BA2), Plugin (ESP/ESM/ESL), Papyrus, Rendering, World, Actor and Save systems.
+- **Evidence-based**, and every assignment lists its evidence:
+
+  | Evidence | Weight | Example |
+  |---|---|---|
+  | Your annotation tag or research name | 5 | tag `ba2` |
+  | RTTI class whose vtable contains the function | 3 | `BSScript::Internal::VirtualMachine` |
+  | Imported API called | 2 each (max 4) | `KERNEL32.DLL::HeapAlloc` |
+  | String literal referenced | 2 each (max 4) | `"Data\\Fallout4 - Textures1.ba2"` |
+  | *Inferred*: no direct evidence, but most (≥2) classified callers/callees share it | 1 | one hop only, never chained |
+
+  *Strong* = your tag, or several independent kinds of evidence. *Moderate* = one kind. *Inferred* is shown separately and can be hidden.
+- The indicators are an editable **`subsystem-rules.json`** in the workspace (**Edit rules…** creates it from the commented defaults).
+  The defaults are starting heuristics from publicly known engine naming. Refine them as you confirm functions, then re-run the classification.
+- Classification runs automatically after every import. Re-run it after changing tags or rules.
+
 A **profile selector in the sidebar** drives all research views. Every view can hand the current function to the others.
 
 ### Accuracy rules FERS follows
@@ -70,6 +94,9 @@ A **profile selector in the sidebar** drives all research views. Every view can 
 - **Confidence** measures how much recovered metadata backs a record: name source, signature source, decompiler result. It does **not** measure whether the function's behaviour is understood. A stripped `FUN_…` with an inferred signature is *Low*. *Medium* needs naming evidence (e.g. an analyzer/RTTI-derived name). *High* needs symbol-backed name and signature. Fallout4.exe is stripped, so expect almost everything to be *Low* until you name it.
 - Research status is only what you set. FERS never marks anything *Confirmed* by itself.
 - Indirect calls (virtual dispatch, function pointers) are listed as call sites with **unresolved** targets. They are not guessed.
+- A subsystem label means "this code touches strings/APIs/classes associated with X". It points you at code to read; it is not proof of behaviour.
+  Shared helpers (string formatting, containers) will pick up evidence from many systems. Check the evidence list.
+- Vtable membership requires Ghidra's RTTI analysis to have labelled the vtable (`ClassName::vftable`). Inherited methods appear in every derived class's vtable.
 - Control-flow graphs are Ghidra's basic-block model. A computed jump whose table Ghidra could not recover appears as a block with no successors.
 
 ## Requirements
@@ -118,10 +145,12 @@ The `GhidraScripts` folder is copied beside `FERS.exe` automatically. Keep it th
 ```
 <workspace>\
   known-builds.json                 hashes you registered as verified
+  subsystem-rules.json              your subsystem indicators (optional; built-in defaults otherwise)
   Targets\<profile>\Fallout4.exe    read-only, hash-verified working copy (what Ghidra analyses)
   GhidraProjects\<profile>.gpr      Ghidra project per build
-  Reports\<profile>\                Ghidra export (functions.jsonl, metadata.json, CSVs, ghidra.log, analysis.log)
-  Profiles\<profile>\fers.db        FERS database (functions, calls, basic blocks, pseudocode, search index, your notes)
+  Reports\<profile>\                Ghidra export (functions.jsonl, vtables.jsonl, metadata.json, CSVs, logs)
+  Profiles\<profile>\fers.db        FERS database (functions, calls, blocks, data refs, strings, vtables,
+                                    subsystem classification, pseudocode, search index, your notes)
   Profiles\<profile>\profile.json   profile metadata
 ```
 
@@ -133,8 +162,10 @@ The `GhidraScripts` folder is copied beside `FERS.exe` automatically. Keep it th
 FERS.sln
 src/FERS.Core/          platform-independent core: PE reader, identification, workspace, Ghidra runner,
                         export importer, SQLite database, assembly model and instruction search,
-                        call-graph builder and path finder, layered graph layout, DOT writer
-src/FERS.App/           WPF application (Executable Analysis, Function Explorer, Assembly Explorer, Call Graph)
+                        call-graph builder and path finder, layered graph layout, DOT writer,
+                        cross-reference queries, subsystem rules and classifier
+src/FERS.App/           WPF application (Executable Analysis, Function Explorer, Assembly Explorer,
+                        Call Graph, Cross References, Engine Systems)
 GhidraScripts/          FERS_Export.py, FERS_DecompileOne.py (Jython 2.7 and PyGhidra/Python 3)
 tests/FERS.Core.Tests/  unit tests + an end-to-end test against real Ghidra
 tests/TestTarget/       small C program used to validate the pipeline against known ground truth
@@ -156,7 +187,7 @@ dotnet test .\tests\FERS.Core.Tests
 ```
 
 It runs the whole pipeline: identify, read-only copy, Ghidra analysis, export, import, queries, basic blocks,
-call paths, instruction search, single-function re-decompile. It also checks that the original file's hash and timestamp are unchanged.
+call paths, instruction search, cross-references, subsystem classification, single-function re-decompile. It also checks that the original file's hash and timestamp are unchanged.
 
 ## Troubleshooting
 
@@ -164,6 +195,8 @@ call paths, instruction search, single-function re-decompile. It also checks tha
 - **Re-decompile returns no result**: close the project in the Ghidra GUI. A headless run cannot open a project that the GUI holds locked.
 - **Java errors**: install the JDK version your Ghidra release requires.
 - **Phase 1 reports**: Phase 1's CSV output can't be imported. Re-run the analysis to produce a current export.
+- **No data references, strings or vtables**: the database came from an export before Phase 4. Re-run the analysis; your notes are kept.
+- **No vtables at all**: Ghidra's RTTI analysis did not label any (check that the *Windows x86 PE RTTI Analyzer* ran, see `ghidra.log`).
 - **"No basic blocks" in the Assembly Explorer**: the database came from a Phase 2 export. Re-run the analysis to get control-flow graphs.
   Everything else keeps working, and your notes are preserved.
 - **Huge functions**: the graph view draws up to 500 basic blocks. For larger functions use the Listing tab, or export DOT and render it with Graphviz.

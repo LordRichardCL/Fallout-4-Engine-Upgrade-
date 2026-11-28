@@ -1,0 +1,98 @@
+<UserControl x:Class="FERS.App.Views.CrossReferencesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:FERS.App.Views">
+    <Grid Margin="20,18,20,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Cross References" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+            <TextBlock x:Name="ProfileText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,10">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Find" Click="Find_Click" Style="{StaticResource SmallButton}" Margin="0"/>
+                    <TextBox x:Name="QueryBox" FontFamily="{StaticResource CodeFont}" Margin="0,2,10,2" KeyDown="QueryBox_KeyDown"/>
+                </DockPanel>
+                <WrapPanel Margin="0,4,0,0">
+                    <RadioButton x:Name="ModeAddress" Content="Address / function" GroupName="XrefMode" IsChecked="True" Checked="Mode_Checked"
+                                 ToolTip="0x1400…, +RVA, FUN_…, or a function / research name. Lists every reference to that address."/>
+                    <RadioButton x:Name="ModeString" Content="String text" GroupName="XrefMode" Checked="Mode_Checked"
+                                 ToolTip="Find referenced string literals containing this text, then see which functions use them."/>
+                    <RadioButton x:Name="ModeImport" Content="Imported API" GroupName="XrefMode" Checked="Mode_Checked"
+                                 ToolTip="Find imported functions (e.g. HeapAlloc, D3D11CreateDevice, CreateFileW) and their call sites."/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="TargetsColumn" Width="2*" MinWidth="260"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="5*" MinWidth="420"/>
+            </Grid.ColumnDefinitions>
+
+            <DockPanel Grid.Column="0">
+                <TextBlock x:Name="TargetsHeader" DockPanel.Dock="Top" Text="TARGETS" Style="{StaticResource SectionLabel}"/>
+                <ListView x:Name="StringList" SelectionChanged="StringList_SelectionChanged">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="String" Width="260">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/></DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="Refs" Width="44" DisplayMemberBinding="{Binding ReferenceCount}"/>
+                            <GridViewColumn Header="Address" Width="110" DisplayMemberBinding="{Binding AddressHex}"/>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+                <ListView x:Name="ImportList" SelectionChanged="ImportList_SelectionChanged" Visibility="Collapsed">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="Imported function" Width="270" DisplayMemberBinding="{Binding Name}"/>
+                            <GridViewColumn Header="Sites" Width="50" DisplayMemberBinding="{Binding CallSites}"/>
+                            <GridViewColumn Header="Callers" Width="56" DisplayMemberBinding="{Binding Callers}"/>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+                <TextBlock x:Name="TargetText" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Visibility="Collapsed" FontFamily="{StaticResource CodeFont}"/>
+            </DockPanel>
+
+            <DockPanel Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="OpenExplorerButton" Content="ƒ Function Explorer" Click="OpenExplorer_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                        <Button x:Name="OpenAssemblyButton" Content="⌗ At this site" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" Margin="0" IsEnabled="False"
+                                ToolTip="Open the referencing function in the Assembly Explorer"/>
+                    </StackPanel>
+                    <TextBlock x:Name="RefsHeader" Text="REFERENCES" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ListView x:Name="RefList" Margin="0,6,0,0" SelectionChanged="RefList_SelectionChanged" MouseDoubleClick="RefList_MouseDoubleClick">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="Kind" Width="190">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Kind, Converter={x:Static local:XrefKindConverter.Instance}}"/></DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="From" Width="125" DisplayMemberBinding="{Binding FromAddressHex}"/>
+                            <GridViewColumn Header="In function" Width="250" DisplayMemberBinding="{Binding FromFunctionDisplay}"/>
+                            <GridViewColumn Header="Detail" Width="330" DisplayMemberBinding="{Binding Detail}"/>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </DockPanel>
+        </Grid>
+
+        <TextBlock x:Name="StatusBar" Grid.Row="3" Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,8,0,0" TextWrapping="Wrap"
+                   Text="References come from Ghidra's reference manager at export time. Double-click a reference to open its function."/>
+    </Grid>
+</UserControl>

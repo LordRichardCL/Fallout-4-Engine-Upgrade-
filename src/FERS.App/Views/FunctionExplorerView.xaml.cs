@@ -193,7 +193,10 @@ public partial class FunctionExplorerView : UserControl
                 Detail = detail,
                 Callers = db.GetIncomingCalls(functionId),
                 Callees = db.GetOutgoingCalls(functionId),
-                Annotation = db.GetAnnotation(detail.Summary.Entry)
+                Annotation = db.GetAnnotation(detail.Summary.Entry),
+                Classification = db.GetClassification(functionId),
+                Vtables = db.GetVtableMemberships(functionId),
+                DataRefs = db.GetDataReferencesFrom(functionId)
             };
         });
         if (loaded is null)
@@ -210,6 +213,36 @@ public partial class FunctionExplorerView : UserControl
         }
         UpdateHistoryButtons();
         ShowDetail(loaded.Detail, loaded.Callers, loaded.Callees, loaded.Annotation);
+        ShowReferences(loaded.Classification, loaded.Vtables, loaded.DataRefs);
+    }
+
+    private void ShowReferences(IReadOnlyList<FERS.Core.Systems.SubsystemAssignment> classification,
+        IReadOnlyList<VtableMembership> vtables, IReadOnlyList<DataRefFrom> dataRefs)
+    {
+        var primary = classification.FirstOrDefault(a => a.IsPrimary);
+        SubsystemText.Text = primary is null
+            ? (_db?.HasClassification == true
+                ? "No subsystem evidence for this function."
+                : "Not classified yet: run the classification on the Engine Systems page.")
+            : $"{primary.SubsystemId} · {primary.Level} · score {primary.Score}" +
+              (classification.Count > 1 ? "   (also: " + string.Join(", ", classification.Where(a => !a.IsPrimary).Select(a => $"{a.SubsystemId} {a.Score}")) + ")" : "");
+        SubsystemEvidenceList.ItemsSource = classification
+            .SelectMany(a => a.Evidence.Select(e => new { Subsystem = a.SubsystemId, e.Type, e.Detail }))
+            .ToList();
+        VtableList.ItemsSource = vtables;
+        NoVtablesText.Visibility = vtables.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        VtableList.Visibility = vtables.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        DataRefList.ItemsSource = dataRefs;
+    }
+
+    private void OpenXrefs_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current is not null) _state.RequestFunction(FunctionView.CrossReferences, _current.Summary.Id);
+    }
+
+    private void DataRefList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (DataRefList.SelectedItem is DataRefFrom r) _state.RequestAddressReferences(r.Target);
     }
 
     private void UpdateHistoryButtons()
@@ -416,7 +449,8 @@ public partial class FunctionExplorerView : UserControl
         var db = _db;
         var id = _current.Summary.Id;
         await Task.Run(() => db.SaveAnnotation(annotation));
-        NoteSavedText.Text = annotation.IsEmpty ? "Notes cleared." : $"Saved {DateTime.Now:t}.";
+        NoteSavedText.Text = (annotation.IsEmpty ? "Notes cleared." : $"Saved {DateTime.Now:t}.") +
+                             (string.IsNullOrWhiteSpace(annotation.Tags) ? "" : " Re-run the classification on Engine Systems to apply new tags.");
         await NavigateAsync(id, pushHistory: false);
         await RunSearchAsync();
     }

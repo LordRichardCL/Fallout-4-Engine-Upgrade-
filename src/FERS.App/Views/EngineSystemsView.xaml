@@ -1,0 +1,125 @@
+<UserControl x:Class="FERS.App.Views.EngineSystemsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="20,18,20,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Engine Systems" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+            <TextBlock x:Name="ProfileText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RunButton" Content="Re-run classification" Click="Run_Click" Style="{StaticResource SmallButton}"
+                            ToolTip="Re-applies the rules, including your latest notes and tags"/>
+                    <Button Content="Edit rules…" Click="EditRules_Click" Style="{StaticResource SmallButton}" Margin="0"
+                            ToolTip="Opens subsystem-rules.json from the workspace (created from the defaults on first use)"/>
+                </StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <CheckBox x:Name="PrimaryOnlyCheck" Content="Primary subsystem only" IsChecked="True" Checked="Filter_Changed" Unchecked="Filter_Changed"
+                              ToolTip="Untick to also list functions where this subsystem is a secondary match"/>
+                    <CheckBox x:Name="InferredCheck" Content="Include inferred" IsChecked="True" Checked="Filter_Changed" Unchecked="Filter_Changed"
+                              ToolTip="Functions with no direct evidence whose classified callers/callees mostly belong to this subsystem"/>
+                    <TextBlock x:Name="ClassifiedText" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="10"/>
+                <RowDefinition Height="Auto" MinHeight="170"/>
+            </Grid.RowDefinitions>
+
+            <ListBox x:Name="SubsystemList" Grid.Column="0" Grid.RowSpan="3" Background="{StaticResource PanelBrush}" BorderThickness="0"
+                     SelectionChanged="SubsystemList_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Bd" Padding="12,9" Margin="4,3" CornerRadius="5" Background="Transparent">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#1C242E"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SelectionBrush}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Total}" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}"/>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <TextBlock Text="{Binding Breakdown}" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                            <TextBlock Text="{Binding Description}" Foreground="{StaticResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <DockPanel Grid.Column="2" Grid.Row="0">
+                <TextBlock x:Name="MembersHeader" DockPanel.Dock="Top" Text="FUNCTIONS" Style="{StaticResource SectionLabel}"/>
+                <ListView x:Name="MemberList" SelectionChanged="MemberList_SelectionChanged" MouseDoubleClick="MemberList_MouseDoubleClick">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="Entry" Width="120" DisplayMemberBinding="{Binding Function.EntryHex}"/>
+                            <GridViewColumn Header="Function" Width="250" DisplayMemberBinding="{Binding Function.DisplayName}"/>
+                            <GridViewColumn Header="Level" Width="80" DisplayMemberBinding="{Binding Level}"/>
+                            <GridViewColumn Header="Score" Width="54" DisplayMemberBinding="{Binding Score}"/>
+                            <GridViewColumn Header="Evidence" Width="230" DisplayMemberBinding="{Binding EvidenceSummary}"/>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </DockPanel>
+
+            <Border Grid.Column="2" Grid.Row="2" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,10">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="ExplorerButton" Content="ƒ Function Explorer" Click="OpenExplorer_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                            <Button x:Name="GraphButton" Content="⬡ Call graph" Click="OpenGraph_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
+                            <Button x:Name="XrefButton" Content="⇄ References" Click="OpenXrefs_Click" Style="{StaticResource SmallButton}" Margin="0" IsEnabled="False"/>
+                        </StackPanel>
+                        <TextBlock x:Name="EvidenceHeader" Text="EVIDENCE" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ListView x:Name="EvidenceList" MaxHeight="220">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Type" Width="80" DisplayMemberBinding="{Binding Type}"/>
+                                <GridViewColumn Header="Weight" Width="56" DisplayMemberBinding="{Binding Weight}"/>
+                                <GridViewColumn Header="Detail" Width="560" DisplayMemberBinding="{Binding Detail}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <TextBlock x:Name="StatusBar" Grid.Row="3" Foreground="{StaticResource FaintBrush}" FontSize="11" Margin="2,8,0,0" TextWrapping="Wrap"
+                   Text="Levels: Strong = your tag, or several kinds of direct evidence · Moderate = one kind of direct evidence · Inferred = no direct evidence, most classified callers/callees share the subsystem. Classification points you at code to read; it is not proof of behaviour."/>
+    </Grid>
+</UserControl>

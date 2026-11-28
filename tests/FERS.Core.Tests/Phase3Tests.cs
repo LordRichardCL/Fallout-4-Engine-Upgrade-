@@ -128,7 +128,7 @@ public class AssemblyTests : IDisposable
             return node.ToJsonString();
         });
         File.WriteAllLines(tmp.Combine("functions.jsonl"), lines);
-        var meta = File.ReadAllText(Path.Combine(Fixtures.ExportDir, "metadata.json")).Replace("\"format_version\": 3", "\"format_version\": 2");
+        var meta = File.ReadAllText(Path.Combine(Fixtures.ExportDir, "metadata.json")).Replace($"\"format_version\": {ExportImporter.SupportedFormatVersions.Max()}", "\"format_version\": 2");
         File.WriteAllText(tmp.Combine("metadata.json"), meta);
 
         var db = new FersDatabase(tmp.Combine("x.db"));
