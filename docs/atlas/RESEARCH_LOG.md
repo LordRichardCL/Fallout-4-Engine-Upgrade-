@@ -111,3 +111,28 @@ Entries are never edited after the fact; corrections go in new entries.
 
   Not yet run inside Fallout 4.
 - **Status changes:** none. The engine read stays refused until `TESDataHandler::Singleton` is `located` (A1).
+
+## 2026-11-29 · RL-0010 · First in-engine AtlasDiagnostics run (user install)
+
+- **Setup:** Fallout 4 1.10.163.0 (Steam) and F4SE 0.6.23. A new game was started.
+- **Log (complete):**
+  1. `Query | Runtime: 1.10.163.0 | Store: Bethesda/Steam | Generation: Old Gen | F4SE: 0x00060170`
+  2. `Address database loaded | Entries: 5`
+  3. `Listening for F4SE messages`
+  4. `PostLoad`
+  5. `PostPostLoad`
+  6. `GameDataReady | Data: true`
+  7. `Engine read refused … purpose 'read' requires located`
+  8. `GameLoaded`
+  9. `NewGame`
+- **Confirmed (runtime observation):**
+  - **ABI:** the plugin ABI and export names in `atlas/f4se/f4se_abi.hpp` are correct for F4SE 0.6.23. F4SE loaded the plugin, called Query then Load, and returned a messaging interface of version 1. `0x00060170` decodes to 0.6.23.
+  - **Runtime decoding:** `runtimeVersion` decodes to 1.10.163 with store type 0 (Steam).
+  - **GameDataReady:** its bool is carried in the pointer value. `Data: true` is what the plugin logged; if it had dereferenced the pointer, it would have read address 0x1.
+  - **Message order:** `GameDataReady(true)` comes before `GameLoaded`, which comes before `NewGame`. The single observation point is therefore early enough. `GameLoaded` correctly did not trigger a second attempt.
+  - **The address gate works in the real game:** no engine memory was read.
+- **Explained absences:**
+  - `InputLoaded` is never logged because F4SE 0.6.23 never dispatches it. The `v0.6.23` tag has no `Dispatch_Message` call for `kMessage_InputLoaded`; the enum value exists only in `PluginAPI.h`.
+  - `GameDataReady(false)` was not seen on a first start. It is expected only on data reloads; not yet observed.
+- **Status changes:** none for engine addresses. The A2 plugin shell is confirmed working on 1.10.163 / F4SE 0.6.23.
+- **Next:** finish the FERS analysis of the same executable (SHA-256 prefix `55F57947DB9E`). Run Address verification for `TESDataHandler::Singleton` (`0x058CF080`) and `TESForm::LookupByID` (`0x00152C90`). A reviewed `located` row enables the loaded-file observation on the next run.
