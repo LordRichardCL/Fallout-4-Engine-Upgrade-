@@ -106,4 +106,32 @@ public sealed class AppState
     public event Action? ClassificationChanged;
 
     public void NotifyClassificationChanged() => ClassificationChanged?.Invoke();
+
+    // ------------------------------------------------------------------ running Ghidra processes
+
+    private readonly List<(string Description, CancellationTokenSource Cts)> _ghidraRuns = new();
+
+    /// <summary>Registers a running Ghidra job so closing FERS can warn about it and stop it.</summary>
+    public IDisposable TrackGhidraRun(string description, CancellationTokenSource cts)
+    {
+        var entry = (description, cts);
+        _ghidraRuns.Add(entry);
+        return new Release(() => _ghidraRuns.Remove(entry));
+    }
+
+    public IReadOnlyList<string> RunningGhidraJobs => _ghidraRuns.Select(r => r.Description).ToList();
+
+    /// <summary>Stops every running Ghidra process (the cancellation kills the process tree immediately).</summary>
+    public void StopAllGhidraRuns()
+    {
+        foreach (var (_, cts) in _ghidraRuns.ToList())
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    private sealed class Release : IDisposable
+    {
+        private Action? _action;
+        public Release(Action action) => _action = action;
+        public void Dispose() { _action?.Invoke(); _action = null; }
+    }
 }

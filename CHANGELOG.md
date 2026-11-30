@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3: Resumable analysis and progress heartbeat
+- **Analysis runs in two Ghidra steps:**
+  1. Import and auto-analysis, saved to the Ghidra project.
+  2. The FERS export from the saved program, read-only.
+
+  If the export fails or is stopped, the next run reuses the saved analysis (same SHA-256 and same Ghidra installation) and repeats only the export. Use the *Reuse saved Ghidra analysis* option to control this; untick it to analyse from scratch.
+- **Heartbeat:** every 5 minutes, a "Ghidra still running" line shows elapsed time, time since Ghidra's last output, and the Java process's memory and CPU use. If Java uses almost no CPU for 15 minutes, a warning says it may be stuck.
+- **Closing FERS while Ghidra runs** asks for confirmation and then stops Ghidra, instead of leaving an orphaned java.exe behind. Cancel now kills the process immediately.
+
 ## 0.8.2: Ghidra 12 support and memory for Fallout4.exe
 - **Fix:** analysis of Fallout4.exe aborted after hours with `java.lang.OutOfMemoryError: Java heap space`. Ghidra's headless launcher defaults to 2 GB.
   - FERS now sets `GHIDRA_HEADLESS_MAXMEM` (read by Ghidra 12.x launchers).

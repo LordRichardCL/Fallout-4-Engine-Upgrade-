@@ -20,6 +20,12 @@ public sealed class ExportOptions
 
     /// <summary>Java heap for Ghidra in GB (0 = auto, see <see cref="GhidraMemory"/>).</summary>
     public int MaxMemoryGigabytes { get; set; }
+
+    /// <summary>Skip import + auto-analysis when the Ghidra project already holds a saved analysis of this executable.</summary>
+    public bool ReuseSavedAnalysis { get; set; } = true;
+
+    /// <summary>Interval of "still running" lines while Ghidra works (null = none).</summary>
+    public TimeSpan? Heartbeat { get; set; } = TimeSpan.FromMinutes(5);
 }
 
 public static class GhidraCommands
@@ -39,6 +45,34 @@ public static class GhidraCommands
             projectDir, projectName,
             "-import", executablePath,
             "-overwrite",
+            "-scriptPath", scriptDir,
+            "-postScript", ExportScript, reportDir,
+            $"decompile={(options.Decompile ? 1 : 0)}",
+            $"decompile_timeout={Math.Max(1, options.DecompileTimeoutSeconds)}",
+            $"files={(options.WritePerFunctionFiles ? 1 : 0)}",
+            $"max_functions={Math.Max(0, options.MaxFunctions)}"
+        };
+        if (logPath is not null) args.AddRange(new[] { "-log", logPath });
+        return args;
+    }
+
+    /// <summary>Step 1 of an analysis: import + auto-analysis, saved to the Ghidra project. No scripts.</summary>
+    public static IReadOnlyList<string> ImportAndAnalyze(string projectDir, string projectName, string executablePath, string? logPath = null)
+    {
+        var args = new List<string> { projectDir, projectName, "-import", executablePath, "-overwrite" };
+        if (logPath is not null) args.AddRange(new[] { "-log", logPath });
+        return args;
+    }
+
+    /// <summary>Step 2: FERS export from the saved, already-analysed program (read-only, no analysis).</summary>
+    public static IReadOnlyList<string> ExportSaved(string projectDir, string projectName, string programName,
+        string scriptDir, string reportDir, ExportOptions options, string? logPath = null)
+    {
+        var args = new List<string>
+        {
+            projectDir, projectName,
+            "-process", programName,
+            "-noanalysis", "-readOnly",
             "-scriptPath", scriptDir,
             "-postScript", ExportScript, reportDir,
             $"decompile={(options.Decompile ? 1 : 0)}",
@@ -119,7 +153,8 @@ public static class GhidraRunner
     /// Returns the process exit code.
     /// </summary>
     public static async Task<int> RunAsync(string launcher, IReadOnlyList<string> args,
-        Action<string> onOutput, CancellationToken cancellationToken = default, int maxMemoryGigabytes = 0)
+        Action<string> onOutput, CancellationToken cancellationToken = default, int maxMemoryGigabytes = 0,
+        TimeSpan? heartbeat = null)
     {
         if (!File.Exists(launcher)) throw new FileNotFoundException("Ghidra launcher not found.", launcher);
         if (GhidraCommands.IsBatchLauncher(launcher)) args = BatchArgumentGuard.Prepare(args, onOutput);
@@ -139,12 +174,25 @@ public static class GhidraRunner
         }
 
         using var process = new Process { StartInfo = startInfo };
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) onOutput(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) onOutput("[stderr] " + e.Data); };
+        var lastOutput = DateTime.UtcNow;
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { lastOutput = DateTime.UtcNow; onOutput(e.Data); } };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { lastOutput = DateTime.UtcNow; onOutput("[stderr] " + e.Data); } };
 
+        var started = DateTime.Now;
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+
+        // Cancelling (Cancel button, or closing FERS) kills Ghidra immediately, on the cancelling thread.
+        using var killOnCancel = cancellationToken.Register(() =>
+        {
+            try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        });
+
+        using var heartbeatStop = new CancellationTokenSource();
+        var heartbeatTask = heartbeat is { } interval && interval > TimeSpan.Zero
+            ? GhidraHeartbeat.RunAsync(interval, started, () => lastOutput, onOutput, heartbeatStop.Token)
+            : Task.CompletedTask;
 
         try
         {
@@ -154,6 +202,11 @@ public static class GhidraRunner
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             throw;
+        }
+        finally
+        {
+            heartbeatStop.Cancel();
+            try { await heartbeatTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
         }
         // Ensure redirected output has been fully drained.
         process.WaitForExit();

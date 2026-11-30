@@ -40,6 +40,7 @@ public partial class AnalysisView : UserControl
         DecompileCheck.IsChecked = s.Decompile;
         TimeoutBox.Text = s.DecompileTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
         MemoryBox.Text = s.GhidraMaxMemoryGigabytes.ToString(CultureInfo.InvariantCulture);
+        ReuseCheck.IsChecked = s.ReuseSavedAnalysis;
         FilesCheck.IsChecked = s.WritePerFunctionFiles;
 
         Log("FERS Phase 2 initialised.");
@@ -170,12 +171,15 @@ public partial class AnalysisView : UserControl
             return false;
         }
         options.MaxMemoryGigabytes = memory;
+        options.ReuseSavedAnalysis = ReuseCheck.IsChecked == true;
+        options.Heartbeat = TimeSpan.FromMinutes(Math.Clamp(_state.Settings.HeartbeatMinutes, 1, 120));
 
         var s = _state.Settings;
         s.Decompile = options.Decompile;
         s.DecompileTimeoutSeconds = timeout;
         s.WritePerFunctionFiles = options.WritePerFunctionFiles;
         s.GhidraMaxMemoryGigabytes = memory;
+        s.ReuseSavedAnalysis = options.ReuseSavedAnalysis;
         s.Save();
         return true;
     }
@@ -212,6 +216,7 @@ public partial class AnalysisView : UserControl
 
         SetBusy(true, "Analysing…");
         _cts = new CancellationTokenSource();
+        using var tracked = _state.TrackGhidraRun("analysis of " + Path.GetFileName(_target.Path), _cts);
         var reportDir = "";
         try
         {

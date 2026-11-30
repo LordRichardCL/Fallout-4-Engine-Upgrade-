@@ -15,6 +15,10 @@ public sealed class AppSettings
     public bool WritePerFunctionFiles { get; set; }
     /// <summary>Ghidra Java heap in GB; 0 = auto (60% of RAM, 4–32 GB).</summary>
     public int GhidraMaxMemoryGigabytes { get; set; }
+    /// <summary>Reuse a saved Ghidra analysis of the same executable and only repeat the export.</summary>
+    public bool ReuseSavedAnalysis { get; set; } = true;
+    /// <summary>Minutes between "Ghidra still running" log lines.</summary>
+    public int HeartbeatMinutes { get; set; } = 5;
     public string? LastProfile { get; set; }
 
     public static string SettingsPath => Path.Combine(

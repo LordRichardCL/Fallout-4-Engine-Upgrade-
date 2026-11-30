@@ -203,3 +203,47 @@ public class GhidraMemoryTests
         Assert.Contains("metadata.json missing", FERS.Core.Analysis.AnalysisPipeline.ExplainIncompleteExport(tmp.Combine("none.log")));
     }
 }
+
+public class HeartbeatAndResumeTests
+{
+    [Fact]
+    public void Heartbeat_line_reports_elapsed_silence_memory_and_cpu()
+    {
+        var line = GhidraHeartbeat.Format(TimeSpan.FromMinutes(83), TimeSpan.FromMinutes(52), 9L * 1024 * 1024 * 1024 + 900L * 1024 * 1024, 1.04);
+        Assert.Equal("Ghidra still running: 1h 23m elapsed, last Ghidra output 52m 00s ago; Java using 9.9 GB memory, 1.0 CPU cores busy.", line);
+        Assert.Equal("Ghidra still running: 45s elapsed, last Ghidra output 3s ago.", GhidraHeartbeat.Format(TimeSpan.FromSeconds(45), TimeSpan.FromSeconds(3), null, null));
+        Assert.Contains("15m 00s", GhidraHeartbeat.IdleWarning(TimeSpan.FromMinutes(15)));
+    }
+
+    [Fact]
+    public void Saved_analysis_is_reused_only_for_the_same_executable_launcher_and_existing_project()
+    {
+        using var tmp = new TempDir();
+        var launcher = tmp.Combine("ghidra_12.2", "support", "analyzeHeadless.bat");
+        var profile = new FERS.Core.Workspace.AnalysisProfile
+        {
+            Sha256 = "AA", GhidraProjectDir = tmp.Path, GhidraProjectName = "P",
+            AnalysisSavedUtc = DateTime.UtcNow, AnalysisSha256 = "aa", AnalysisLauncher = launcher
+        };
+        Assert.False(profile.HasReusableAnalysis(launcher));            // project file missing
+        File.WriteAllText(tmp.Combine("P.gpr"), "");
+        Assert.True(profile.HasReusableAnalysis(launcher));
+        Assert.False(profile.HasReusableAnalysis(tmp.Combine("ghidra_11.4.2", "support", "analyzeHeadless.bat")));   // other Ghidra
+        profile.Sha256 = "BB";
+        Assert.False(profile.HasReusableAnalysis(launcher));            // other executable
+        profile.Sha256 = "AA"; profile.AnalysisSavedUtc = null;
+        Assert.False(profile.HasReusableAnalysis(launcher));            // analysis never finished
+    }
+
+    [Fact]
+    public void Two_step_arguments()
+    {
+        var a = GhidraCommands.ImportAndAnalyze("pd", "P", "x.exe", "g.log");
+        Assert.Equal(new[] { "pd", "P", "-import", "x.exe", "-overwrite", "-log", "g.log" }, a);
+        var e = GhidraCommands.ExportSaved("pd", "P", "x.exe", "s", "r", new ExportOptions());
+        Assert.Contains("-noanalysis", e);
+        Assert.Contains("-readOnly", e);
+        Assert.DoesNotContain("-import", e);
+        Assert.Equal(GhidraCommands.ExportScript, e[e.ToList().IndexOf("-postScript") + 1]);
+    }
+}

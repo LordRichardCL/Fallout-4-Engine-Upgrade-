@@ -496,6 +496,7 @@ public partial class FunctionExplorerView : UserControl
         var profile = _profile;
         var db = _db;
         _redecompileCts = new CancellationTokenSource();
+        using var tracked = _state.TrackGhidraRun($"re-decompiling {function.EntryHex}", _redecompileCts);
         RedecompileButton.Content = "Cancel";
         DecompileStatusText.Text = $"Running Ghidra on {function.EntryHex} (startup takes a while; close this project in the Ghidra GUI if it is open)…";
         try

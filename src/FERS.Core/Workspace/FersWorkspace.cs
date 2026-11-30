@@ -26,6 +26,22 @@ public sealed class AnalysisProfile
     public DateTime? LastAnalyzedUtc { get; set; }
     public DateTime? LastImportedUtc { get; set; }
 
+    /// <summary>Set when Ghidra's import + auto-analysis finished and was saved to the Ghidra project
+    /// ("REPORT: Save succeeded"). Cleared before every new analysis. Lets a later run repeat only the export.</summary>
+    public DateTime? AnalysisSavedUtc { get; set; }
+    /// <summary>The launcher (Ghidra installation) that produced the saved analysis; another Ghidra version must re-analyse.</summary>
+    public string? AnalysisLauncher { get; set; }
+    /// <summary>SHA-256 of the executable the saved analysis belongs to.</summary>
+    public string? AnalysisSha256 { get; set; }
+
+    /// <summary>True if the saved Ghidra analysis can be reused for an export with this launcher.</summary>
+    public bool HasReusableAnalysis(string launcher) =>
+        AnalysisSavedUtc is not null &&
+        string.Equals(AnalysisSha256, Sha256, StringComparison.OrdinalIgnoreCase) &&
+        AnalysisLauncher is not null &&
+        string.Equals(Path.GetFullPath(AnalysisLauncher), Path.GetFullPath(launcher), StringComparison.OrdinalIgnoreCase) &&
+        File.Exists(Path.Combine(GhidraProjectDir, GhidraProjectName + ".gpr"));
+
     public override string ToString() => string.IsNullOrEmpty(Label) ? Name : $"{Label}  ·  {Name}";
 }
 

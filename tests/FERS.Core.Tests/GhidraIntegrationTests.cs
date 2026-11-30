@@ -43,8 +43,17 @@ public class GhidraIntegrationTests
         var inspected = pipeline.Inspect(target);
         Assert.NotNull(inspected.Pe);
 
-        var result = await pipeline.RunAsync(inspected, launcher, scripts,
-            new ExportOptions { DecompileTimeoutSeconds = 30 }, line => { if (line.Contains("FERS")) _output.WriteLine(line); });
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void Log(string line) { lines.Enqueue(line); if (line.Contains("FERS") || line.Contains("Step ") || line.Contains("still running")) _output.WriteLine(line); }
+        var exportOptions = new ExportOptions { DecompileTimeoutSeconds = 30, Heartbeat = TimeSpan.FromSeconds(2) };
+        var result = await pipeline.RunAsync(inspected, launcher, scripts, exportOptions, Log);
+
+        // Two steps: analysis saved to the project, then the export. Heartbeat lines while Ghidra runs.
+        Assert.Contains(lines, l => l.Contains("Step 1 of 2"));
+        Assert.Contains(lines, l => l.Contains("REPORT: Save succeeded"));
+        Assert.Contains(lines, l => l.Contains("Step 2 of 2"));
+        Assert.Contains(lines, l => l.StartsWith("Ghidra still running:"));
+        Assert.NotNull(result.Profile.AnalysisSavedUtc);
 
         Assert.Null(result.Problem);
         Assert.Equal(0, result.GhidraExitCode);
@@ -114,6 +123,15 @@ public class GhidraIntegrationTests
         var sites = FERS.Core.Atlas.HookSiteAnalyzer.Analyze(db, loop.Id);
         Assert.All(sites.EntryDetours, d => Assert.Equal(FERS.Core.Atlas.HookVerdict.Unsafe, d.Verdict));
         Assert.Equal(FERS.Core.Atlas.HookVerdict.Recommended, Assert.Single(sites.CallSites).Verdict);
+
+        // A second run reuses the saved analysis: no import, export only, same result.
+        File.Delete(Path.Combine(result.Profile.ReportDir, "metadata.json"));
+        lines.Clear();
+        var rerun = await new AnalysisPipeline(workspace).RunAsync(inspected, launcher, scripts, exportOptions, Log);
+        Assert.Null(rerun.Problem);
+        Assert.Contains(lines, l => l.Contains("Reusing the Ghidra analysis saved"));
+        Assert.DoesNotContain(lines, l => l.Contains("Step 1 of 2") || l.Contains("IMPORTING"));
+        Assert.Equal(result.Import!.Functions, rerun.Import!.Functions);
 
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);

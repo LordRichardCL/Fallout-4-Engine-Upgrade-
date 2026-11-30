@@ -68,7 +68,21 @@ public partial class MainWindow : Window
 
         ContentHost.Content = Analysis;
         ReloadProfiles(_state.Settings.LastProfile);
-        Closing += (_, _) => _state.Settings.Save();
+        Closing += (_, e) =>
+        {
+            var jobs = _state.RunningGhidraJobs;
+            if (jobs.Count > 0)
+            {
+                var answer = MessageBox.Show(
+                    $"Ghidra is still running: {string.Join(", ", jobs)}.\n\n" +
+                    "Closing FERS stops it. If Ghidra's analysis step had already finished and been saved, the next run only " +
+                    "repeats the export; otherwise the analysis starts again from the beginning.\n\nClose FERS and stop Ghidra?",
+                    "FERS", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes) { e.Cancel = true; return; }
+                _state.StopAllGhidraRuns();
+            }
+            _state.Settings.Save();
+        };
     }
 
     private AnalysisView Analysis => _analysis ??= new AnalysisView(_state);

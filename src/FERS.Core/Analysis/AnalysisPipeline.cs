@@ -49,13 +49,49 @@ public sealed class AnalysisPipeline
         log(copied ? $"Working copy created: {profile.WorkingCopyPath}" : $"Working copy verified: {profile.WorkingCopyPath}");
 
         Directory.CreateDirectory(profile.ReportDir);
-        var args = GhidraCommands.Analyze(profile.GhidraProjectDir, profile.GhidraProjectName, profile.WorkingCopyPath,
-            scriptDir, profile.ReportDir, options, Path.Combine(profile.ReportDir, "ghidra.log"));
-        log("Starting Ghidra headless analysis. Fallout4.exe can take a long time (hours with full decompilation).");
+        var ghidraLog = Path.Combine(profile.ReportDir, "ghidra.log");
+        var exit = 0;
 
-        var exit = await GhidraRunner.RunAsync(ghidraLauncher, args, log, cancellationToken, options.MaxMemoryGigabytes).ConfigureAwait(false);
+        // Step 1: import + auto-analysis, saved to the Ghidra project. Skipped when a saved analysis of this exact
+        // executable by this Ghidra installation exists, so a failed or stopped export never repeats hours of analysis.
+        if (options.ReuseSavedAnalysis && profile.HasReusableAnalysis(ghidraLauncher))
+        {
+            log($"Reusing the Ghidra analysis saved {profile.AnalysisSavedUtc!.Value.ToLocalTime():g}: skipping import and " +
+                "auto-analysis. (Untick \"Reuse saved Ghidra analysis\" to analyse from scratch.)");
+        }
+        else
+        {
+            profile.AnalysisSavedUtc = null;   // -overwrite replaces whatever the project holds
+            _workspace.SaveProfile(profile);
+            log("Step 1 of 2: Ghidra import and auto-analysis. Fallout4.exe takes hours; the result is saved to the Ghidra " +
+                "project, so if anything after this step fails, the next run only repeats the export.");
+            var saved = false;
+            exit = await GhidraRunner.RunAsync(ghidraLauncher,
+                GhidraCommands.ImportAndAnalyze(profile.GhidraProjectDir, profile.GhidraProjectName, profile.WorkingCopyPath, ghidraLog),
+                line => { if (line.Contains("REPORT: Save succeeded", StringComparison.Ordinal)) saved = true; log(line); },
+                cancellationToken, options.MaxMemoryGigabytes, options.Heartbeat).ConfigureAwait(false);
+            log($"Ghidra analysis step exited with code {exit}.");
+            if (exit != 0 || !saved)
+            {
+                _workspace.SaveProfile(profile);
+                return new PipelineResult(profile, exit, null, ExplainIncompleteExport(ghidraLog,
+                    "Ghidra's analysis did not complete and was not saved. Review the log above and ghidra.log in the report folder."));
+            }
+            profile.AnalysisSavedUtc = DateTime.UtcNow;
+            profile.AnalysisLauncher = Path.GetFullPath(ghidraLauncher);
+            profile.AnalysisSha256 = profile.Sha256;
+            profile.LastAnalyzedUtc = DateTime.UtcNow;
+            _workspace.SaveProfile(profile);
+            log("Analysis saved to the Ghidra project.");
+        }
+
+        // Step 2: FERS export from the saved program (read-only).
+        log("Step 2 of 2: FERS export (with decompilation this takes hours for Fallout4.exe).");
+        exit = await GhidraRunner.RunAsync(ghidraLauncher,
+            GhidraCommands.ExportSaved(profile.GhidraProjectDir, profile.GhidraProjectName, profile.ProgramName,
+                scriptDir, profile.ReportDir, options, ghidraLog),
+            log, cancellationToken, options.MaxMemoryGigabytes, options.Heartbeat).ConfigureAwait(false);
         log($"Ghidra exited with code {exit}.");
-        profile.LastAnalyzedUtc = DateTime.UtcNow;
         _workspace.SaveProfile(profile);
 
         if (!ExportImporter.IsCompleteExport(profile.ReportDir))
@@ -69,9 +105,10 @@ public sealed class AnalysisPipeline
     }
 
     /// <summary>Turns known fatal errors in ghidra.log into an actionable message.</summary>
-    public static string ExplainIncompleteExport(string ghidraLog)
+    public static string ExplainIncompleteExport(string ghidraLog, string? generic = null)
     {
-        const string generic = "The export did not complete (metadata.json missing). Review the log above and ghidra.log in the report folder.";
+        generic ??= "The export did not complete (metadata.json missing). Review the log above and ghidra.log in the report folder." +
+                    " The saved Ghidra analysis is kept: running again repeats only the export.";
         string tail;
         try
         {
@@ -82,7 +119,7 @@ public sealed class AnalysisPipeline
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return generic; }
 
         // Only the last run in the (appended) log counts.
-        var lastRun = tail.LastIndexOf("REPORT: Processing input files", StringComparison.Ordinal);
+        var lastRun = tail.LastIndexOf("REPORT: Processing", StringComparison.Ordinal);
         if (lastRun >= 0) tail = tail[lastRun..];
         if (tail.Contains("java.lang.OutOfMemoryError", StringComparison.Ordinal))
             return "Ghidra ran out of memory (java.lang.OutOfMemoryError). Raise \"Java memory (GB)\" in Export options " +
