@@ -67,11 +67,17 @@ jobs:
             --notes "Built automatically from main at $GITHUB_SHA. FERS needs the .NET 8 Desktop Runtime and Ghidra 11.x. AtlasDiagnostics is a passive F4SE 0.6.23 plugin for Fallout 4 1.10.163: extract into the game folder."
 
   ghidra-integration:
-    name: End-to-end test with real Ghidra
+    name: End-to-end test with real Ghidra ${{ matrix.ghidra }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ghidra: "11.4.2", zip: "ghidra_11.4.2_PUBLIC_20250826.zip", java: "21" }
+          - { ghidra: "12.2",   zip: "ghidra_12.2_PUBLIC_20261016.zip",   java: "25" }
     env:
-      GHIDRA_VERSION: 11.4.2
-      GHIDRA_ZIP: ghidra_11.4.2_PUBLIC_20250826.zip
+      GHIDRA_VERSION: ${{ matrix.ghidra }}
+      GHIDRA_ZIP: ${{ matrix.zip }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -80,7 +86,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: ${{ matrix.java }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -106,6 +112,9 @@ jobs:
           export FERS_TEST_TARGET="$RUNNER_TEMP/fers_test_target.exe"
           export FERS_SIGNATURE_OUT="$RUNNER_TEMP/signatures.tsv"
           dotnet test tests/FERS.Core.Tests -c Release --filter "FullyQualifiedName~GhidraIntegration" --logger "console;verbosity=detailed"
+      - name: Java and Python export scripts give the same output (Ghidra 11.x still bundles Jython)
+        if: matrix.ghidra == '11.4.2'
+        run: tools/verification/export_parity/run.sh "$(ls -d ~/ghidra/ghidra_*_PUBLIC)/support/analyzeHeadless" "$RUNNER_TEMP/fers_test_target.exe"
       - name: Cross-check FERS signature with Atlas C++ on the real executable
         run: |
           cmake -S atlas -B atlas/build -DCMAKE_BUILD_TYPE=Release

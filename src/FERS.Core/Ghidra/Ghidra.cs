@@ -17,12 +17,17 @@ public sealed class ExportOptions
 
     /// <summary>Stop after this many functions (0 = all). Useful for smoke tests.</summary>
     public int MaxFunctions { get; set; }
+
+    /// <summary>Java heap for Ghidra in GB (0 = auto, see <see cref="GhidraMemory"/>).</summary>
+    public int MaxMemoryGigabytes { get; set; }
 }
 
 public static class GhidraCommands
 {
-    public const string ExportScript = "FERS_Export.py";
-    public const string DecompileOneScript = "FERS_DecompileOne.py";
+    // Java scripts: they run on every Ghidra version with no Python setup. From Ghidra 12, .py scripts need PyGhidra
+    // or the optional Jython extension ("Ghidra was not started with PyGhidra. Python is not available").
+    public const string ExportScript = "FERS_Export.java";
+    public const string DecompileOneScript = "FERS_DecompileOne.java";
 
     /// <summary>Arguments for analyzeHeadless: import + auto-analysis + FERS export.</summary>
     public static IReadOnlyList<string> Analyze(
@@ -114,12 +119,26 @@ public static class GhidraRunner
     /// Returns the process exit code.
     /// </summary>
     public static async Task<int> RunAsync(string launcher, IReadOnlyList<string> args,
-        Action<string> onOutput, CancellationToken cancellationToken = default)
+        Action<string> onOutput, CancellationToken cancellationToken = default, int maxMemoryGigabytes = 0)
     {
         if (!File.Exists(launcher)) throw new FileNotFoundException("Ghidra launcher not found.", launcher);
         if (GhidraCommands.IsBatchLauncher(launcher)) args = BatchArgumentGuard.Prepare(args, onOutput);
 
-        using var process = new Process { StartInfo = GhidraCommands.CreateStartInfo(launcher, args) };
+        var startInfo = GhidraCommands.CreateStartInfo(launcher, args);
+        var heap = GhidraMemory.Resolve(maxMemoryGigabytes);
+        if (GhidraMemory.LauncherSupportsMaxMemory(launcher))
+        {
+            startInfo.Environment[GhidraMemory.EnvironmentVariable] = heap + "G";
+            onOutput($"Ghidra Java heap: {heap} GB" + (maxMemoryGigabytes > 0 ? "." :
+                $" (auto: 60% of {GhidraMemory.PhysicalMemoryBytes() / (1024L * 1024 * 1024)} GB RAM)."));
+        }
+        else
+        {
+            onOutput("WARNING: this Ghidra launcher has a fixed 2 GB Java heap (no GHIDRA_HEADLESS_MAXMEM support, " +
+                     "Ghidra older than 12). Fallout4.exe needs more: use Ghidra 12 or later, or edit MAXMEM in analyzeHeadless.");
+        }
+
+        using var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) onOutput(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) onOutput("[stderr] " + e.Data); };
 
@@ -148,14 +167,14 @@ public static class SingleFunctionDecompiler
 {
     public static async Task<DecompileResult> RunAsync(string launcher, string projectDir, string projectName,
         string programName, string scriptDir, long entry, int timeoutSeconds, string tempDir,
-        Action<string> onOutput, CancellationToken cancellationToken = default)
+        Action<string> onOutput, CancellationToken cancellationToken = default, int maxMemoryGigabytes = 0)
     {
         Directory.CreateDirectory(tempDir);
         var outJson = Path.Combine(tempDir, $"decompile_{entry:x}_{Guid.NewGuid():N}.json");
         try
         {
             var args = GhidraCommands.DecompileOne(projectDir, projectName, programName, scriptDir, entry, outJson, timeoutSeconds);
-            var exit = await GhidraRunner.RunAsync(launcher, args, onOutput, cancellationToken).ConfigureAwait(false);
+            var exit = await GhidraRunner.RunAsync(launcher, args, onOutput, cancellationToken, maxMemoryGigabytes).ConfigureAwait(false);
             if (!File.Exists(outJson))
                 return new DecompileResult(entry, "failed", null,
                     $"Ghidra exited with code {exit} without producing a result. Is the project open in the Ghidra GUI (project lock)?", null);

@@ -13,6 +13,8 @@ public sealed class AppSettings
     public int DecompileTimeoutSeconds { get; set; } = 60;
     public int RedecompileTimeoutSeconds { get; set; } = 300;
     public bool WritePerFunctionFiles { get; set; }
+    /// <summary>Ghidra Java heap in GB; 0 = auto (60% of RAM, 4–32 GB).</summary>
+    public int GhidraMaxMemoryGigabytes { get; set; }
     public string? LastProfile { get; set; }
 
     public static string SettingsPath => Path.Combine(

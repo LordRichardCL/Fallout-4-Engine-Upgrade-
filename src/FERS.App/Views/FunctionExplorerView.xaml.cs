@@ -501,7 +501,8 @@ public partial class FunctionExplorerView : UserControl
         try
         {
             var result = await SingleFunctionDecompiler.RunAsync(launcher, profile.GhidraProjectDir, profile.GhidraProjectName,
-                profile.ProgramName, scripts, function.Entry, timeout, _state.Workspace.TempDir, _ => { }, _redecompileCts.Token);
+                profile.ProgramName, scripts, function.Entry, timeout, _state.Workspace.TempDir, _ => { }, _redecompileCts.Token,
+                _state.Settings.GhidraMaxMemoryGigabytes);
 
             if (result.Status == "complete" || function.DecompileStatus != "complete")
                 await Task.Run(() => db.UpdatePseudocode(function.Id, result.Status, result.Pseudocode, result.Error));

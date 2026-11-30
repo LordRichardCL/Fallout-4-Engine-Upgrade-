@@ -159,3 +159,47 @@ public class BatchLaunchTests
         exit /b 0
         """;
 }
+
+public class GhidraMemoryTests
+{
+    private const long GB = 1024L * 1024 * 1024;
+
+    [Theory]
+    [InlineData(8, 4)]      // never below 4
+    [InlineData(16, 9)]
+    [InlineData(32, 19)]
+    [InlineData(128, 32)]   // capped
+    public void Auto_heap_is_60_percent_of_ram_clamped(long ramGb, int expected) =>
+        Assert.Equal(expected, GhidraMemory.AutoGigabytes(ramGb * GB));
+
+    [Fact]
+    public void Explicit_value_wins_with_a_floor() =>
+        Assert.Equal(new[] { 12, 2 }, new[] { GhidraMemory.Resolve(12), GhidraMemory.Resolve(1) });
+
+    [Fact]
+    public void Detects_launchers_that_honour_the_variable()
+    {
+        using var tmp = new TempDir();
+        // Ghidra 12.2 support\analyzeHeadless.bat line vs. the 11.x hard-coded heap.
+        var v12 = tmp.Combine("v12.bat");
+        File.WriteAllText(v12, "if not defined GHIDRA_HEADLESS_MAXMEM set \"GHIDRA_HEADLESS_MAXMEM=%GHIDRA_MAXMEM%\"");
+        var v11 = tmp.Combine("v11.bat");
+        File.WriteAllText(v11, "set MAXMEM=2G");
+        Assert.True(GhidraMemory.LauncherSupportsMaxMemory(v12));
+        Assert.False(GhidraMemory.LauncherSupportsMaxMemory(v11));
+        Assert.False(GhidraMemory.LauncherSupportsMaxMemory(tmp.Combine("missing.bat")));
+    }
+
+    [Fact]
+    public void Out_of_memory_in_the_last_run_is_explained()
+    {
+        using var tmp = new TempDir();
+        var log = tmp.Combine("ghidra.log");
+        File.WriteAllText(log, "REPORT: Processing input files\nERROR Abort due to Headless analyzer error: Java heap space java.lang.OutOfMemoryError: Java heap space\n");
+        Assert.Contains("ran out of memory", FERS.Core.Analysis.AnalysisPipeline.ExplainIncompleteExport(log));
+
+        File.AppendAllText(log, "REPORT: Processing input files\nINFO something else failed\n");   // a later run without OOM
+        Assert.Contains("metadata.json missing", FERS.Core.Analysis.AnalysisPipeline.ExplainIncompleteExport(log));
+        Assert.Contains("metadata.json missing", FERS.Core.Analysis.AnalysisPipeline.ExplainIncompleteExport(tmp.Combine("none.log")));
+    }
+}

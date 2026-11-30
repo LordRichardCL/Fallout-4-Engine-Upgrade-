@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2: Ghidra 12 support and memory for Fallout4.exe
+- **Fix:** analysis of Fallout4.exe aborted after hours with `java.lang.OutOfMemoryError: Java heap space`. Ghidra's headless launcher defaults to 2 GB.
+  - FERS now sets `GHIDRA_HEADLESS_MAXMEM` (read by Ghidra 12.x launchers).
+  - New *Java memory (GB)* export option: 0 = auto, which is 60% of RAM between 4 and 32 GB.
+  - An older launcher triggers a warning instead.
+- **Fix:** on Ghidra 12, the export would have failed after analysis with "Ghidra was not started with PyGhidra. Python is not available".
+  - The export and decompile scripts are now Java (`FERS_Export.java`, `FERS_DecompileOne.java`), which every Ghidra version runs with no Python setup.
+  - On Ghidra 11.4.2 the output is byte-identical to the Python scripts' for `functions.jsonl` and the CSVs, and the same JSON for the other files. `tools/verification/export_parity` checks this in CI.
+- When the export is incomplete, FERS reads `ghidra.log` and names an out-of-memory abort explicitly.
+- CI runs the end-to-end Ghidra test on both 11.4.2 and 12.2.
+
 ## 0.8.1: Fix Ghidra launch from folders with parentheses
 - Fix: analysis failed immediately with "\GhidraScripts was unexpected at this time" (Ghidra exit code 255) when FERS was
   extracted to a folder such as `FERS-win-x64 (1)`. Ghidra's `launch.bat` expands arguments unquoted inside an IF block,

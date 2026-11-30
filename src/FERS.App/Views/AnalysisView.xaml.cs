@@ -39,6 +39,7 @@ public partial class AnalysisView : UserControl
         if (!string.IsNullOrEmpty(s.GhidraLauncher)) GhidraPathBox.Text = s.GhidraLauncher;
         DecompileCheck.IsChecked = s.Decompile;
         TimeoutBox.Text = s.DecompileTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+        MemoryBox.Text = s.GhidraMaxMemoryGigabytes.ToString(CultureInfo.InvariantCulture);
         FilesCheck.IsChecked = s.WritePerFunctionFiles;
 
         Log("FERS Phase 2 initialised.");
@@ -163,11 +164,18 @@ public partial class AnalysisView : UserControl
             return false;
         }
         options.DecompileTimeoutSeconds = timeout;
+        if (!int.TryParse(MemoryBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var memory) || memory < 0 || memory > 1024)
+        {
+            MessageBox.Show("Java memory must be a whole number of GB (0 = auto).", "FERS", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        options.MaxMemoryGigabytes = memory;
 
         var s = _state.Settings;
         s.Decompile = options.Decompile;
         s.DecompileTimeoutSeconds = timeout;
         s.WritePerFunctionFiles = options.WritePerFunctionFiles;
+        s.GhidraMaxMemoryGigabytes = memory;
         s.Save();
         return true;
     }

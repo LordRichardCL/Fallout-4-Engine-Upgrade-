@@ -145,7 +145,7 @@ public class GhidraCommandTests
         Assert.Equal("Fallout4_ABC", args[1]);
         Assert.Equal(@"C:\ws\Targets\Fallout4.exe", args[args.ToList().IndexOf("-import") + 1]);
         var post = args.ToList().IndexOf("-postScript");
-        Assert.Equal("FERS_Export.py", args[post + 1]);
+        Assert.Equal("FERS_Export.java", args[post + 1]);
         Assert.Equal(@"C:\ws\Reports\Fallout4_ABC", args[post + 2]);
         Assert.Contains("decompile=0", args);
         Assert.Contains("decompile_timeout=90", args);

@@ -147,7 +147,7 @@ A **profile selector in the sidebar** drives all research views. Every view can 
 ## Requirements
 
 - Windows 10/11, .NET 8 SDK (or the .NET 8 Desktop Runtime for a published build)
-- Ghidra (tested with **11.4.2**) and the JDK it requires (JDK 21 for 11.x)
+- Ghidra (tested with **11.4.2** and **12.2**) and the JDK it requires (JDK 21 for 11.x, JDK 25 for 12.x). No Python setup is needed: the FERS Ghidra scripts are Java.
 - A Fallout 4 executable you are entitled to analyse
 
 ## Build and run
@@ -214,7 +214,7 @@ src/FERS.Core/          platform-independent core: PE reader, identification, wo
                         cross-reference queries, subsystem rules and classifier
 src/FERS.App/           WPF application (Executable Analysis, Function Explorer, Assembly Explorer,
                         Call Graph, Cross References, Engine Systems)
-GhidraScripts/          FERS_Export.py, FERS_DecompileOne.py (Jython 2.7 and PyGhidra/Python 3)
+GhidraScripts/          FERS_Export.java, FERS_DecompileOne.java (used by FERS); .py versions with identical output for manual use
 atlas/                  Project Atlas C++ libraries (FormID model, address database, diagnostics,
                         plugin reader) and the atlas-inspect CLI; see atlas/README.md
 docs/atlas/             Project Atlas design, research log, function/structure databases
@@ -245,6 +245,8 @@ call paths, instruction search, cross-references, subsystem classification, sing
 ## Troubleshooting
 
 - **"metadata.json missing"**: the Ghidra export did not finish. Check `Reports\<profile>\ghidra.log` and `analysis.log`.
+- **"Ghidra ran out of memory" / `java.lang.OutOfMemoryError: Java heap space`**: raise *Java memory (GB)* in Export options. Fallout4.exe needs about 8 GB or more. Auto (0) uses 60% of RAM, between 4 and 32 GB. This setting needs Ghidra 12 or later; older launchers are fixed at 2 GB.
+- **"Ghidra was not started with PyGhidra. Python is not available"**: you are running an old FERS with `.py` scripts on Ghidra 12. Update FERS; current versions use Java scripts.
 - **Re-decompile returns no result**: close the project in the Ghidra GUI. A headless run cannot open a project that the GUI holds locked.
 - **Java errors**: install the JDK version your Ghidra release requires.
 - **Phase 1 reports**: Phase 1's CSV output can't be imported. Re-run the analysis to produce a current export.

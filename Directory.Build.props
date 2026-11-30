@@ -3,7 +3,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.8.1</Version>
+    <Version>0.8.2</Version>
     <Product>Fallout Engine Research Suite</Product>
     <Company>FERS</Company>
     <!-- Lets the WPF project build (not run) on non-Windows CI and dev machines. -->

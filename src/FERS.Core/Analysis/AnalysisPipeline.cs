@@ -53,20 +53,41 @@ public sealed class AnalysisPipeline
             scriptDir, profile.ReportDir, options, Path.Combine(profile.ReportDir, "ghidra.log"));
         log("Starting Ghidra headless analysis. Fallout4.exe can take a long time (hours with full decompilation).");
 
-        var exit = await GhidraRunner.RunAsync(ghidraLauncher, args, log, cancellationToken).ConfigureAwait(false);
+        var exit = await GhidraRunner.RunAsync(ghidraLauncher, args, log, cancellationToken, options.MaxMemoryGigabytes).ConfigureAwait(false);
         log($"Ghidra exited with code {exit}.");
         profile.LastAnalyzedUtc = DateTime.UtcNow;
         _workspace.SaveProfile(profile);
 
         if (!ExportImporter.IsCompleteExport(profile.ReportDir))
-            return new PipelineResult(profile, exit, null,
-                "The export did not complete (metadata.json missing). Review the log above and ghidra.log in the report folder.");
+            return new PipelineResult(profile, exit, null, ExplainIncompleteExport(Path.Combine(profile.ReportDir, "ghidra.log")));
 
         var import = await Task.Run(() => ImportReport(profile, importProgress, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
         log($"Imported {import.Functions:N0} functions, {import.Calls:N0} call sites, {import.Decompiled:N0} decompiled " +
             $"in {import.Duration.TotalSeconds:N1}s. {import.PreservedAnnotations:N0} annotations matched.");
         return new PipelineResult(profile, exit, import, exit == 0 ? null : $"Ghidra reported exit code {exit}; results were imported but check the log.");
+    }
+
+    /// <summary>Turns known fatal errors in ghidra.log into an actionable message.</summary>
+    public static string ExplainIncompleteExport(string ghidraLog)
+    {
+        const string generic = "The export did not complete (metadata.json missing). Review the log above and ghidra.log in the report folder.";
+        string tail;
+        try
+        {
+            using var stream = new FileStream(ghidraLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            stream.Seek(Math.Max(0, stream.Length - 256 * 1024), SeekOrigin.Begin);
+            tail = new StreamReader(stream).ReadToEnd();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return generic; }
+
+        // Only the last run in the (appended) log counts.
+        var lastRun = tail.LastIndexOf("REPORT: Processing input files", StringComparison.Ordinal);
+        if (lastRun >= 0) tail = tail[lastRun..];
+        if (tail.Contains("java.lang.OutOfMemoryError", StringComparison.Ordinal))
+            return "Ghidra ran out of memory (java.lang.OutOfMemoryError). Raise \"Java memory (GB)\" in Export options " +
+                   "(Fallout4.exe needs about 8 GB or more) and run the analysis again.";
+        return generic;
     }
 
     public ImportResult ImportReport(AnalysisProfile profile, IProgress<ImportProgress>? progress = null,
