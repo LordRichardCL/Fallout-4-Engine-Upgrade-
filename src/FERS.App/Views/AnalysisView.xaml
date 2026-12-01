@@ -45,6 +45,8 @@
                         <TextBlock Text="Java memory (GB, 0 = auto)" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="16,0,6,0"
                                    ToolTip="Ghidra's Java heap. Fallout4.exe needs about 8 GB or more; Ghidra's own default of 2 GB runs out of memory. Auto = 60% of RAM (4–32 GB). Needs Ghidra 12 or later."/>
                         <TextBox x:Name="MemoryBox" Width="50" Text="0" Margin="0,4,16,4"/>
+                        <CheckBox x:Name="LeanCheck" Content="Lighter analysis (faster, less memory)" Margin="0,4,16,4"
+                                  ToolTip="Switches off two optional Ghidra analyzers: Decompiler Parameter ID (decompiles every function during analysis to refine parameters) and Create Address Tables (finds tables of code pointers in data). Functions, calls, cross-references, strings, RTTI vtables and the FERS export are unaffected; signatures are less refined. A full and a lighter analysis are saved separately for reuse purposes: switching mode re-analyses."/>
                         <CheckBox x:Name="ReuseCheck" Content="Reuse saved Ghidra analysis" IsChecked="True"
                                   ToolTip="If Ghidra already finished analysing this exact executable (same SHA-256, same Ghidra installation), skip the hours-long analysis and only run the FERS export. Untick to analyse from scratch."/>
                     </WrapPanel>

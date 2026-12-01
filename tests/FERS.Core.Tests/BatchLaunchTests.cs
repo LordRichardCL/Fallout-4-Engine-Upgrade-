@@ -231,8 +231,14 @@ public class HeartbeatAndResumeTests
         Assert.False(profile.HasReusableAnalysis(tmp.Combine("ghidra_11.4.2", "support", "analyzeHeadless.bat")));   // other Ghidra
         profile.Sha256 = "BB";
         Assert.False(profile.HasReusableAnalysis(launcher));            // other executable
+        profile.Sha256 = "AA";
+        Assert.False(profile.HasReusableAnalysis(launcher, "Lean"));    // saved analysis was full (mode null = full)
+        profile.AnalysisMode = "Lean";
+        Assert.True(profile.HasReusableAnalysis(launcher, "Lean"));
+        Assert.EndsWith("-lean", profile.AnalysisResumeKey);
         profile.Sha256 = "AA"; profile.AnalysisSavedUtc = null;
-        Assert.False(profile.HasReusableAnalysis(launcher));            // analysis never finished
+        Assert.False(profile.HasReusableAnalysis(launcher, "Lean"));    // analysis never finished
+        Assert.Null(profile.AnalysisResumeKey);
     }
 
     [Fact]
@@ -240,6 +246,11 @@ public class HeartbeatAndResumeTests
     {
         var a = GhidraCommands.ImportAndAnalyze("pd", "P", "x.exe", "g.log");
         Assert.Equal(new[] { "pd", "P", "-import", "x.exe", "-overwrite", "-log", "g.log" }, a);
+        var lean = GhidraCommands.ImportAndAnalyze("pd", "P", "x.exe", null, AnalysisMode.Lean, "s");
+        Assert.Equal(new[] { "pd", "P", "-import", "x.exe", "-overwrite", "-scriptPath", "s", "-preScript",
+            GhidraCommands.AnalysisOptionsScript, "Decompiler Parameter ID=false", "Create Address Tables=false" }, lean);
+        Assert.Throws<ArgumentException>(() => GhidraCommands.ImportAndAnalyze("pd", "P", "x.exe", null, AnalysisMode.Lean));
+        Assert.Contains("resume_key=k", GhidraCommands.ExportSaved("pd", "P", "x.exe", "s", "r", new ExportOptions(), null, "k"));
         var e = GhidraCommands.ExportSaved("pd", "P", "x.exe", "s", "r", new ExportOptions());
         Assert.Contains("-noanalysis", e);
         Assert.Contains("-readOnly", e);

@@ -33,10 +33,17 @@ public sealed class AnalysisProfile
     public string? AnalysisLauncher { get; set; }
     /// <summary>SHA-256 of the executable the saved analysis belongs to.</summary>
     public string? AnalysisSha256 { get; set; }
+    /// <summary>"Full" or "Lean" (see FERS.Core.Ghidra.AnalysisMode); null = saved before modes existed (full).</summary>
+    public string? AnalysisMode { get; set; }
 
-    /// <summary>True if the saved Ghidra analysis can be reused for an export with this launcher.</summary>
-    public bool HasReusableAnalysis(string launcher) =>
+    /// <summary>Identifies the saved analysis; the export checkpoint is only resumed against the same one.</summary>
+    public string? AnalysisResumeKey =>
+        AnalysisSavedUtc is { } t ? $"{t.Ticks:x}-{(AnalysisMode ?? "Full").ToLowerInvariant()}" : null;
+
+    /// <summary>True if the saved Ghidra analysis can be reused for an export with this launcher and analysis mode.</summary>
+    public bool HasReusableAnalysis(string launcher, string mode = "Full") =>
         AnalysisSavedUtc is not null &&
+        string.Equals(AnalysisMode ?? "Full", mode, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(AnalysisSha256, Sha256, StringComparison.OrdinalIgnoreCase) &&
         AnalysisLauncher is not null &&
         string.Equals(Path.GetFullPath(AnalysisLauncher), Path.GetFullPath(launcher), StringComparison.OrdinalIgnoreCase) &&

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.4: Resumable export and a lighter analysis option
+- **The export (step 2) resumes.**
+  - Every 100 functions or 30 seconds it flushes its files and records a checkpoint (`export_checkpoint.txt`).
+  - After a stop, a closed FERS or a PC restart, the next run continues after the last checkpoint. It only does this for the same saved analysis, program and options; otherwise it starts the export over.
+  - An interrupted-then-resumed export is byte-identical to an uninterrupted one (`tools/verification/export_resume`, in CI on Ghidra 11.4.2 and 12.2).
+- **Optional lighter analysis (*Lighter analysis* checkbox, off by default).** Switches off two optional Ghidra analyzers:
+  - *Decompiler Parameter ID*: on by default in Ghidra. It decompiles every function during analysis and is the source of the analysis-time `DecompileCallback` warnings.
+  - *Create Address Tables*: it appears in the first out-of-memory stack trace seen on Fallout4.exe.
+
+  Functions, calls, cross-references, strings, RTTI vtables and the export are unaffected; parameter lists and signatures are less refined. Full and lighter analyses are tracked separately and never reused for each other. If a future Ghidra renames either analyzer, the run stops instead of silently doing something else.
+
 ## 0.8.3: Resumable analysis and progress heartbeat
 - **Analysis runs in two Ghidra steps:**
   1. Import and auto-analysis, saved to the Ghidra project.

@@ -4,8 +4,19 @@ using System.Text.Json;
 
 namespace FERS.Core.Ghidra;
 
+public enum AnalysisMode
+{
+    /// <summary>Ghidra's default analyzers.</summary>
+    Full,
+    /// <summary>Ghidra's defaults minus the analyzers in <see cref="GhidraCommands.LeanAnalysisOptions"/>.</summary>
+    Lean
+}
+
 public sealed class ExportOptions
 {
+    /// <summary>Which Ghidra analyzers run in step 1.</summary>
+    public AnalysisMode AnalysisMode { get; set; } = AnalysisMode.Full;
+
     /// <summary>Run the decompiler for every function during export.</summary>
     public bool Decompile { get; set; } = true;
 
@@ -56,17 +67,41 @@ public static class GhidraCommands
         return args;
     }
 
-    /// <summary>Step 1 of an analysis: import + auto-analysis, saved to the Ghidra project. No scripts.</summary>
-    public static IReadOnlyList<string> ImportAndAnalyze(string projectDir, string projectName, string executablePath, string? logPath = null)
+    public const string AnalysisOptionsScript = "FERS_AnalysisOptions.java";
+
+    /// <summary>
+    /// Analyzers switched off by the lighter analysis (names as listed by Ghidra 12.2 for an x86-64 PE; the pre-script
+    /// stops the run if a name does not exist, so a rename can never be ignored silently):
+    ///   Decompiler Parameter ID: decompiles every function during analysis to infer parameters. It is the source of
+    ///     the DecompileCallback warnings in Fallout4.exe analysis logs and the slowest, most memory-hungry analyzer.
+    ///     Cost: parameter lists and signatures stay closer to Ghidra's basic guesses.
+    ///   Create Address Tables: scans data for tables of code pointers; it is in the first out-of-memory stack trace
+    ///     seen on Fallout4.exe. Cost: some function-pointer tables are not marked (RTTI vtables are found separately).
+    /// </summary>
+    public static readonly IReadOnlyList<string> LeanAnalysisOptions = new[]
+    {
+        "Decompiler Parameter ID=false",
+        "Create Address Tables=false",
+    };
+
+    /// <summary>Step 1 of an analysis: import + auto-analysis, saved to the Ghidra project.</summary>
+    public static IReadOnlyList<string> ImportAndAnalyze(string projectDir, string projectName, string executablePath,
+        string? logPath = null, AnalysisMode mode = AnalysisMode.Full, string? scriptDir = null)
     {
         var args = new List<string> { projectDir, projectName, "-import", executablePath, "-overwrite" };
+        if (mode == AnalysisMode.Lean)
+        {
+            if (scriptDir is null) throw new ArgumentException("The lighter analysis needs the GhidraScripts folder.", nameof(scriptDir));
+            args.AddRange(new[] { "-scriptPath", scriptDir, "-preScript", AnalysisOptionsScript });
+            args.AddRange(LeanAnalysisOptions);
+        }
         if (logPath is not null) args.AddRange(new[] { "-log", logPath });
         return args;
     }
 
     /// <summary>Step 2: FERS export from the saved, already-analysed program (read-only, no analysis).</summary>
     public static IReadOnlyList<string> ExportSaved(string projectDir, string projectName, string programName,
-        string scriptDir, string reportDir, ExportOptions options, string? logPath = null)
+        string scriptDir, string reportDir, ExportOptions options, string? logPath = null, string? resumeKey = null)
     {
         var args = new List<string>
         {
@@ -80,6 +115,7 @@ public static class GhidraCommands
             $"files={(options.WritePerFunctionFiles ? 1 : 0)}",
             $"max_functions={Math.Max(0, options.MaxFunctions)}"
         };
+        if (!string.IsNullOrEmpty(resumeKey)) args.Add("resume_key=" + resumeKey);
         if (logPath is not null) args.AddRange(new[] { "-log", logPath });
         return args;
     }

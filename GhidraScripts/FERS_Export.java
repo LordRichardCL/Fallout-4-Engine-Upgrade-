@@ -15,6 +15,12 @@
 //   FunctionCalls.csv     call-site table (kept for Phase 1 compatibility)
 //   Decompiled/, Assembly/  optional per-function text files (files=1)
 //
+// Resumable (FERS passes resume_key=<id of the saved analysis>): every 100 functions or 30 s the output files are
+// flushed and export_checkpoint.txt records their sizes, the last exported entry and the statistics. A run with the
+// same resume_key, program SHA-256 and options truncates the files to the checkpoint and continues after that entry,
+// so stopping the export, closing FERS or restarting the PC loses at most the last checkpoint interval. Without
+// resume_key the script behaves exactly like FERS_Export.py.
+//
 // The script is read-only with respect to the program: it never changes the database.
 // @category FERS
 
@@ -174,6 +180,43 @@ public class FERS_Export extends GhidraScript {
         return new BufferedWriter(new OutputStreamWriter(new FileOutputStream(path), StandardCharsets.US_ASCII));
     }
 
+    /** An output file that can be flushed and measured for checkpoints, and reopened at a checkpointed size. */
+    static final class Output implements Closeable {
+        final FileOutputStream stream;
+        final Writer writer;
+        Output(String path, long resumeAt) throws IOException {
+            if (resumeAt >= 0) {
+                try (RandomAccessFile raf = new RandomAccessFile(path, "rw")) { raf.setLength(resumeAt); }
+                stream = new FileOutputStream(path, true);
+            }
+            else stream = new FileOutputStream(path, false);
+            writer = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.US_ASCII));
+        }
+        long flushedSize() throws IOException { writer.flush(); stream.flush(); return stream.getChannel().size(); }
+        @Override public void close() throws IOException { writer.close(); }
+    }
+
+    static Map<String, String> readCheckpoint(File file) {
+        Map<String, String> m = new HashMap<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                int eq = line.indexOf('=');
+                if (eq > 0) m.put(line.substring(0, eq), line.substring(eq + 1));
+            }
+        }
+        catch (IOException e) { return null; }
+        return m;
+    }
+
+    static void writeCheckpoint(File file, Map<String, String> values) throws IOException {
+        File tmp = new File(file.getPath() + ".tmp");
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
+            for (Map.Entry<String, String> e : values.entrySet()) w.write(e.getKey() + "=" + e.getValue() + "\n");
+        }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
     static void writeAscii(String path, String text) throws IOException {
         try (Writer w = open(path)) { w.write(text); }
     }
@@ -295,11 +338,15 @@ public class FERS_Export extends GhidraScript {
         options.put("decompile_timeout", 60);
         options.put("files", 0);
         options.put("max_functions", 0);
+        String resumeKey = "";
+        long stopAfter = 0;   // tests: simulate an interruption after N functions (checkpoint written, metadata not)
         for (int i = 1; i < args.length; i++) {
             String item = args[i];
             int eq = item.indexOf('=');
             if (eq < 0) continue;
             String key = item.substring(0, eq).trim().toLowerCase(Locale.ROOT);
+            if (key.equals("resume_key")) { resumeKey = item.substring(eq + 1).trim(); continue; }   // not an export option
+            if (key.equals("stop_after")) { stopAfter = Long.parseLong(item.substring(eq + 1).trim()); continue; }   // tests only
             if (!options.containsKey(key)) continue;
             try { options.put(key, Integer.parseInt(item.substring(eq + 1).trim())); }
             catch (NumberFormatException e) { printerr("FERS: ignoring invalid option " + item); }
@@ -352,14 +399,55 @@ public class FERS_Export extends GhidraScript {
 
         String jsonlTmp = Paths.get(outDir, "functions.jsonl.partial").toString();
         String jsonlFinal = Paths.get(outDir, "functions.jsonl").toString();
+        String funcCsvPath = Paths.get(outDir, "FunctionDatabase.csv").toString();
+        String callCsvPath = Paths.get(outDir, "FunctionCalls.csv").toString();
+        File checkpointFile = new File(outDir, "export_checkpoint.txt");
         long started = System.currentTimeMillis();
         boolean cancelled = false;
 
-        try (Writer jsonl = open(jsonlTmp);
-             Writer funcCsv = open(Paths.get(outDir, "FunctionDatabase.csv").toString());
-             Writer callCsv = open(Paths.get(outDir, "FunctionCalls.csv").toString())) {
-            writeCsvRow(funcCsv, "Function", "Entry Address", "RVA", "Size", "Signature", "Calling Convention", "Section", "Decompilation");
-            writeCsvRow(callCsv, "Calling Function", "Caller Entry", "Call Site", "Called Function", "Call Destination", "Kind");
+        // Resume from a checkpoint written for the same saved analysis, program and options.
+        String sha = String.valueOf(program.getExecutableSHA256());
+        String optionText = options.toString();
+        Map<String, String> checkpoint = resumeKey.isEmpty() || !checkpointFile.exists() ? null : readCheckpoint(checkpointFile);
+        long resumeJsonl = -1, resumeFunc = -1, resumeCall = -1, priorMillis = 0;
+        Long resumeAfter = null;
+        if (checkpoint != null) {
+            try {
+                boolean same = "1".equals(checkpoint.get("checkpoint_version")) && resumeKey.equals(checkpoint.get("resume_key")) &&
+                               sha.equals(checkpoint.get("sha256")) && optionText.equals(checkpoint.get("options"));
+                long j = Long.parseLong(checkpoint.get("jsonl_bytes"));
+                long f = Long.parseLong(checkpoint.get("function_csv_bytes"));
+                long c = Long.parseLong(checkpoint.get("call_csv_bytes"));
+                boolean filesOk = new File(jsonlTmp).length() >= j && new File(funcCsvPath).length() >= f && new File(callCsvPath).length() >= c;
+                if (same && filesOk) {
+                    resumeJsonl = j; resumeFunc = f; resumeCall = c;
+                    resumeAfter = Long.parseLong(checkpoint.get("last_entry"), 16);
+                    priorMillis = Long.parseLong(checkpoint.get("elapsed_ms"));
+                    for (String k : new ArrayList<>(stats.keySet())) stats.put(k, Long.parseLong(checkpoint.get("stat." + k)));
+                }
+                else println("FERS: checkpoint does not match this analysis or these options; exporting from the start");
+            }
+            catch (RuntimeException e) {
+                println("FERS: unreadable checkpoint (" + e + "); exporting from the start");
+                resumeJsonl = resumeFunc = resumeCall = -1; resumeAfter = null; priorMillis = 0;
+                for (String k : new ArrayList<>(stats.keySet())) stats.put(k, 0L);
+            }
+        }
+        if (resumeAfter == null) checkpointFile.delete();
+        else println(String.format("FERS: resuming export after %d functions (last entry %x)", stats.get("functions"), resumeAfter));
+
+        long lastCheckpoint = System.currentTimeMillis();
+        long sinceCheckpoint = 0;
+        Long lastEntry = resumeAfter;
+
+        try (Output jsonlOut = new Output(jsonlTmp, resumeJsonl);
+             Output funcOut = new Output(funcCsvPath, resumeFunc);
+             Output callOut = new Output(callCsvPath, resumeCall)) {
+            Writer jsonl = jsonlOut.writer, funcCsv = funcOut.writer, callCsv = callOut.writer;
+            if (resumeAfter == null) {
+                writeCsvRow(funcCsv, "Function", "Entry Address", "RVA", "Size", "Signature", "Calling Convention", "Section", "Decompilation");
+                writeCsvRow(callCsv, "Calling Function", "Caller Entry", "Call Site", "Called Function", "Call Destination", "Kind");
+            }
 
             try {
                 for (Function function : fm.getFunctions(true)) {
@@ -368,6 +456,7 @@ public class FERS_Export extends GhidraScript {
 
                     Address entry = function.getEntryPoint();
                     long entryOff = entry.getOffset();
+                    if (resumeAfter != null && Long.compareUnsigned(entryOff, resumeAfter) <= 0) continue;   // already exported
                     AddressSetView body = function.getBody();
                     MemoryBlock block = memory.getBlock(entry);
                     Symbol symbol = function.getSymbol();
@@ -552,9 +641,29 @@ public class FERS_Export extends GhidraScript {
 
                     long done = (Long) stats.get("functions") + 1;
                     stats.put("functions", done);
+                    lastEntry = entryOff;
                     if (done % 1000 == 0)
                         println(String.format("FERS: progress %d/%d functions (%.0fs elapsed)", done, total,
-                            (System.currentTimeMillis() - started) / 1000.0));
+                            (priorMillis + System.currentTimeMillis() - started) / 1000.0));
+
+                    boolean stopNow = stopAfter > 0 && done >= stopAfter;
+                    if (!resumeKey.isEmpty() && (stopNow || ++sinceCheckpoint >= 100 || System.currentTimeMillis() - lastCheckpoint >= 30_000)) {
+                        Map<String, String> cp = new LinkedHashMap<>();
+                        cp.put("checkpoint_version", "1");
+                        cp.put("resume_key", resumeKey);
+                        cp.put("sha256", sha);
+                        cp.put("options", optionText);
+                        cp.put("last_entry", hex(lastEntry));
+                        cp.put("jsonl_bytes", Long.toString(jsonlOut.flushedSize()));
+                        cp.put("function_csv_bytes", Long.toString(funcOut.flushedSize()));
+                        cp.put("call_csv_bytes", Long.toString(callOut.flushedSize()));
+                        cp.put("elapsed_ms", Long.toString(priorMillis + System.currentTimeMillis() - started));
+                        for (Map.Entry<String, Object> e : stats.entrySet()) cp.put("stat." + e.getKey(), e.getValue().toString());
+                        writeCheckpoint(checkpointFile, cp);
+                        sinceCheckpoint = 0;
+                        lastCheckpoint = System.currentTimeMillis();
+                    }
+                    if (stopNow) throw new RuntimeException("FERS: stopped after " + done + " functions (stop_after, simulated interruption)");
                 }
             }
             finally {
@@ -601,11 +710,12 @@ public class FERS_Export extends GhidraScript {
         metadata.put("pointer_size", program.getDefaultPointerSize());
         metadata.put("ghidra_version", ghidraVersion);
         metadata.put("exported_utc", utc.format(new Date()));
-        metadata.put("export_seconds", (System.currentTimeMillis() - started) / 1000);
+        metadata.put("export_seconds", (priorMillis + System.currentTimeMillis() - started) / 1000);
         metadata.put("options", options);
         metadata.put("stats", stats);
         metadata.put("memory_blocks", memoryBlocks);
         writeAscii(metadataFile.getPath(), jsonIndented(metadata));
+        checkpointFile.delete();
 
         println("FERS: export complete");
         println(String.format("FERS: functions = %d, call sites = %d (indirect %d)",

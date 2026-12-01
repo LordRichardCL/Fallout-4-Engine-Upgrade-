@@ -17,6 +17,8 @@ public sealed class AppSettings
     public int GhidraMaxMemoryGigabytes { get; set; }
     /// <summary>Reuse a saved Ghidra analysis of the same executable and only repeat the export.</summary>
     public bool ReuseSavedAnalysis { get; set; } = true;
+    /// <summary>Lighter Ghidra analysis (see FERS.Core.Ghidra.GhidraCommands.LeanAnalysisOptions). Off = full analysis.</summary>
+    public bool LeanAnalysis { get; set; }
     /// <summary>Minutes between "Ghidra still running" log lines.</summary>
     public int HeartbeatMinutes { get; set; } = 5;
     public string? LastProfile { get; set; }

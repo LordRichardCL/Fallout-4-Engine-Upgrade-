@@ -44,7 +44,7 @@ public class GhidraIntegrationTests
         Assert.NotNull(inspected.Pe);
 
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        void Log(string line) { lines.Enqueue(line); if (line.Contains("FERS") || line.Contains("Step ") || line.Contains("still running")) _output.WriteLine(line); }
+        void Log(string line) { lines.Enqueue(line); if (line.Contains("FERS") || line.Contains("Step ") || line.Contains("still running") || line.Contains("Reusing") || line.Contains("ERROR")) _output.WriteLine(line); }
         var exportOptions = new ExportOptions { DecompileTimeoutSeconds = 30, Heartbeat = TimeSpan.FromSeconds(2) };
         var result = await pipeline.RunAsync(inspected, launcher, scripts, exportOptions, Log);
 
@@ -129,9 +129,21 @@ public class GhidraIntegrationTests
         lines.Clear();
         var rerun = await new AnalysisPipeline(workspace).RunAsync(inspected, launcher, scripts, exportOptions, Log);
         Assert.Null(rerun.Problem);
-        Assert.Contains(lines, l => l.Contains("Reusing the Ghidra analysis saved"));
+        Assert.Contains(lines, l => l.Contains("Reusing the full Ghidra analysis saved"));
         Assert.DoesNotContain(lines, l => l.Contains("Step 1 of 2") || l.Contains("IMPORTING"));
         Assert.Equal(result.Import!.Functions, rerun.Import!.Functions);
+
+        // The lighter analysis is a different saved analysis: it re-analyses with the two analyzers off.
+        lines.Clear();
+        var lean = await new AnalysisPipeline(workspace).RunAsync(inspected, launcher, scripts,
+            new ExportOptions { DecompileTimeoutSeconds = 30, AnalysisMode = AnalysisMode.Lean }, Log);
+        Assert.Null(lean.Problem);
+        Assert.Contains(lines, l => l.Contains("FERS: analysis option Decompiler Parameter ID = false"));
+        Assert.Contains(lines, l => l.Contains("FERS: analysis option Create Address Tables = false"));
+        Assert.Equal("Lean", workspace.LoadProfile(result.Profile.Name)!.AnalysisMode);
+        Assert.True(lean.Import!.Functions > 10);
+        // Back to full: the lean analysis must not be reused for it.
+        Assert.False(workspace.LoadProfile(result.Profile.Name)!.HasReusableAnalysis(launcher, "Full"));
 
         // Profile can be found again by listing the workspace.
         Assert.Contains(workspace.ListProfiles(), p => p.Name == result.Profile.Name);

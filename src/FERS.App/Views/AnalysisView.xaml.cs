@@ -41,6 +41,7 @@ public partial class AnalysisView : UserControl
         TimeoutBox.Text = s.DecompileTimeoutSeconds.ToString(CultureInfo.InvariantCulture);
         MemoryBox.Text = s.GhidraMaxMemoryGigabytes.ToString(CultureInfo.InvariantCulture);
         ReuseCheck.IsChecked = s.ReuseSavedAnalysis;
+        LeanCheck.IsChecked = s.LeanAnalysis;
         FilesCheck.IsChecked = s.WritePerFunctionFiles;
 
         Log("FERS Phase 2 initialised.");
@@ -172,6 +173,7 @@ public partial class AnalysisView : UserControl
         }
         options.MaxMemoryGigabytes = memory;
         options.ReuseSavedAnalysis = ReuseCheck.IsChecked == true;
+        options.AnalysisMode = LeanCheck.IsChecked == true ? AnalysisMode.Lean : AnalysisMode.Full;
         options.Heartbeat = TimeSpan.FromMinutes(Math.Clamp(_state.Settings.HeartbeatMinutes, 1, 120));
 
         var s = _state.Settings;
@@ -180,6 +182,7 @@ public partial class AnalysisView : UserControl
         s.WritePerFunctionFiles = options.WritePerFunctionFiles;
         s.GhidraMaxMemoryGigabytes = memory;
         s.ReuseSavedAnalysis = options.ReuseSavedAnalysis;
+        s.LeanAnalysis = options.AnalysisMode == AnalysisMode.Lean;
         s.Save();
         return true;
     }

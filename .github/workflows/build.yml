@@ -115,6 +115,8 @@ jobs:
       - name: Java and Python export scripts give the same output (Ghidra 11.x still bundles Jython)
         if: matrix.ghidra == '11.4.2'
         run: tools/verification/export_parity/run.sh "$(ls -d ~/ghidra/ghidra_*_PUBLIC)/support/analyzeHeadless" "$RUNNER_TEMP/fers_test_target.exe"
+      - name: Interrupted + resumed export equals an uninterrupted export
+        run: tools/verification/export_resume/run.sh "$(ls -d ~/ghidra/ghidra_*_PUBLIC)/support/analyzeHeadless" "$RUNNER_TEMP/fers_test_target.exe"
       - name: Cross-check FERS signature with Atlas C++ on the real executable
         run: |
           cmake -S atlas -B atlas/build -DCMAKE_BUILD_TYPE=Release

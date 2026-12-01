@@ -54,20 +54,26 @@ public sealed class AnalysisPipeline
 
         // Step 1: import + auto-analysis, saved to the Ghidra project. Skipped when a saved analysis of this exact
         // executable by this Ghidra installation exists, so a failed or stopped export never repeats hours of analysis.
-        if (options.ReuseSavedAnalysis && profile.HasReusableAnalysis(ghidraLauncher))
+        var mode = options.AnalysisMode.ToString();
+        if (options.ReuseSavedAnalysis && profile.HasReusableAnalysis(ghidraLauncher, mode))
         {
-            log($"Reusing the Ghidra analysis saved {profile.AnalysisSavedUtc!.Value.ToLocalTime():g}: skipping import and " +
-                "auto-analysis. (Untick \"Reuse saved Ghidra analysis\" to analyse from scratch.)");
+            log($"Reusing the {mode.ToLowerInvariant()} Ghidra analysis saved {profile.AnalysisSavedUtc!.Value.ToLocalTime():g}: " +
+                "skipping import and auto-analysis. (Untick \"Reuse saved Ghidra analysis\" to analyse from scratch.)");
         }
         else
         {
             profile.AnalysisSavedUtc = null;   // -overwrite replaces whatever the project holds
             _workspace.SaveProfile(profile);
-            log("Step 1 of 2: Ghidra import and auto-analysis. Fallout4.exe takes hours; the result is saved to the Ghidra " +
-                "project, so if anything after this step fails, the next run only repeats the export.");
+            log((options.AnalysisMode == AnalysisMode.Lean
+                    ? "Step 1 of 2: Ghidra import and LIGHTER auto-analysis (off: " +
+                      string.Join(", ", GhidraCommands.LeanAnalysisOptions.Select(o => o.Split('=')[0])) + "). "
+                    : "Step 1 of 2: Ghidra import and full auto-analysis. ") +
+                "Fallout4.exe takes hours; the result is saved to the Ghidra project, so if anything after this step fails, " +
+                "the next run only repeats the export.");
             var saved = false;
             exit = await GhidraRunner.RunAsync(ghidraLauncher,
-                GhidraCommands.ImportAndAnalyze(profile.GhidraProjectDir, profile.GhidraProjectName, profile.WorkingCopyPath, ghidraLog),
+                GhidraCommands.ImportAndAnalyze(profile.GhidraProjectDir, profile.GhidraProjectName, profile.WorkingCopyPath, ghidraLog,
+                    options.AnalysisMode, scriptDir),
                 line => { if (line.Contains("REPORT: Save succeeded", StringComparison.Ordinal)) saved = true; log(line); },
                 cancellationToken, options.MaxMemoryGigabytes, options.Heartbeat).ConfigureAwait(false);
             log($"Ghidra analysis step exited with code {exit}.");
@@ -80,16 +86,18 @@ public sealed class AnalysisPipeline
             profile.AnalysisSavedUtc = DateTime.UtcNow;
             profile.AnalysisLauncher = Path.GetFullPath(ghidraLauncher);
             profile.AnalysisSha256 = profile.Sha256;
+            profile.AnalysisMode = mode;
             profile.LastAnalyzedUtc = DateTime.UtcNow;
             _workspace.SaveProfile(profile);
             log("Analysis saved to the Ghidra project.");
         }
 
         // Step 2: FERS export from the saved program (read-only).
-        log("Step 2 of 2: FERS export (with decompilation this takes hours for Fallout4.exe).");
+        log("Step 2 of 2: FERS export (with decompilation this takes hours for Fallout4.exe). Progress is checkpointed: " +
+            "if it is stopped, the next run continues where it left off.");
         exit = await GhidraRunner.RunAsync(ghidraLauncher,
             GhidraCommands.ExportSaved(profile.GhidraProjectDir, profile.GhidraProjectName, profile.ProgramName,
-                scriptDir, profile.ReportDir, options, ghidraLog),
+                scriptDir, profile.ReportDir, options, ghidraLog, profile.AnalysisResumeKey),
             log, cancellationToken, options.MaxMemoryGigabytes, options.Heartbeat).ConfigureAwait(false);
         log($"Ghidra exited with code {exit}.");
         _workspace.SaveProfile(profile);

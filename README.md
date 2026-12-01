@@ -245,6 +245,8 @@ call paths, instruction search, cross-references, subsystem classification, sing
 ## Troubleshooting
 
 - **"metadata.json missing"**: the Ghidra export did not finish. Check `Reports\<profile>\ghidra.log` and `analysis.log`. If the log shows "Analysis saved to the Ghidra project", run again: with *Reuse saved Ghidra analysis* ticked, only the export is repeated.
+- **Long export:** the export resumes from its last checkpoint (at most about 100 functions are redone), so it is safe to stop it and run again later.
+- **Analysis too slow or out of memory:** tick *Lighter analysis*. It switches off *Decompiler Parameter ID* and *Create Address Tables*, and keeps functions, calls, cross-references, strings and vtables. For the most complete result, leave it unticked (full analysis). Ghidra cannot pause and resume its own analysis; to split it over days, use Windows Sleep or Hibernate, not shutdown.
 - **Is it still running?** Every 5 minutes the log shows `Ghidra still running: … elapsed, last Ghidra output … ago; Java using … GB memory, … CPU cores busy`. Ghidra's analyzers can be silent for an hour or more; the CPU figure shows it is working. A warning appears if Java has been idle for 15 minutes.
 - **"Ghidra ran out of memory" / `java.lang.OutOfMemoryError: Java heap space`**: raise *Java memory (GB)* in Export options. Fallout4.exe needs about 8 GB or more. Auto (0) uses 60% of RAM, between 4 and 32 GB. This setting needs Ghidra 12 or later; older launchers are fixed at 2 GB.
 - **"Ghidra was not started with PyGhidra. Python is not available"**: you are running an old FERS with `.py` scripts on Ghidra 12. Update FERS; current versions use Java scripts.
