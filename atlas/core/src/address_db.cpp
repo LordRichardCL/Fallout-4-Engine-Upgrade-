@@ -72,6 +72,7 @@ namespace atlas::core
         switch (p)
         {
         case Purpose::Research: return "research";
+        case Purpose::Probe: return "probe";
         case Purpose::Read: return "read";
         case Purpose::Call: return "call";
         case Purpose::Hook: return "hook";
@@ -83,7 +84,8 @@ namespace atlas::core
     {
         switch (p)
         {
-        case Purpose::Research: return AddressStatus::Documented;
+        case Purpose::Research:
+        case Purpose::Probe: return AddressStatus::Documented;
         case Purpose::Read:
         case Purpose::Call: return AddressStatus::Located;
         case Purpose::Hook: return AddressStatus::Verified;

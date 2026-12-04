@@ -32,6 +32,8 @@ namespace atlas::core
     enum class Purpose : std::uint8_t
     {
         Research,   ///< display / compare: Documented or better
+        Probe,      ///< read-only evidence collection in the running game (atlas::f4se address probe): Documented or
+                    ///< better. Results are only logged; nothing may act on them.
         Read,       ///< read memory at runtime (e.g. a global pointer): Located or better
         Call,       ///< call the function: Located or better
         Hook        ///< patch or detour: Verified only

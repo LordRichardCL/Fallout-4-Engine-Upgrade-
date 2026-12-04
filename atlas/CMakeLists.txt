@@ -41,7 +41,7 @@ target_include_directories(atlas_pluginmanager PUBLIC pluginmanager/include)
 target_link_libraries(atlas_pluginmanager PUBLIC atlas_research)
 
 # Atlas Diagnostics plugin core (milestone A2, passive: no hooks, no game-memory writes). Portable logic.
-add_library(atlas_f4se f4se/src/diagnostics_plugin.cpp)
+add_library(atlas_f4se f4se/src/diagnostics_plugin.cpp f4se/src/address_probe.cpp)
 target_include_directories(atlas_f4se PUBLIC f4se/include)
 target_link_libraries(atlas_f4se PUBLIC atlas_pluginmanager atlas_core atlas_diagnostics)
 

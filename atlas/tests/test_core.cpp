@@ -76,6 +76,8 @@ TEST_CASE("seed database loads and documented addresses are research-only")
     const auto db = LoadSeed();
     const auto research = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Research);
     CHECK(research.rva == 0x00152C90u);
+    CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Probe).rva == 0x00152C90u);   // in-game evidence only
+    CHECK(!db.Resolve(kOG, "DataHandler::LookupModByName", Purpose::Probe).rva.has_value());   // rejected: never
 
     const auto call = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Call);
     CHECK(!call.rva.has_value());

@@ -62,6 +62,11 @@ namespace atlas::f4se
                 observeLoadedFiles = Trim(line.substr(eq + 1)) != "0";
                 continue;
             }
+            if (key == "bprobeaddresses" && eq != std::string::npos)
+            {
+                probeAddresses = Trim(line.substr(eq + 1)) != "0";
+                continue;
+            }
             if (key.size() > 1 && (key[0] == 'b' || key[0] == 'i')) anyChannel = true;
             rest += line + "\n";
         }
@@ -189,13 +194,78 @@ namespace atlas::f4se
         if (detail.empty()) m_log->Emit(Channel::Runtime, text);
         else m_log->Emit(Channel::Runtime, text, { { "Data", detail } });
 
+        if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_probedStartup)
+            ProbeAddresses("PostPostLoad", false);
+
         if (message->type == F4SEMessagingInterface::kMessage_GameDataReady)
         {
+            if (message->data && !m_probedGameData)
+            {
+                if (!m_probedStartup) ProbeAddresses("GameDataReady (startup checks)", false);
+                ProbeAddresses("GameDataReady", true);
+            }
             if (message->data) ObserveLoadedFiles("GameDataReady");
             else m_observedThisSession = false;   // data is being (re)loaded
         }
         else if (message->type == F4SEMessagingInterface::kMessage_GameLoaded && !m_observedThisSession)
             ObserveLoadedFiles("GameLoaded");
+    }
+
+    void DiagnosticsPlugin::ProbeAddresses(const char* stage, bool gameDataReady)
+    {
+        (gameDataReady ? m_probedGameData : m_probedStartup) = true;
+        if (!m_settings.probeAddresses || !m_runtime) return;
+        if (!m_host.memory || m_host.imageBase == 0)
+        {
+            m_log->Emit(Channel::Runtime, "Address probe skipped: no memory reader");
+            return;
+        }
+
+        const auto image = ReadImage(*m_host.memory, m_host.imageBase);
+        if (!gameDataReady)
+        {
+            if (image.valid)
+                m_log->Emit(Channel::Runtime, "Address probe image", { { "TimeDateStamp", diagnostics::Hex8(image.timeDateStamp) },
+                                                                      { "SizeOfImage", diagnostics::Hex8(image.sizeOfImage) },
+                                                                      { "Sections", std::to_string(image.sections.size()) },
+                                                                      { "Exception entries", std::to_string(image.RuntimeFunctionCount()) },
+                                                                      { "SteamStub .bind", image.HasSection(".bind") ? "present" : "absent" } });
+            else
+                m_log->Emit(Channel::Runtime, "Address probe image unusable", { { "Detail", image.problem } });
+        }
+
+        int counts[3] = {};
+        for (const auto& entry : m_addresses.Entries())
+        {
+            if (entry.runtime != *m_runtime || entry.status == core::AddressStatus::Rejected) continue;
+            // The gate is still the only way to an address, even for evidence collection.
+            const auto resolved = m_addresses.Resolve(*m_runtime, entry.id, core::Purpose::Probe);
+            if (!resolved.rva) continue;
+            ProbeResult r;
+            if (entry.kind == "function")
+            {
+                if (gameDataReady) continue;   // code does not change; probed once at startup
+                r = ProbeFunction(*m_host.memory, m_host.imageBase, image, entry);
+            }
+            else if (entry.kind == "global")
+                r = ProbeGlobal(*m_host.memory, m_host.imageBase, image, entry, gameDataReady, entry.id == kDataHandlerId);
+            else
+                continue;   // no probe defined for this kind
+
+            ++counts[static_cast<int>(r.verdict)];
+            m_log->Emit(Channel::Runtime, "Address probe", { { "Stage", stage }, { "Id", r.id }, { "Kind", r.kind },
+                                                            { "RVA", diagnostics::Hex8(static_cast<std::uint32_t>(r.rva)) },
+                                                            { "Status", core::ToString(entry.status) },
+                                                            { "Verdict", ToString(r.verdict) }, { "Reason", r.reason } });
+            for (const auto& [name, value] : r.facts)
+                m_log->Emit(Channel::Runtime, "Address probe detail", { { "Id", r.id }, { name, value } });
+            m_probeResults.push_back(std::move(r));
+        }
+        m_log->Emit(Channel::Runtime, "Address probe summary", { { "Stage", stage },
+                                                                { "Consistent", std::to_string(counts[0]) },
+                                                                { "Inconsistent", std::to_string(counts[1]) },
+                                                                { "Inconclusive", std::to_string(counts[2]) },
+                                                                { "Note", "evidence for review only; nothing was promoted, called, hooked or written" } });
     }
 
     void DiagnosticsPlugin::ObserveLoadedFiles(const char* trigger)

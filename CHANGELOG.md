@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.5: In-game address probe (AtlasDiagnostics)
+- **Why:** the Steam `Fallout4.exe` 1.10.163 carries a SteamStub `.bind` section, so its code is encrypted on disk. The full FERS analysis of it finished, but the export points to analysed ciphertext: only 35,232 call sites for 202,469 functions, and about 306,000 invalid-instruction errors. File-based address verification cannot be trusted for this executable (RL-0011).
+- **AtlasDiagnostics address probe (read-only, `bProbeAddresses=1` by default).** The game decrypts itself before F4SE loads plugins, so the probe works from the in-memory image:
+  - **functions:** the address must lie in an executable section, and the image's own exception directory (`.pdata`) must list an unchained function that begins exactly there. The first 32 bytes are logged as raw material for a signature.
+  - **global pointers:** the address must lie in a writable section. At `GameDataReady` the pointer must be non-null and outside the image. For `TESDataHandler::Singleton`, the object it points to must pass the loaded-file checks, with `Fallout4.esm` first.
+  - Each entry gets a verdict (consistent, inconsistent or inconclusive) with its reason and raw facts, logged for review.
+- **Nothing changes automatically.** The probe uses a new `Probe` purpose (documented or better) that only collects evidence. The `Read` gate for the loaded-file observation is unchanged. Promotion to `located` stays a reviewed edit of the address database. No expected bytes are assumed anywhere.
+
 ## 0.8.4: Resumable export and a lighter analysis option
 - **The export (step 2) resumes.**
   - Every 100 functions or 30 seconds it flushes its files and records a checkpoint (`export_checkpoint.txt`).

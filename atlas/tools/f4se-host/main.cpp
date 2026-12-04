@@ -1,7 +1,8 @@
 // f4se-host: loads AtlasDiagnostics.dll the way F4SE 0.6.23 does (F4SEPlugin_Query, then F4SEPlugin_Load), hands
 // it a fake F4SEInterface + messaging interface, dispatches the lifecycle messages F4SE sends, then checks the log.
 // Windows CI smoke test for the real DLL binary: exports, ABI, message handling and the address-database gate
-// (the host is not Fallout4.exe and the shipped database has no 'located' entries, so reads must be refused).
+// (the host is not Fallout4.exe and the shipped database has no 'located' entries, so reads must be refused), and
+// that the read-only address probe runs through the real ReadProcessMemory reader.
 //
 // Usage: f4se-host <AtlasDiagnostics.dll> <log file>
 
@@ -97,6 +98,12 @@ int wmain(int argc, wchar_t** argv)
         "[ATLAS] [Runtime] F4SE message GameDataReady | Data: false",
         "[ATLAS] [Runtime] F4SE message GameDataReady | Data: true",
         "[ATLAS] [PluginIndexing] Engine read refused by the address database | Address: TESDataHandler::Singleton",
+        // The probe runs against the HOST's own image here (f4se-host.exe, not Fallout4.exe): only check that it ran
+        // through the real ReadProcessMemory reader without faulting. Its verdicts are meaningless for this host.
+        "[ATLAS] [Runtime] Address probe image | TimeDateStamp:",
+        "[ATLAS] [Runtime] Address probe | Stage: PostPostLoad | Id: TESForm::LookupByID | Kind: function | RVA: 0x00152C90",
+        "[ATLAS] [Runtime] Address probe summary | Stage: PostPostLoad",
+        "[ATLAS] [Runtime] Address probe summary | Stage: GameDataReady",
         "[ATLAS] [Runtime] F4SE message PreSaveGame | Data: AtlasHostTest.fos",
     };
     for (const char* e : expected)

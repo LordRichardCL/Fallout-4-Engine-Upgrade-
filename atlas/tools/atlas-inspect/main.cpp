@@ -4,7 +4,7 @@
 //   atlas-inspect plugin <file.esp|esm|esl>             header, masters, record/override counts, light-range checks
 //   atlas-inspect loadorder <DataDir> <plugins.txt>     project runtime indices; flags capacity and ordering issues
 //                [--all-active]                         treat every line as active (loadorder.txt style)
-//   atlas-inspect addresses <file.tsv> <runtime> <id> [research|read|call|hook]
+//   atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]
 //                                                       show what the address policy allows
 //   atlas-inspect version <Fallout4.exe>                read the runtime version from the executable
 //
@@ -31,7 +31,7 @@ namespace
                   "  atlas-inspect formid <hex>\n"
                   "  atlas-inspect plugin <file>\n"
                   "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
-                  "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|read|call|hook]\n"
+                  "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]\n"
                   "  atlas-inspect version <Fallout4.exe>\n"
                   "  atlas-inspect signature <Fallout4.exe> <signatures.tsv> <id> [runtime]\n"
                   "  atlas-inspect hookgate <Fallout4.exe> <addresses.tsv> <signatures.tsv> <id> [runtime]");
@@ -112,7 +112,8 @@ namespace
         if (!runtime) { std::printf("bad runtime version '%s'\n", runtimeText); return 2; }
         const std::string pt = purposeText ? purposeText : "research";
         const auto purpose = pt == "hook" ? atlas::core::Purpose::Hook : pt == "call" ? atlas::core::Purpose::Call
-                           : pt == "read" ? atlas::core::Purpose::Read : atlas::core::Purpose::Research;
+                           : pt == "read" ? atlas::core::Purpose::Read
+                           : pt == "probe" ? atlas::core::Purpose::Probe : atlas::core::Purpose::Research;
         if (const auto* e = db.Find(*runtime, id))
             std::printf("entry   %s  %s  rva 0x%08llX  status %s\nsource  %s\nevidence %s\n", e->id.c_str(), e->kind.c_str(),
                         static_cast<unsigned long long>(e->rva), atlas::core::ToString(e->status), e->source.c_str(), e->evidence.c_str());

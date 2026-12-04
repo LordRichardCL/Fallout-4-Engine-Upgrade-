@@ -53,3 +53,9 @@ It logs the runtime and the F4SE lifecycle messages. Engine memory is read only 
 `TESDataHandler::Singleton` as `located` for your exact executable. Until then it logs
 `Engine read refused by the address database`, which is the expected result today. Settings: `AtlasDiagnostics.ini`.
 See `docs/atlas/TESTING.md` §4.1.
+
+**Address probe (read-only, on by default).** At startup and again when game data is ready, the plugin checks each
+`documented` address of your exact version against the decrypted in-memory game: is there really a function entry
+there (exception directory), and does the global point to a plausible object? Each entry gets a `consistent`,
+`INCONSISTENT` or `inconclusive` verdict, which is logged for review. Nothing is called, hooked, written or promoted.
+Set `bProbeAddresses=0` to turn it off. See `docs/atlas/TESTING.md` §4.2.

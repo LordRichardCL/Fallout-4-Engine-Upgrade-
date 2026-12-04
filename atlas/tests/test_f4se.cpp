@@ -70,6 +70,138 @@ namespace
         PutArray(m, kHandler + 0xFD8, 0x30001000, { 0x20002000 });
         return m;
     }
+
+    constexpr std::uint64_t kBase = 0x140000000;
+
+    /// A minimal mapped PE32+ image: .text (RX) 0x1000-0x41000, .pdata 0x50000, .data (RW) 0x60000-0x70000.
+    /// Exception directory: functions at 0x1000 and 0x2000 (0x2000-0x2400), and a chained fragment at 0x3000.
+    void PutImage(FakeMemory& m)
+    {
+        m.Put(kBase, std::uint16_t{ 0x5A4D });
+        m.Put(kBase + 0x3C, std::uint32_t{ 0x80 });
+        m.Put(kBase + 0x80, std::uint32_t{ 0x4550 });
+        const std::uint64_t fh = kBase + 0x84, oh = fh + 20;
+        m.Put(fh, std::uint16_t{ 0x8664 });
+        m.Put(fh + 2, std::uint16_t{ 3 });
+        m.Put(fh + 4, std::uint32_t{ 0x5D1A2B3C });
+        m.Put(fh + 16, std::uint16_t{ 240 });
+        m.Put(oh, std::uint16_t{ 0x20B });
+        m.Put(oh + 56, std::uint32_t{ 0x100000 });
+        m.Put(oh + 108, std::uint32_t{ 16 });
+        m.Put(oh + 136, std::uint32_t{ 0x50000 });
+        m.Put(oh + 140, std::uint32_t{ 36 });
+        auto section = [&](int i, const char* name, std::uint32_t rva, std::uint32_t size, std::uint32_t flags) {
+            unsigned char raw[40] = {};
+            std::memcpy(raw, name, std::strlen(name));
+            std::memcpy(raw + 8, &size, 4);
+            std::memcpy(raw + 12, &rva, 4);
+            std::memcpy(raw + 36, &flags, 4);
+            m.PutBytes(oh + 240 + 40ull * static_cast<unsigned>(i), raw, sizeof raw);
+        };
+        section(0, ".text", 0x1000, 0x40000, 0x60000020);
+        section(1, ".pdata", 0x50000, 0x1000, 0x40000040);
+        section(2, ".data", 0x60000, 0x10000, 0xC0000040);
+        const std::uint32_t pdata[] = { 0x1000, 0x1100, 0x51000, 0x2000, 0x2400, 0x51010, 0x3000, 0x3100, 0x51020 };
+        m.PutBytes(kBase + 0x50000, pdata, sizeof pdata);
+        m.Put(kBase + 0x51000, std::uint8_t{ 0x01 });   // version 1, no flags
+        m.Put(kBase + 0x51010, std::uint8_t{ 0x01 });
+        m.Put(kBase + 0x51020, std::uint8_t{ 0x21 });   // UNW_FLAG_CHAININFO
+        std::uint8_t code[32];
+        for (std::size_t i = 0; i < sizeof code; ++i) code[i] = static_cast<std::uint8_t>(0x40 + i);
+        m.PutBytes(kBase + 0x2000, code, sizeof code);
+    }
+
+    core::AddressEntry Entry(const char* id, const char* kind, std::uint64_t rva)
+    {
+        core::AddressEntry e;
+        e.runtime = core::kOldGen;
+        e.id = id;
+        e.kind = kind;
+        e.rva = rva;
+        return e;
+    }
+
+    bool HasFact(const f4se::ProbeResult& r, const std::string& name, const std::string& text)
+    {
+        for (const auto& [n, v] : r.facts) if (n == name && v.find(text) != std::string::npos) return true;
+        return false;
+    }
+}
+
+TEST_CASE("probe: PE headers of the mapped image")
+{
+    FakeMemory m;
+    PutImage(m);
+    const auto image = f4se::ReadImage(m, kBase);
+    CHECK(image.valid);
+    CHECK_EQ(image.sections.size(), 3u);
+    CHECK_EQ(image.RuntimeFunctionCount(), 3u);
+    CHECK_EQ(image.timeDateStamp, 0x5D1A2B3Cu);
+    CHECK(image.HasSection(".pdata"));
+    CHECK(!image.HasSection(".bind"));
+    CHECK(image.SectionOf(0x2000)->Executable());
+    CHECK(image.SectionOf(0x60100)->Writable());
+
+    FakeMemory empty;
+    const auto none = f4se::ReadImage(empty, kBase);
+    CHECK(!none.valid);
+    const auto r = f4se::ProbeFunction(empty, kBase, none, Entry("F", "function", 0x2000));
+    CHECK(r.verdict == f4se::ProbeVerdict::Inconclusive);
+}
+
+TEST_CASE("probe: function evidence from the exception directory")
+{
+    FakeMemory m;
+    PutImage(m);
+    const auto image = f4se::ReadImage(m, kBase);
+    auto verdict = [&](std::uint64_t rva) { return f4se::ProbeFunction(m, kBase, image, Entry("F", "function", rva)).verdict; };
+
+    const auto ok = f4se::ProbeFunction(m, kBase, image, Entry("F", "function", 0x2000));
+    CHECK(ok.verdict == f4se::ProbeVerdict::Consistent);
+    CHECK(HasFact(ok, "Bytes", "40 41 42 43"));
+    CHECK(HasFact(ok, "Section", ".text (RX)"));
+    CHECK(HasFact(ok, "RUNTIME_FUNCTION", "0x00002000-0x00002400"));
+
+    CHECK(verdict(0x1000) == f4se::ProbeVerdict::Consistent);     // first entry (binary-search edge)
+    CHECK(verdict(0x2010) == f4se::ProbeVerdict::Inconsistent);   // mid-function
+    CHECK(verdict(0x3000) == f4se::ProbeVerdict::Inconsistent);   // chained fragment, not an entry
+    CHECK(verdict(0x5000) == f4se::ProbeVerdict::Inconclusive);   // no unwind data: leaf or wrong
+    CHECK(verdict(0x800) == f4se::ProbeVerdict::Inconsistent);    // headers: no section
+    CHECK(verdict(0x60000) == f4se::ProbeVerdict::Inconsistent);  // not executable
+    CHECK(verdict(0x200000) == f4se::ProbeVerdict::Inconsistent); // outside the image
+}
+
+TEST_CASE("probe: global pointer evidence and the data-handler consistency check")
+{
+    auto m = SampleEngine();
+    PutImage(m);
+    const auto image = f4se::ReadImage(m, kBase);
+    const auto g = Entry("TESDataHandler::Singleton", "global", 0x60100);
+    auto probe = [&](bool ready) { return f4se::ProbeGlobal(m, kBase, image, g, ready, true); };
+
+    m.Put(kBase + 0x60100, std::uint64_t{ 0 });
+    CHECK(probe(false).verdict == f4se::ProbeVerdict::Inconclusive);   // not created yet
+    CHECK(probe(true).verdict == f4se::ProbeVerdict::Inconsistent);    // still null when it must exist
+
+    m.Put(kBase + 0x60100, kHandler);
+    CHECK(probe(false).verdict == f4se::ProbeVerdict::Inconclusive);
+    const auto ok = probe(true);
+    CHECK(ok.verdict == f4se::ProbeVerdict::Consistent);
+    CHECK(HasFact(ok, "First plugins", "Fallout4.esm, A.esp"));
+    CHECK(HasFact(ok, "Value", "0x0000000010000000"));
+    CHECK(f4se::ProbeGlobal(m, kBase, image, g, true, false).verdict == f4se::ProbeVerdict::Inconclusive);   // no check defined
+
+    m.Put(kBase + 0x60100, kBase + 0x1000);   // points into the image
+    CHECK(probe(true).verdict == f4se::ProbeVerdict::Inconsistent);
+    m.Put(kBase + 0x60100, std::uint64_t{ 0x50000000 });   // unmapped: the checks fail, nothing faults
+    CHECK(probe(true).verdict == f4se::ProbeVerdict::Inconsistent);
+
+    m.Put(kBase + 0x60100, kHandler);
+    m.Put(0x20000000 + 0x70, std::uint8_t{ 'X' });   // first plugin renamed: Xallout4.esm
+    CHECK(probe(true).verdict == f4se::ProbeVerdict::Inconsistent);
+
+    CHECK(f4se::ProbeGlobal(m, kBase, image, Entry("G", "global", 0x2000), true, true).verdict == f4se::ProbeVerdict::Inconsistent);   // in code
+    CHECK(f4se::ProbeGlobal(m, kBase, image, Entry("G", "global", 0x60104), true, true).verdict == f4se::ProbeVerdict::Inconsistent);  // misaligned
 }
 
 TEST_CASE("observer reads both file arrays with the documented layout")
@@ -155,12 +287,14 @@ namespace
         return false;
     }
 
-    std::filesystem::path AddressDir(const std::string& status)
+    std::filesystem::path AddressDir(const std::string& status, const std::string& rows)
     {
-        const auto dir = std::filesystem::temp_directory_path() / ("atlas_f4se_tests_" + status);
+        const auto dir = std::filesystem::temp_directory_path() / ("atlas_f4se_tests_" + status + std::to_string(rows.size()));
         std::filesystem::create_directories(dir);
-        std::ofstream(dir / "1.10.163.0.tsv") << "runtime\tid\tkind\trva\tstatus\tconfidence\tsource\tevidence\n"
-                                              << "1.10.163.0\tTESDataHandler::Singleton\tglobal\t0x00000100\t" << status << "\tmedium\ttest\t-\n";
+        std::ofstream out(dir / "1.10.163.0.tsv");
+        out << "runtime\tid\tkind\trva\tstatus\tconfidence\tsource\tevidence\n";
+        if (rows.empty()) out << "1.10.163.0\tTESDataHandler::Singleton\tglobal\t0x00000100\t" << status << "\tmedium\ttest\t-\n";
+        else out << rows;
         return dir;
     }
 
@@ -170,7 +304,8 @@ namespace
         int observations = 0;
     };
 
-    Run Simulate(const std::string& status, FakeMemory& memory, f4se::UInt32 runtime = f4se::kRuntime_1_10_163)
+    Run Simulate(const std::string& status, FakeMemory& memory, f4se::UInt32 runtime = f4se::kRuntime_1_10_163,
+                 bool probe = true, const std::string& rows = "", std::vector<f4se::ProbeResult>* probes = nullptr)
     {
         g_callbacks.clear();
         auto sink = std::make_shared<diagnostics::MemorySink>();
@@ -181,23 +316,26 @@ namespace
         CHECK(plugin.Query(&iface, &info));
         CHECK_EQ(std::string(info.name), std::string("AtlasDiagnostics"));
         f4se::PluginSettings settings;
-        settings.addressDirectory = AddressDir(status);
+        settings.addressDirectory = AddressDir(status, rows);
+        settings.probeAddresses = probe;
         CHECK(plugin.Load(&iface, settings, { &memory, 0x140000000 }, &Forward));
         Send(f4se::F4SEMessagingInterface::kMessage_PostLoad);
+        Send(f4se::F4SEMessagingInterface::kMessage_PostPostLoad);
         Send(f4se::F4SEMessagingInterface::kMessage_GameDataReady, nullptr, 1);                         // false
         Send(f4se::F4SEMessagingInterface::kMessage_GameDataReady, reinterpret_cast<void*>(std::uintptr_t{ 1 }), 1);   // true
         Send(f4se::F4SEMessagingInterface::kMessage_GameLoaded);   // already observed: no second read
         char save[] = "Quick.fos";
         Send(f4se::F4SEMessagingInterface::kMessage_PreSaveGame, save, 9);
         g_current = nullptr;
+        if (probes) *probes = plugin.ProbeResults();
         return { sink->Lines(), plugin.Observations() };
     }
 }
 
-TEST_CASE("plugin: documented address -> engine read refused, no memory touched")
+TEST_CASE("plugin: documented address -> engine read refused, no memory touched (probe off)")
 {
     auto memory = SampleEngine();
-    const auto r = Simulate("documented", memory);
+    const auto r = Simulate("documented", memory, f4se::kRuntime_1_10_163, false);
     CHECK_EQ(r.observations, 0);
     CHECK_EQ(memory.reads, 0);
     CHECK(Contains(r.lines, "[ATLAS] [Runtime] Query | Runtime: 1.10.163.0 | Store: Bethesda/Steam | Generation: Old Gen"));
@@ -217,6 +355,30 @@ TEST_CASE("plugin: located address -> loaded files observed once")
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Observed loaded files | Trigger: GameDataReady | Full: 2 | Light: 1 | Problems: 0"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: A.esp | Assigned index: 0x01"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: Light.esp | Assigned index: FE:000"));
+}
+
+TEST_CASE("plugin: probe collects evidence for documented addresses but never enables engine reads")
+{
+    auto memory = SampleEngine();
+    PutImage(memory);
+    memory.Put(kBase + 0x60100, kHandler);
+    const std::string rows =
+        "1.10.163.0\tTESForm::LookupByID\tfunction\t0x00002000\tdocumented\tmedium\ttest\t-\n"
+        "1.10.163.0\tTESDataHandler::Singleton\tglobal\t0x00060100\tdocumented\tmedium\ttest\t-\n"
+        "1.10.163.0\tOld::Wrong\tfunction\t0x00002010\trejected\thigh\ttest\t-\n";
+    std::vector<f4se::ProbeResult> probes;
+    const auto r = Simulate("documented", memory, f4se::kRuntime_1_10_163, true, rows, &probes);
+    CHECK_EQ(r.observations, 0);   // the Read gate is unchanged
+    CHECK(Contains(r.lines, "Engine read refused by the address database"));
+    CHECK_EQ(probes.size(), 3u);   // function + global at startup, global again at GameDataReady; rejected never
+    CHECK(Contains(r.lines, "[ATLAS] [Runtime] Address probe image | TimeDateStamp: 0x5D1A2B3C | SizeOfImage: 0x00100000 | Sections: 3 | Exception entries: 3 | SteamStub .bind: absent"));
+    CHECK(Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: TESForm::LookupByID | Kind: function | RVA: 0x00002000 | Status: documented | Verdict: consistent"));
+    CHECK(Contains(r.lines, "Address probe detail | Id: TESForm::LookupByID | Bytes: 40 41 42"));
+    CHECK(Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: inconclusive"));
+    CHECK(Contains(r.lines, "Address probe | Stage: GameDataReady | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: consistent"));
+    CHECK(Contains(r.lines, "Address probe summary | Stage: GameDataReady | Consistent: 1 | Inconsistent: 0 | Inconclusive: 0"));
+    CHECK(!Contains(r.lines, "Old::Wrong"));
+    CHECK(!Contains(r.lines, "Observed loaded files"));
 }
 
 TEST_CASE("plugin: other runtime -> no address database, no reads")
@@ -243,8 +405,10 @@ TEST_CASE("plugin refuses the Creation Kit; settings and helpers")
 
     f4se::PluginSettings s;
     std::vector<std::string> warnings;
-    s.ApplyIni("[Diagnostics]\nbObserveLoadedFiles=0\nbFormLookup=1\n", warnings);
+    s.ApplyIni("[Diagnostics]\nbObserveLoadedFiles=0\nbProbeAddresses=0\nbFormLookup=1\n", warnings);
     CHECK(!s.observeLoadedFiles);
+    CHECK(!s.probeAddresses);
+    CHECK(warnings.empty());
     CHECK(s.diagnostics.channels[static_cast<std::size_t>(diagnostics::Channel::FormLookup)].enabled);
     CHECK(!s.diagnostics.channels[static_cast<std::size_t>(diagnostics::Channel::Runtime)].enabled);   // INI replaces defaults
 

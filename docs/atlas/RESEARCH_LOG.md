@@ -136,3 +136,27 @@ Entries are never edited after the fact; corrections go in new entries.
   - `GameDataReady(false)` was not seen on a first start. It is expected only on data reloads; not yet observed.
 - **Status changes:** none for engine addresses. The A2 plugin shell is confirmed working on 1.10.163 / F4SE 0.6.23.
 - **Next:** finish the FERS analysis of the same executable (SHA-256 prefix `55F57947DB9E`). Run Address verification for `TESDataHandler::Singleton` (`0x058CF080`) and `TESForm::LookupByID` (`0x00152C90`). A reviewed `located` row enables the loaded-file observation on the next run.
+
+## 2026-12-04 · RL-0011 · Full FERS analysis of the Steam 1.10.163 executable: code encrypted on disk
+
+- **Setup:** `Fallout4.exe` 1.10.163.0, Steam (SHA-256 prefix `55F57947DB9E`). Ghidra 12.2 headless, full analysis, 28 GB Java heap.
+- **Run:**
+  - The analysis was saved on 2026-12-02 at 00:07, after two earlier attempts ran out of memory at 18 GB and below.
+  - The export completed on 2026-12-04 at 12:37: 202,469 functions, 192,305 decompiled, 10,164 failed, 0 timeouts.
+- **Confirmed (from ghidra.log):**
+  - The image has a `.bind` section (`NOTE: Section '.bind' has SizeOfRawData (0x2cb80)…`). This is the section SteamStub, Steam's DRM wrapper, adds. FERS flagged it before the run (`PeImage.HasSteamStubSection`).
+- **Strong hypothesis (not yet confirmed): most of `.text` was analysed as ciphertext.**
+  - Only 35,232 call sites were found for 202,469 functions, and 24,880 of those are indirect: about one direct call per 20 functions. Compiled C++ has several per function.
+  - The decompiler reported about 306,000 `Unable to resolve constructor` errors (bytes that do not decode as valid instructions), 21,000 `Could not follow disassembly flow into non-existing memory` errors and 5,550 `Failed to resolve varnode` errors.
+  - Still to check: `0x140152C90` (F4SE 0.6.23 `LookupFormByID`) in the Function Explorer.
+- **Consequence:**
+  - File-based address verification of this executable cannot be trusted, so no status is raised from this export.
+  - Removing the DRM is out of scope: FERS and Atlas never bypass DRM.
+- **Response:** the AtlasDiagnostics address probe (TESTING §4.2) collects evidence from the in-memory image, which the game has already decrypted when F4SE loads plugins.
+  - **Functions:** checked against the exception directory (`.pdata`). The compiler emits it and it is not encrypted, so it is evidence independent of F4SE's claim.
+  - **`TESDataHandler::Singleton`:** checked by the loaded-file consistency checks once game data is ready.
+  - The probe reads only, through the fault-free reader, and has its own `Probe` purpose. It never enables the `Read` gate and never promotes anything.
+- **Status changes:** none.
+- **Side notes:**
+  - **Export restarts:** the export restarted from the beginning twice (2026-12-02 21:13, 2026-12-03 15:44). The FERS build that ran it did not pass `resume_key` (pre-0.8.4). Each restart correctly reused the saved analysis.
+  - **Silent gaps:** gaps of 17.5 h and 3.4 h without log output are consistent with the PC sleeping.

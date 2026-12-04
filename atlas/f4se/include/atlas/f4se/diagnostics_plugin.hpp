@@ -10,6 +10,7 @@
 // This file is portable so the logic is unit-tested on any OS; the Windows DLL (dll_main.cpp) is a thin shell.
 
 #include "atlas/core/address_db.hpp"
+#include "atlas/f4se/address_probe.hpp"
 #include "atlas/diagnostics/diagnostics.hpp"
 #include "atlas/f4se/f4se_abi.hpp"
 #include "atlas/pluginmanager/observer.hpp"
@@ -33,10 +34,11 @@ namespace atlas::f4se
         std::filesystem::path loadOrderFile;      ///< plugins.txt; empty = skip the comparison
         std::filesystem::path dataDirectory;      ///< game Data folder, for plugin headers
         bool observeLoadedFiles = true;
+        bool probeAddresses = true;               ///< collect in-game evidence for documented addresses (read-only)
 
         /// Runtime and PluginIndexing on; everything else off.
         [[nodiscard]] static diagnostics::Config DefaultDiagnostics();
-        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles=0/1).
+        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles=0/1, bProbeAddresses=0/1).
         void ApplyIni(const std::string& text, std::vector<std::string>& warnings);
     };
 
@@ -76,8 +78,12 @@ namespace atlas::f4se
         [[nodiscard]] int Observations() const noexcept { return m_observations; }
         [[nodiscard]] diagnostics::Diagnostics& Log() noexcept { return *m_log; }
 
+        /// Every probe result of this session, in order (tests and the summary).
+        [[nodiscard]] const std::vector<ProbeResult>& ProbeResults() const noexcept { return m_probeResults; }
+
     private:
         void ObserveLoadedFiles(const char* trigger);
+        void ProbeAddresses(const char* stage, bool gameDataReady);
 
         std::unique_ptr<diagnostics::Diagnostics> m_log;
         std::vector<std::shared_ptr<diagnostics::Sink>> m_sinks;
@@ -88,5 +94,8 @@ namespace atlas::f4se
         PluginHandle m_handle = kPluginHandle_Invalid;
         int m_observations = 0;
         bool m_observedThisSession = false;
+        bool m_probedStartup = false;
+        bool m_probedGameData = false;
+        std::vector<ProbeResult> m_probeResults;
     };
 }

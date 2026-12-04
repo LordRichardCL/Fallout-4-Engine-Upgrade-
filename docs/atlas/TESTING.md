@@ -30,7 +30,7 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
 | To reach | Required evidence (all recorded in `RESEARCH_LOG.md`) |
 |---|---|
 | `documented` | a citable secondary source (file and line, or Address Library ID + database version) |
-| `located` | FERS profile of the exact executable (SHA-256 recorded): a function entry (or data label) at the RVA, a signature shape consistent with the claim, plausible callers. Two independent cues, e.g. documented address + matching string xref |
+| `located` | Two independent cues for the exact executable, either (a) a FERS profile (SHA-256 recorded): a function entry (or data label) at the RVA, a signature shape consistent with the claim, plausible callers; or (b) for executables whose code is encrypted on disk (SteamStub, RL-0011): the documented source plus a `consistent` verdict from the AtlasDiagnostics address probe (§4.2), with the runtime, the image `TimeDateStamp` and the FERS SHA-256 of the same file recorded |
 | `verified` | `located` **plus** runtime observation on a disposable install: a breakpoint/trace (x64dbg) or a read-only Atlas diagnostic showing the expected arguments and results across a documented scenario; plus a byte signature for install-time checking |
 
 ## 4. Runtime test protocol (A2 onward)
@@ -55,6 +55,24 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
 4. That refusal is correct until A1 locates the singleton.
 5. Once a reviewed `located` row is merged, repeat with the controlled load orders from step 3 of §4.
 6. Every `Prediction mismatch` line is a research result. Record it; do not tune the model to hide it.
+
+### 4.2 Address probe run (in-game evidence for `located`)
+
+**Evidence (why):** the Steam 1.10.163 `Fallout4.exe` is SteamStub-wrapped, so a file-based FERS analysis sees encrypted code (RL-0011). By the time F4SE loads plugins, the game has decrypted itself.
+
+**What the probe does:** it reads only, through `ReadProcessMemory` on the game's own process, so an unmapped page fails the read instead of crashing. It never calls, hooks or writes anything, and it never promotes an entry.
+
+1. Use the same disposable install as §4.1, with the latest `AtlasDiagnostics-F4SE.zip`. Keep `bProbeAddresses=1`, the default.
+2. Start through `f4se_loader.exe`, reach the main menu (game data is ready by then), then quit. Loading a save is not needed.
+3. In `AtlasDiagnostics.log`, collect:
+   - `Address probe image`: the `TimeDateStamp`, `SizeOfImage` and number of exception entries, and whether a SteamStub `.bind` section is present;
+   - one `Address probe` line per entry and stage, with its `Verdict` and `Reason`, followed by its `Address probe detail` lines;
+   - the two `Address probe summary` lines (`PostPostLoad`, `GameDataReady`).
+4. Expected for a correct database:
+   - `TESForm::LookupByID` is `consistent` at `PostPostLoad`;
+   - `TESDataHandler::Singleton` is `inconclusive` at `PostPostLoad` (it is checked again later), then `consistent` at `GameDataReady`, with `Fallout4.esm` first.
+5. Any `INCONSISTENT` verdict is a research result. Record it in `RESEARCH_LOG.md`; never edit the address to make it pass.
+6. Review: a `consistent` verdict plus the documented source meets `located` (b) in §3. The row change is a reviewed commit that cites the log lines. The next run then enables the loaded-file observation (§4.1 step 5).
 
 ## 5. FERS tests
 
