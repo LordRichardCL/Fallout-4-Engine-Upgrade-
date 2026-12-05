@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.6: Address probe fix; TESForm::LookupByID located
+- **Fix:** the probe marked `TESDataHandler::Singleton` INCONSISTENT because its value pointed into the game's own image instead of the heap. That rule was an unverified assumption. Where the object lives is now logged (`Points to`) but not judged; the loaded-file content checks decide. The probe also logs the image base.
+- **`TESForm::LookupByID` (1.10.163) is `located`** (RL-0012). The first in-game probe found an unchained function starting exactly at `0x00152C90` in the running game's exception directory. Nothing calls it yet; hooking still needs `verified`.
+
 ## 0.8.5: In-game address probe (AtlasDiagnostics)
 - **Why:** the Steam `Fallout4.exe` 1.10.163 carries a SteamStub `.bind` section, so its code is encrypted on disk. The full FERS analysis of it finished, but the export points to analysed ciphertext: only 35,232 call sites for 202,469 functions, and about 306,000 invalid-instruction errors. File-based address verification cannot be trusted for this executable (RL-0011).
 - **AtlasDiagnostics address probe (read-only, `bProbeAddresses=1` by default).** The game decrypts itself before F4SE loads plugins, so the probe works from the in-memory image:

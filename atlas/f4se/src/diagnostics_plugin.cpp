@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -24,6 +25,13 @@ namespace atlas::f4se
             if (first == std::string::npos) return {};
             const auto last = s.find_last_not_of(" \t\r");
             return s.substr(first, last - first + 1);
+        }
+
+        std::string HexAddress(std::uint64_t v)
+        {
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "0x%016llX", static_cast<unsigned long long>(v));
+            return buf;
         }
 
         const char* RuntimeType(UInt32 packed) noexcept
@@ -225,7 +233,8 @@ namespace atlas::f4se
         if (!gameDataReady)
         {
             if (image.valid)
-                m_log->Emit(Channel::Runtime, "Address probe image", { { "TimeDateStamp", diagnostics::Hex8(image.timeDateStamp) },
+                m_log->Emit(Channel::Runtime, "Address probe image", { { "Base", HexAddress(m_host.imageBase) },
+                                                                      { "TimeDateStamp", diagnostics::Hex8(image.timeDateStamp) },
                                                                       { "SizeOfImage", diagnostics::Hex8(image.sizeOfImage) },
                                                                       { "Sections", std::to_string(image.sections.size()) },
                                                                       { "Exception entries", std::to_string(image.RuntimeFunctionCount()) },

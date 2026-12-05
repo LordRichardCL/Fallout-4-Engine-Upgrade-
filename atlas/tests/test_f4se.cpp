@@ -191,8 +191,19 @@ TEST_CASE("probe: global pointer evidence and the data-handler consistency check
     CHECK(HasFact(ok, "Value", "0x0000000010000000"));
     CHECK(f4se::ProbeGlobal(m, kBase, image, g, true, false).verdict == f4se::ProbeVerdict::Inconclusive);   // no check defined
 
-    m.Put(kBase + 0x60100, kBase + 0x1000);   // points into the image
+    m.Put(kBase + 0x60100, kBase + 0x1000);   // points into the image, at something that is not a data handler
     CHECK(probe(true).verdict == f4se::ProbeVerdict::Inconsistent);
+
+    // A data handler in the image's own data (static storage) is judged by its content alone (RL-0012).
+    const std::uint64_t staticHandler = kBase + 0x61000;
+    PutArray(m, staticHandler + 0xFC0, 0x30000000, { 0x20000000, 0x20001000 });
+    PutArray(m, staticHandler + 0xFD8, 0x30001000, { 0x20002000 });
+    m.Put(kBase + 0x60100, staticHandler);
+    const auto inImage = probe(true);
+    CHECK(inImage.verdict == f4se::ProbeVerdict::Consistent);
+    CHECK(HasFact(inImage, "Points to", "image RVA 0x00061000 in .data (RW)"));
+    m.Put(kBase + 0x60100, kHandler);
+    CHECK(HasFact(probe(true), "Points to", "outside the image"));
     m.Put(kBase + 0x60100, std::uint64_t{ 0x50000000 });   // unmapped: the checks fail, nothing faults
     CHECK(probe(true).verdict == f4se::ProbeVerdict::Inconsistent);
 
@@ -371,7 +382,7 @@ TEST_CASE("plugin: probe collects evidence for documented addresses but never en
     CHECK_EQ(r.observations, 0);   // the Read gate is unchanged
     CHECK(Contains(r.lines, "Engine read refused by the address database"));
     CHECK_EQ(probes.size(), 3u);   // function + global at startup, global again at GameDataReady; rejected never
-    CHECK(Contains(r.lines, "[ATLAS] [Runtime] Address probe image | TimeDateStamp: 0x5D1A2B3C | SizeOfImage: 0x00100000 | Sections: 3 | Exception entries: 3 | SteamStub .bind: absent"));
+    CHECK(Contains(r.lines, "[ATLAS] [Runtime] Address probe image | Base: 0x0000000140000000 | TimeDateStamp: 0x5D1A2B3C | SizeOfImage: 0x00100000 | Sections: 3 | Exception entries: 3 | SteamStub .bind: absent"));
     CHECK(Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: TESForm::LookupByID | Kind: function | RVA: 0x00002000 | Status: documented | Verdict: consistent"));
     CHECK(Contains(r.lines, "Address probe detail | Id: TESForm::LookupByID | Bytes: 40 41 42"));
     CHECK(Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: inconclusive"));

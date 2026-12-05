@@ -231,9 +231,17 @@ namespace atlas::f4se
         }
         if (value == 0) return Done(std::move(r), ProbeVerdict::Inconsistent, "still null after GameDataReady");
         if (value % 8 != 0) return Done(std::move(r), ProbeVerdict::Inconsistent, "the value is not an aligned object pointer");
-        if (insideImage) return Done(std::move(r), ProbeVerdict::Inconsistent, "the value points into the executable image, not to a heap object");
+        // Where the object lives is recorded, not judged: whether the engine allocates it on the heap or in the
+        // image's own data (static storage) is not established, so only the content checks below decide (RL-0012).
+        if (insideImage)
+        {
+            const auto targetRva = value - base;
+            const auto* target = image.SectionOf(targetRva);
+            r.facts.emplace_back("Points to", "image RVA " + Hex(targetRva, 8) + (target ? " in " + Describe(*target) : " (no section)"));
+        }
+        else r.facts.emplace_back("Points to", "outside the image");
         if (!checkDataHandler)
-            return Done(std::move(r), ProbeVerdict::Inconclusive, "plausible heap pointer; no consistency check is defined for this global");
+            return Done(std::move(r), ProbeVerdict::Inconclusive, "plausible object pointer; no consistency check is defined for this global");
 
         const auto state = pluginmanager::ReadLoadedFiles(memory, value);
         r.facts.emplace_back("Full plugins", std::to_string(state.full.size()));

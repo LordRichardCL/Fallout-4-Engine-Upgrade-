@@ -1,9 +1,9 @@
 # Project Atlas address database - Fallout 4 runtime 1.10.163.0 (Old Gen, primary target).
 # Columns are TAB-separated. Status ladder: rejected < documented < located < verified.
 # Only 'verified' entries may be hooked (enforced by atlas::core::AddressDatabase::Resolve).
-# Nothing here has been verified by Atlas yet. See docs/atlas/FUNCTION_DATABASE.md for the full records.
+# Nothing here has been verified by Atlas yet. TESForm::LookupByID is located (RL-0012). See docs/atlas/FUNCTION_DATABASE.md for the full records.
 runtime	id	kind	rva	status	confidence	source	evidence
-1.10.163.0	TESForm::LookupByID	function	0x00152C90	documented	medium	F4SE v0.6.23 f4se/GameForms.cpp:4 (RelocAddr<_LookupFormByID>)	Declared TESForm*(*)(UInt32). Used throughout F4SE Papyrus natives. Not yet located in the 1.10.163 executable by FERS.
+1.10.163.0	TESForm::LookupByID	function	0x00152C90	located	high	F4SE v0.6.23 f4se/GameForms.cpp:4 (RelocAddr<_LookupFormByID>)	RL-0012: AtlasDiagnostics address probe in the running Steam 1.10.163 game (image TimeDateStamp 0x5DDC40FA, FERS SHA-256 55F57947DB9E...): the image exception directory lists an unchained function beginning exactly at this RVA (0x00152C90-0x00152D39) in .text. Entry bytes 48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 8B F9 (save regs; mov edi,ecx = one 32-bit argument, matching TESForm*(UInt32)). Behaviour not yet observed, so not verified.
 1.10.163.0	TESDataHandler::Singleton	global	0x058CF080	documented	medium	F4SE v0.6.23 f4se/GameData.cpp:4 (RelocPtr<DataHandler*> g_dataHandler)	F4SE signature reference 856197F11173AF60E35EBF54A88E7BF43AFC3588+305. Not yet located by FERS.
 1.10.163.0	TESForm::LookupByID	function	0x003C2F90	rejected	high	aSWMultiplexer relocations.hpp:47	Self-described placeholder; equals GetLoadedModIndex+0x20; does not match F4SE v0.6.23 (0x00152C90). Was hooked at load by Plugin.cpp.
 1.10.163.0	DataHandler::LookupModByName	function	0x003C2F30	rejected	high	aSWMultiplexer relocations.hpp:36	Claimed to come from F4SE 0.6.23, but in F4SE 0.6.23 LookupModByName is an F4SE C++ helper (GameData.cpp:31) with no engine address; the game never calls it.

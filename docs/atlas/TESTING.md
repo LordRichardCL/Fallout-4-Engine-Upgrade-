@@ -70,7 +70,7 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
    - the two `Address probe summary` lines (`PostPostLoad`, `GameDataReady`).
 4. Expected for a correct database:
    - `TESForm::LookupByID` is `consistent` at `PostPostLoad`;
-   - `TESDataHandler::Singleton` is `inconclusive` at `PostPostLoad` (it is checked again later), then `consistent` at `GameDataReady`, with `Fallout4.esm` first.
+   - `TESDataHandler::Singleton` is `inconclusive` at `PostPostLoad` (it is checked again later), then `consistent` at `GameDataReady`, with `Fallout4.esm` first. `Points to` may be the heap or the image's own data; neither is judged (RL-0012).
 5. Any `INCONSISTENT` verdict is a research result. Record it in `RESEARCH_LOG.md`; never edit the address to make it pass.
 6. Review: a `consistent` verdict plus the documented source meets `located` (b) in §3. The row change is a reviewed commit that cites the log lines. The next run then enables the loaded-file observation (§4.1 step 5).
 

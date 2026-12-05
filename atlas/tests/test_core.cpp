@@ -71,7 +71,7 @@ TEST_CASE("executable version is read from the PE version resource")
     CHECK(!ReadExecutableVersion(std::filesystem::path(ATLAS_DATA_DIR) / "addresses" / "1.10.163.0.tsv").has_value());
 }
 
-TEST_CASE("seed database loads and documented addresses are research-only")
+TEST_CASE("seed database: documented is research-only, located (RL-0012) is callable but never hookable")
 {
     const auto db = LoadSeed();
     const auto research = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Research);
@@ -79,9 +79,11 @@ TEST_CASE("seed database loads and documented addresses are research-only")
     CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Probe).rva == 0x00152C90u);   // in-game evidence only
     CHECK(!db.Resolve(kOG, "DataHandler::LookupModByName", Purpose::Probe).rva.has_value());   // rejected: never
 
-    const auto call = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Call);
-    CHECK(!call.rva.has_value());
-    CHECK(call.refusal.find("requires located") != std::string::npos);
+    CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Call).rva == 0x00152C90u);   // located from the in-game probe
+
+    const auto read = db.Resolve(kOG, "TESDataHandler::Singleton", Purpose::Read);   // still documented
+    CHECK(!read.rva.has_value());
+    CHECK(read.refusal.find("requires located") != std::string::npos);
 
     const auto hook = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Hook);
     CHECK(!hook.rva.has_value());

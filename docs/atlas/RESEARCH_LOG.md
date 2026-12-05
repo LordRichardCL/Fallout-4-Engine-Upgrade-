@@ -160,3 +160,25 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Side notes:**
   - **Export restarts:** the export restarted from the beginning twice (2026-12-02 21:13, 2026-12-03 15:44). The FERS build that ran it did not pass `resume_key` (pre-0.8.4). Each restart correctly reused the saved analysis.
   - **Silent gaps:** gaps of 17.5 h and 3.4 h without log output are consistent with the PC sleeping.
+
+## 2026-12-05 · RL-0012 · First in-game address probe run
+
+- **Setup:**
+  - Fallout 4 1.10.163.0 (Steam) and F4SE 0.6.23, with AtlasDiagnostics from commit `cc34452`.
+  - **Image:** TimeDateStamp `0x5DDC40FA` (2019-11-25 21:00 UTC), SizeOfImage `0x06CE6000`, 9 sections, 291,080 exception entries.
+  - **SteamStub:** the `.bind` section is present in memory too.
+- **`TESForm::LookupByID` (`0x00152C90`): consistent.**
+  - The exception directory lists an unchained function `0x00152C90`–`0x00152D39` in `.text (RX)`.
+  - **Bytes:** `48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 8B F9 48 8D 0D 88 14 78 05 E8 83 DC 9B 01 48 8B 1D`. Decoded: save RBX/RSI, push RDI, `sub rsp,20h`, `mov edi,ecx` (a single 32-bit argument), then a `lea rcx` to RVA `0x058D4130`, a call to RVA `0x01B10930`, and `mov rbx,[rip+…]`.
+  - **Confirmed:** a function entry at the documented RVA in the exact running executable, from evidence independent of F4SE (compiler-generated unwind data).
+  - **Strong hypothesis, not confirmed:** the lock-then-map-load shape matches F4SE's declared `TESForm*(UInt32)`.
+- **`TESDataHandler::Singleton` (`0x058CF080`):** inside `.data (RW)`.
+  - **At PostPostLoad:** the value was null.
+  - **At GameDataReady(true):** the value was `0x00007FF6A63B0B00`, so it is set during data loading, at the right time.
+  - The probe reported INCONSISTENT because the value points into the executable image. That rule was **an unverified assumption of the probe**: that the engine allocates the object on the heap. Nothing established it. A pointer into the image's own data (a statically stored object) is equally possible. It is not evidence against the address.
+  - The loaded-file content checks, which do decide, never ran.
+  - **Fix:** the probe no longer judges where the object lives. It logs `Points to: image RVA … in <section>` or `outside the image`, then runs the content checks either way. The image base is now logged too.
+- **Status changes:**
+  - `TESForm::LookupByID` goes from **documented to located** (high): TESTING §3 (b), documented source plus a consistent probe. Nothing in Atlas calls it yet. `verified` still needs a behaviour observation and a signature.
+  - `TESDataHandler::Singleton` stays documented, pending a rerun with the fixed probe.
+- **Note:** the run loaded a save (`PreLoadGame`). The plugin never touches saves, but TESTING §4 step 5 asks for copies of test saves.

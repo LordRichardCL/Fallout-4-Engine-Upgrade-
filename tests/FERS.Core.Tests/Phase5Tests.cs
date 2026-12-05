@@ -39,7 +39,7 @@ public class AtlasAddressTests : IDisposable
         Assert.NotNull(dir);
         var (entries, errors) = AtlasAddressFile.Parse(File.ReadAllText(Path.Combine(dir!, "1.10.163.0.tsv")), "1.10.163.0.tsv");
         Assert.Empty(errors);
-        Assert.Contains(entries, e => e.Id == "TESForm::LookupByID" && e.Rva == 0x00152C90 && e.Status == AtlasStatus.Documented);
+        Assert.Contains(entries, e => e.Id == "TESForm::LookupByID" && e.Rva == 0x00152C90 && e.Status == AtlasStatus.Located);
         Assert.Equal(3, entries.Count(e => e.Status == AtlasStatus.Rejected));
     }
 

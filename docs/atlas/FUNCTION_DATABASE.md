@@ -22,8 +22,8 @@ A `documented` address with *medium* confidence means a trusted secondary source
 | Return | `TESForm*` or null (as documented) |
 | Referenced structures | global form map (`STRUCTURE_DATABASE.md` §2) — hypothesis |
 | Known callers / callees | not yet analysed (FERS profile required) |
-| Verification method | none yet. Plan: FERS — function entry at this RVA, a single 32-bit argument, a read lock and a hash lookup on the all-forms map, ≥100 callers |
-| Status / confidence | **documented** / medium |
+| Verification method | **Located** (RL-0012) by the in-game AtlasDiagnostics address probe. The FERS file analysis is unusable for the SteamStub exe (RL-0011). In the running game (image TimeDateStamp `0x5DDC40FA` = 2019-11-25), the exception directory lists an unchained function `0x00152C90`–`0x00152D39` in `.text`. Entry bytes `48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 8B F9 48 8D 0D <rel32> E8 <rel32> 48 8B 1D …`: save registers; `mov edi, ecx` (one 32-bit argument); `lea rcx, [rip+…]` (RVA `0x058D4130`, a candidate lock object); a call (RVA `0x01B10930`, a candidate lock acquire); a load of a global pointer. These fit "read lock + all-forms map lookup" but are **not** yet confirmed. Still needed for `verified`: observe arguments and results in-game (TESTING §3) |
+| Status / confidence | **located** / high |
 | Source | F4SE v0.6.23 `f4se/GameForms.cpp:4` |
 
 ## FN-0002 · TESDataHandler singleton (global, not a function)
@@ -35,7 +35,7 @@ A `documented` address with *medium* confidence means a trusted secondary source
 | RVA | `0x058CF080` (pointer to `TESDataHandler*`) |
 | Status / confidence | **documented** / medium |
 | Source | F4SE v0.6.23 `f4se/GameData.cpp:4` (F4SE signature reference `856197F1…3588+305`) |
-| Verification method | none yet. Plan: FERS — data xrefs from plugin-loading code; the pointed-to object has `files` at `+0xFB0` |
+| Verification method | In-game probe, RL-0012. The value is null at PostPostLoad and `0x00007FF6A63B0B00` (inside the image) at GameDataReady. The content checks are pending a rerun with the fixed probe |
 
 ## Rejected addresses (never use)
 
