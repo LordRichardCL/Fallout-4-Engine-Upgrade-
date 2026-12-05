@@ -185,12 +185,15 @@ TEST_CASE("bytes are read at an RVA through the section table")
     CHECK(!ReadBytesAtRva(exe, 0x11FE, 4).has_value());    // runs past the raw data
 }
 
-TEST_CASE("repository signature file loads (header only until functions are confirmed)")
+TEST_CASE("repository signature file loads; LookupByID has the in-game signature (RL-0012)")
 {
     SignatureDatabase db;
     std::vector<std::string> errors;
     CHECK(db.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "signatures" / "1.10.163.0.tsv", errors));
     CHECK(errors.empty());
+    const std::uint8_t observed[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B,
+                                      0xF9, 0x48, 0x8D, 0x0D, 0x88, 0x14, 0x78, 0x05, 0xE8, 0x83, 0xDC, 0x9B, 0x01, 0x48, 0x8B, 0x1D };
+    CHECK(db.Check(kOG, "TESForm::LookupByID", 0x00152C90, observed) == SignatureCheck::Match);
 }
 
 TEST_CASE("hook gate needs a verified address AND a matching signature")

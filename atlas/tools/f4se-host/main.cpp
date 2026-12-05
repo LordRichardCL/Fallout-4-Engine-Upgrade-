@@ -93,6 +93,7 @@ int wmain(int argc, wchar_t** argv)
     const char* expected[] = {
         "[ATLAS] [Runtime] Query | Runtime: 1.10.163.0",
         "[ATLAS] [Runtime] Address database loaded | File: 1.10.163.0.tsv",
+        "[ATLAS] [Runtime] Signature database loaded | File: 1.10.163.0.tsv",
         "[ATLAS] [Runtime] Listening for F4SE messages",
         "[ATLAS] [Runtime] F4SE message PostLoad",
         "[ATLAS] [Runtime] F4SE message GameDataReady | Data: false",

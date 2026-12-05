@@ -4,6 +4,8 @@
 - **Fix:** the probe marked `TESDataHandler::Singleton` INCONSISTENT because its value pointed into the game's own image instead of the heap. That rule was an unverified assumption. Where the object lives is now logged (`Points to`) but not judged; the loaded-file content checks decide. The probe also logs the image base.
 - **The log names the exact executable:** an `Executable` line gives the path and SHA-256 of the running game's exe, read from disk once at load. A probe run is now tied to its FERS profile without any manual step.
 - **Probe controls:** the rejected function addresses (`0x003C2F30`, `0x003C2F70`, `0x003C2F90`) are probed the same way and logged as `Address probe control (rejected address)`. If the probe flags addresses already shown to be wrong, its `consistent` verdicts carry more weight. Rejected entries remain unresolvable for every purpose.
+- **Signature check in the probe:** `TESForm::LookupByID` now has a byte signature, built from the bytes observed in-game with the rel32 operands wildcarded. The probe checks it at the address. A mismatch (another build, or another mod's detour) turns the verdict INCONSISTENT. The plugin package now ships `AtlasDiagnostics\signatures`.
+- **Proposal (not implemented):** `docs/atlas/PROPOSAL_LOOKUP_VERIFICATION.md` covers an opt-in, gated in-game call of `LookupByID` to reach `verified`.
 - **`TESForm::LookupByID` (1.10.163) is `located`** (RL-0012). The first in-game probe found an unchained function starting exactly at `0x00152C90` in the running game's exception directory. Nothing calls it yet; hooking still needs `verified`.
 
 ## 0.8.5: In-game address probe (AtlasDiagnostics)

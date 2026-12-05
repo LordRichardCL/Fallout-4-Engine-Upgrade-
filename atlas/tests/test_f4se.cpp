@@ -316,7 +316,8 @@ namespace
     };
 
     Run Simulate(const std::string& status, FakeMemory& memory, f4se::UInt32 runtime = f4se::kRuntime_1_10_163,
-                 bool probe = true, const std::string& rows = "", std::vector<f4se::ProbeResult>* probes = nullptr)
+                 bool probe = true, const std::string& rows = "", std::vector<f4se::ProbeResult>* probes = nullptr,
+                 const std::string& signatureRows = "")
     {
         g_callbacks.clear();
         auto sink = std::make_shared<diagnostics::MemorySink>();
@@ -329,6 +330,12 @@ namespace
         f4se::PluginSettings settings;
         settings.addressDirectory = AddressDir(status, rows);
         settings.probeAddresses = probe;
+        if (!signatureRows.empty())
+        {
+            settings.signatureDirectory = std::filesystem::temp_directory_path() / ("atlas_f4se_sigs_" + std::to_string(signatureRows.size()));
+            std::filesystem::create_directories(settings.signatureDirectory);
+            std::ofstream(settings.signatureDirectory / "1.10.163.0.tsv") << "runtime\tid\trva\tpattern\tsource\n" << signatureRows;
+        }
         CHECK(plugin.Load(&iface, settings, { &memory, 0x140000000, "C:\\Game\\Fallout4.exe", "55F57947DB9E" }, &Forward));
         Send(f4se::F4SEMessagingInterface::kMessage_PostLoad);
         Send(f4se::F4SEMessagingInterface::kMessage_PostPostLoad);
@@ -393,6 +400,24 @@ TEST_CASE("plugin: probe collects evidence for documented addresses but never en
     CHECK(Contains(r.lines, "Address probe control (rejected address) | Id: Old::Wrong | RVA: 0x00002010 | Verdict: INCONSISTENT"));
     CHECK(!Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: Old::Wrong"));
     CHECK(!Contains(r.lines, "Observed loaded files"));
+}
+
+TEST_CASE("plugin: a recorded signature must still match at the probed function")
+{
+    auto memory = SampleEngine();
+    PutImage(memory);
+    const std::string rows = "1.10.163.0\tTESForm::LookupByID\tfunction\t0x00002000\tlocated\thigh\ttest\t-\n";
+    std::vector<f4se::ProbeResult> probes;
+    auto r = Simulate("located", memory, f4se::kRuntime_1_10_163, true, rows, &probes,
+                      "1.10.163.0\tTESForm::LookupByID\t0x00002000\t40 41 ?? 43\ttest\n");
+    CHECK(Contains(r.lines, "Signature database loaded"));
+    CHECK(Contains(r.lines, "Address probe detail | Id: TESForm::LookupByID | Signature: match"));
+    CHECK(!probes.empty() && probes[0].verdict == f4se::ProbeVerdict::Consistent);
+
+    r = Simulate("located", memory, f4se::kRuntime_1_10_163, true, rows, &probes,
+                 "1.10.163.0\tTESForm::LookupByID\t0x00002000\t40 41 ?? 99 E9\ttest\n");   // e.g. another mod's detour
+    CHECK(!probes.empty() && probes[0].verdict == f4se::ProbeVerdict::Inconsistent);
+    CHECK(Contains(r.lines, "Verdict: INCONSISTENT | Reason: the recorded signature does not match (mismatch)"));
 }
 
 TEST_CASE("plugin: other runtime -> no address database, no reads")

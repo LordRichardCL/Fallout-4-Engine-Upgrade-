@@ -35,6 +35,7 @@ jobs:
           Copy-Item atlas/build/Release/AtlasDiagnostics.dll $p
           Copy-Item atlas/f4se/AtlasDiagnostics.ini $p
           Copy-Item -Recurse atlas/data/addresses "$p/AtlasDiagnostics/addresses"
+          Copy-Item -Recurse atlas/data/signatures "$p/AtlasDiagnostics/signatures"
       - uses: actions/upload-artifact@v4
         with:
           name: AtlasDiagnostics-F4SE

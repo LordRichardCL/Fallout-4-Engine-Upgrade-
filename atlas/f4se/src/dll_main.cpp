@@ -3,6 +3,7 @@
 // Install:  Data\F4SE\Plugins\AtlasDiagnostics.dll
 //           Data\F4SE\Plugins\AtlasDiagnostics.ini              (optional)
 //           Data\F4SE\Plugins\AtlasDiagnostics\addresses\*.tsv  (atlas/data/addresses)
+//           Data\F4SE\Plugins\AtlasDiagnostics\signatures\*.tsv (atlas/data/signatures)
 // Log:      Documents\My Games\Fallout4\F4SE\AtlasDiagnostics.log  (override: ATLAS_DIAGNOSTICS_LOG)
 //
 // Passive: no hooks, no writes to game memory, no save-file access. Reads Fallout4.exe from disk once to hash it. No exception ever crosses into F4SE.
@@ -144,6 +145,7 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         const auto pluginDir = ThisModuleDirectory();   // Data\F4SE\Plugins
         atlas::f4se::PluginSettings settings;
         settings.addressDirectory = pluginDir / "AtlasDiagnostics" / "addresses";
+        settings.signatureDirectory = pluginDir / "AtlasDiagnostics" / "signatures";
         settings.dataDirectory = pluginDir.parent_path().parent_path();   // Data
         if (const auto local = KnownFolder(FOLDERID_LocalAppData); !local.empty())
             settings.loadOrderFile = local / "Fallout4" / "plugins.txt";

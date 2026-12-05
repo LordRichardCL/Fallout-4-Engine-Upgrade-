@@ -67,7 +67,9 @@ if(WIN32)
     # Ship the address database beside the DLL, exactly as it is laid out in Data\F4SE\Plugins.
     add_custom_command(TARGET AtlasDiagnostics POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data/addresses
-                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/addresses)
+                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/addresses
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data/signatures
+                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/signatures)
 
     add_executable(f4se-host tools/f4se-host/main.cpp)
     target_include_directories(f4se-host PRIVATE f4se/include)

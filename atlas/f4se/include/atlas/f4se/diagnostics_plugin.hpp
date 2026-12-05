@@ -10,6 +10,7 @@
 // This file is portable so the logic is unit-tested on any OS; the Windows DLL (dll_main.cpp) is a thin shell.
 
 #include "atlas/core/address_db.hpp"
+#include "atlas/core/signatures.hpp"
 #include "atlas/f4se/address_probe.hpp"
 #include "atlas/diagnostics/diagnostics.hpp"
 #include "atlas/f4se/f4se_abi.hpp"
@@ -31,6 +32,7 @@ namespace atlas::f4se
     {
         diagnostics::Config diagnostics = DefaultDiagnostics();
         std::filesystem::path addressDirectory;   ///< holds <runtime>.tsv files
+        std::filesystem::path signatureDirectory; ///< holds <runtime>.tsv signature files; optional
         std::filesystem::path loadOrderFile;      ///< plugins.txt; empty = skip the comparison
         std::filesystem::path dataDirectory;      ///< game Data folder, for plugin headers
         bool observeLoadedFiles = true;
@@ -92,6 +94,7 @@ namespace atlas::f4se
         PluginSettings m_settings;
         HostServices m_host;
         core::AddressDatabase m_addresses;
+        core::SignatureDatabase m_signatures;
         std::optional<core::RuntimeVersion> m_runtime;
         PluginHandle m_handle = kPluginHandle_Invalid;
         int m_observations = 0;

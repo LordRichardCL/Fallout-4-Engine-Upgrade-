@@ -167,6 +167,19 @@ namespace atlas::f4se
         if (!m_host.executableSha256.empty())
             m_log->Emit(Channel::Runtime, "Executable", { { "Path", m_host.executablePath }, { "SHA-256", m_host.executableSha256 } });
 
+        if (!m_settings.signatureDirectory.empty())
+        {
+            const auto sigFile = m_settings.signatureDirectory / (m_runtime->ToString() + ".tsv");
+            std::vector<std::string> sigErrors;
+            if (std::filesystem::exists(sigFile, ec))
+            {
+                if (m_signatures.LoadFile(sigFile, sigErrors))
+                    m_log->Emit(Channel::Runtime, "Signature database loaded", { { "File", sigFile.filename().string() } });
+                else
+                    for (const auto& e : sigErrors) m_log->Emit(Channel::Runtime, "Signature database error", { { "Detail", e } });
+            }
+        }
+
         m_handle = f4se->GetPluginHandle ? f4se->GetPluginHandle() : kPluginHandle_Invalid;
         auto* messaging = f4se->QueryInterface ? static_cast<F4SEMessagingInterface*>(f4se->QueryInterface(kInterface_Messaging)) : nullptr;
         if (!messaging || !messaging->RegisterListener || !listener)
@@ -258,6 +271,20 @@ namespace atlas::f4se
             {
                 if (gameDataReady) continue;   // code does not change; probed once at startup
                 r = ProbeFunction(*m_host.memory, m_host.imageBase, image, entry);
+                // A recorded signature must still match: a mismatch means a different build or code already patched.
+                if (const auto* sig = m_signatures.Find(*m_runtime, entry.id))
+                {
+                    std::vector<std::uint8_t> bytes(sig->pattern.Size());
+                    const bool readable = m_host.memory->Read(m_host.imageBase + entry.rva, bytes.data(), bytes.size());
+                    const auto check = readable ? m_signatures.Check(*m_runtime, entry.id, entry.rva, bytes) : core::SignatureCheck::TooFewBytes;
+                    r.facts.emplace_back("Signature", core::ToString(check));
+                    if (check != core::SignatureCheck::Match && r.verdict == ProbeVerdict::Consistent)
+                    {
+                        r.verdict = ProbeVerdict::Inconsistent;
+                        r.reason = std::string("the recorded signature does not match (") + core::ToString(check) +
+                                   "): a different build, or code already patched by another mod";
+                    }
+                }
             }
             else if (entry.kind == "global")
                 r = ProbeGlobal(*m_host.memory, m_host.imageBase, image, entry, gameDataReady, entry.id == kDataHandlerId);
