@@ -100,7 +100,7 @@ int wmain(int argc, wchar_t** argv)
         "[ATLAS] [PluginIndexing] Engine read refused by the address database | Address: TESDataHandler::Singleton",
         // The probe runs against the HOST's own image here (f4se-host.exe, not Fallout4.exe): only check that it ran
         // through the real ReadProcessMemory reader without faulting. Its verdicts are meaningless for this host.
-        "[ATLAS] [Runtime] Address probe image | TimeDateStamp:",
+        "[ATLAS] [Runtime] Address probe image | Base: 0x",
         "[ATLAS] [Runtime] Address probe | Stage: PostPostLoad | Id: TESForm::LookupByID | Kind: function | RVA: 0x00152C90",
         "[ATLAS] [Runtime] Address probe summary | Stage: PostPostLoad",
         "[ATLAS] [Runtime] Address probe summary | Stage: GameDataReady",
