@@ -164,6 +164,9 @@ namespace atlas::f4se
             m_log->Emit(Channel::Runtime, "Address database loaded", { { "File", file.filename().string() },
                                                                       { "Entries", std::to_string(m_addresses.Entries().size()) } });
 
+        if (!m_host.executableSha256.empty())
+            m_log->Emit(Channel::Runtime, "Executable", { { "Path", m_host.executablePath }, { "SHA-256", m_host.executableSha256 } });
+
         m_handle = f4se->GetPluginHandle ? f4se->GetPluginHandle() : kPluginHandle_Invalid;
         auto* messaging = f4se->QueryInterface ? static_cast<F4SEMessagingInterface*>(f4se->QueryInterface(kInterface_Messaging)) : nullptr;
         if (!messaging || !messaging->RegisterListener || !listener)
@@ -270,6 +273,19 @@ namespace atlas::f4se
                 m_log->Emit(Channel::Runtime, "Address probe detail", { { "Id", r.id }, { name, value } });
             m_probeResults.push_back(std::move(r));
         }
+        // Controls: rejected function addresses, probed the same way. A probe that can say INCONSISTENT for addresses
+        // already shown to be wrong is more convincing when it says consistent. Logged only; rejected entries stay
+        // unresolvable through the database for every purpose.
+        if (!gameDataReady)
+            for (const auto& entry : m_addresses.Entries())
+            {
+                if (entry.runtime != *m_runtime || entry.status != core::AddressStatus::Rejected || entry.kind != "function") continue;
+                const auto c = ProbeFunction(*m_host.memory, m_host.imageBase, image, entry, 16);
+                m_log->Emit(Channel::Runtime, "Address probe control (rejected address)",
+                            { { "Id", c.id }, { "RVA", diagnostics::Hex8(static_cast<std::uint32_t>(c.rva)) },
+                              { "Verdict", ToString(c.verdict) }, { "Reason", c.reason } });
+            }
+
         m_log->Emit(Channel::Runtime, "Address probe summary", { { "Stage", stage },
                                                                 { "Consistent", std::to_string(counts[0]) },
                                                                 { "Inconsistent", std::to_string(counts[1]) },

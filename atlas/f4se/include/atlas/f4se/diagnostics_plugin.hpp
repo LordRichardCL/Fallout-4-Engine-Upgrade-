@@ -47,6 +47,8 @@ namespace atlas::f4se
     {
         const pluginmanager::MemoryReader* memory = nullptr;   ///< nullptr = no engine reads at all
         std::uint64_t imageBase = 0;                            ///< base of Fallout4.exe in memory
+        std::string executablePath;                             ///< logged with its hash so the run is tied to a FERS profile
+        std::string executableSha256;                           ///< uppercase hex of the file on disk; empty = unavailable
     };
 
     [[nodiscard]] core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept;

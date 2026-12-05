@@ -62,7 +62,7 @@ target_compile_definitions(test_core PRIVATE ATLAS_DATA_DIR="${CMAKE_CURRENT_SOU
 # Windows only: the F4SE plugin DLL and the fake-F4SE host that smoke-tests it in CI.
 if(WIN32)
     add_library(AtlasDiagnostics SHARED f4se/src/dll_main.cpp)
-    target_link_libraries(AtlasDiagnostics PRIVATE atlas_f4se shell32 ole32)
+    target_link_libraries(AtlasDiagnostics PRIVATE atlas_f4se shell32 ole32 bcrypt)
     set_target_properties(AtlasDiagnostics PROPERTIES PREFIX "")   # MinGW would add "lib"
     # Ship the address database beside the DLL, exactly as it is laid out in Data\F4SE\Plugins.
     add_custom_command(TARGET AtlasDiagnostics POST_BUILD

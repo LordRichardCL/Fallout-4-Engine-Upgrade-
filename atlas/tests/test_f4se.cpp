@@ -329,7 +329,7 @@ namespace
         f4se::PluginSettings settings;
         settings.addressDirectory = AddressDir(status, rows);
         settings.probeAddresses = probe;
-        CHECK(plugin.Load(&iface, settings, { &memory, 0x140000000 }, &Forward));
+        CHECK(plugin.Load(&iface, settings, { &memory, 0x140000000, "C:\\Game\\Fallout4.exe", "55F57947DB9E" }, &Forward));
         Send(f4se::F4SEMessagingInterface::kMessage_PostLoad);
         Send(f4se::F4SEMessagingInterface::kMessage_PostPostLoad);
         Send(f4se::F4SEMessagingInterface::kMessage_GameDataReady, nullptr, 1);                         // false
@@ -388,7 +388,10 @@ TEST_CASE("plugin: probe collects evidence for documented addresses but never en
     CHECK(Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: inconclusive"));
     CHECK(Contains(r.lines, "Address probe | Stage: GameDataReady | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: consistent"));
     CHECK(Contains(r.lines, "Address probe summary | Stage: GameDataReady | Consistent: 1 | Inconsistent: 0 | Inconclusive: 0"));
-    CHECK(!Contains(r.lines, "Old::Wrong"));
+    CHECK(Contains(r.lines, "Executable | Path: C:\\Game\\Fallout4.exe | SHA-256: 55F57947DB9E"));
+    // Rejected addresses are probed only as controls, never as entries, and stay unresolvable.
+    CHECK(Contains(r.lines, "Address probe control (rejected address) | Id: Old::Wrong | RVA: 0x00002010 | Verdict: INCONSISTENT"));
+    CHECK(!Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: Old::Wrong"));
     CHECK(!Contains(r.lines, "Observed loaded files"));
 }
 

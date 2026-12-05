@@ -5,19 +5,22 @@
 //           Data\F4SE\Plugins\AtlasDiagnostics\addresses\*.tsv  (atlas/data/addresses)
 // Log:      Documents\My Games\Fallout4\F4SE\AtlasDiagnostics.log  (override: ATLAS_DIAGNOSTICS_LOG)
 //
-// Passive: no hooks, no writes to game memory, no save-file access. No exception ever crosses into F4SE.
+// Passive: no hooks, no writes to game memory, no save-file access. Reads Fallout4.exe from disk once to hash it. No exception ever crosses into F4SE.
 
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <bcrypt.h>
 #include <shlobj.h>
 
 #include "atlas/f4se/diagnostics_plugin.hpp"
 
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <vector>
 
 namespace
 {
@@ -60,6 +63,46 @@ namespace
         const DWORD n = GetEnvironmentVariableW(L"ATLAS_DIAGNOSTICS_LOG", overridePath, static_cast<DWORD>(std::size(overridePath)));
         if (n > 0 && n < std::size(overridePath)) return overridePath;
         return KnownFolder(FOLDERID_Documents) / "My Games" / "Fallout4" / "F4SE" / "AtlasDiagnostics.log";
+    }
+
+    /// SHA-256 of a file (uppercase hex), read-only through CNG. Empty on any failure.
+    std::string Sha256OfFile(const std::filesystem::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return {};
+        BCRYPT_ALG_HANDLE alg = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        std::string result;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+            BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0)
+        {
+            std::vector<char> buffer(1 << 20);
+            bool ok = true;
+            while (ok && in)
+            {
+                in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto n = static_cast<ULONG>(in.gcount());
+                if (n > 0) ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), n, 0) == 0;
+            }
+            UCHAR digest[32] = {};
+            if (ok && BCryptFinishHash(hash, digest, sizeof digest, 0) == 0)
+                for (UCHAR b : digest)
+                {
+                    char hex[3];
+                    std::snprintf(hex, sizeof hex, "%02X", b);
+                    result += hex;
+                }
+        }
+        if (hash) BCryptDestroyHash(hash);
+        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        return result;
+    }
+
+    std::filesystem::path HostExecutable()
+    {
+        wchar_t path[MAX_PATH * 4] = {};
+        GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+        return path;
     }
 
     std::unique_ptr<f4se::DiagnosticsPlugin> g_plugin;
@@ -116,6 +159,9 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         atlas::f4se::HostServices host;
         host.memory = &g_memory;
         host.imageBase = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+        const auto exe = HostExecutable();
+        host.executablePath = exe.string();
+        host.executableSha256 = Sha256OfFile(exe);   // ~0.2 s for Fallout4.exe; ties this log to the FERS profile
         auto& plugin = Plugin();
         const bool ok = plugin.Load(f4se, std::move(settings), host, &OnF4seMessage);
         for (const auto& w : warnings) plugin.Log().Emit(atlas::diagnostics::Channel::Runtime, "INI warning", { { "Detail", w } });

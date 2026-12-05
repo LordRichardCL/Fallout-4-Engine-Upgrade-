@@ -68,6 +68,8 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
    - `Address probe image`: the `TimeDateStamp`, `SizeOfImage` and number of exception entries, and whether a SteamStub `.bind` section is present;
    - one `Address probe` line per entry and stage, with its `Verdict` and `Reason`, followed by its `Address probe detail` lines;
    - the two `Address probe summary` lines (`PostPostLoad`, `GameDataReady`).
+   - the `Executable` line: its SHA-256 must equal the FERS profile's, otherwise the run is evidence for a different file;
+   - the `Address probe control (rejected address)` lines. A probe that is working reports the rejected addresses as INCONSISTENT or inconclusive; a `consistent` control needs investigating before any promotion.
 4. Expected for a correct database:
    - `TESForm::LookupByID` is `consistent` at `PostPostLoad`;
    - `TESDataHandler::Singleton` is `inconclusive` at `PostPostLoad` (it is checked again later), then `consistent` at `GameDataReady`, with `Fallout4.esm` first. `Points to` may be the heap or the image's own data; neither is judged (RL-0012).
