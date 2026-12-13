@@ -33,9 +33,9 @@ A `documented` address with *medium* confidence means a trusted secondary source
 | Identifier | `TESDataHandler::Singleton` |
 | Runtime | 1.10.163.0 |
 | RVA | `0x058CF080` (pointer to `TESDataHandler*`) |
-| Status / confidence | **documented** / medium |
+| Status / confidence | **located** / high |
 | Source | F4SE v0.6.23 `f4se/GameData.cpp:4` (F4SE signature reference `856197F1…3588+305`) |
-| Verification method | In-game probe, RL-0012. The value is null at PostPostLoad and `0x00007FF6A63B0B00` (inside the image) at GameDataReady. The content checks are pending a rerun with the fixed probe |
+| Verification method | **Located** (RL-0013) by the in-game probe on exe SHA-256 `55F57947DB9E…`. The pointer is null at PostPostLoad and set at GameDataReady to the statically stored object at RVA `0x058D0B00` (`.data`). That object's plugin arrays read 218 full and 733 light plugins, all consistent, with `Fallout4.esm` first |
 
 ## Rejected addresses (never use)
 

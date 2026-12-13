@@ -30,10 +30,10 @@ Offsets are hexadecimal, relative to the start of the object.
 ### TESFile (F4SE: `ModInfo`), size 0x3C0 (CL)
 | Offset | Field | Type | Status | Sources | Atlas relevance |
 |---|---|---|---|---|---|
-| 0x070 | `name` / file name | `char[MAX_PATH]` | corroborated | F4SE `GameData.h:39`; CL | identity by name |
+| 0x070 | `name` / file name | `char[MAX_PATH]` | corroborated; **observed consistent in-game** (RL-0013) | F4SE `GameData.h:39`; CL | identity by name |
 | 0x334 | `recordFlags` | `uint32` (ESM `0x1`, Active `0x8`, Localized `0x80`, **ESL `0x200`**) | corroborated | F4SE `GameData.h:49-59,102` (`STATIC_ASSERT` 0x334) | light classification |
-| 0x370 | `modIndex` / `compileIndex` | **`uint8`** | corroborated | F4SE `GameData.h:68`; CL `TESFile.h:130` | **8-bit runtime full index** |
-| 0x372 | `lightIndex` / `smallFileCompileIndex` | `uint16` | corroborated | F4SE `GameData.h:70`; CL `TESFile.h:131` | light index has 16 bits of storage but only 12 bits are usable in a FormID |
+| 0x370 | `modIndex` / `compileIndex` | **`uint8`** | corroborated; **observed consistent in-game** (RL-0013) | F4SE `GameData.h:68`; CL `TESFile.h:130` | **8-bit runtime full index** |
+| 0x372 | `lightIndex` / `smallFileCompileIndex` | `uint16` | corroborated; **observed consistent in-game** (RL-0013) | F4SE `GameData.h:70`; CL `TESFile.h:131` | light index has 16 bits of storage but only 12 bits are usable in a FormID |
 
 `modIndex == 0xFF` means "not active" (F4SE `IsActive`). So `0xFF` is a sentinel both in FormIDs (runtime forms) and in `TESFile` (inactive).
 
@@ -41,10 +41,13 @@ Offsets are hexadecimal, relative to the start of the object.
 | Offset | Field | Type | Status | Sources |
 |---|---|---|---|---|
 | 0xFB0 | `files` / `modList.modInfoList` | `BSSimpleList<TESFile*>` (all known files) | corroborated | F4SE `GameData.h:294`; CL `TESDataHandler.h:65` |
-| 0xFC0 | `compiledFileCollection.files` / `loadedMods` | `BSTArray<TESFile*>` (active full plugins, by index) | corroborated | F4SE `ModList` `+0x10`; CL `TESFileCollection` `+0x00` |
-| 0xFD8 | `compiledFileCollection.smallFiles` / `lightMods` | `BSTArray<TESFile*>` (active light plugins) | corroborated | F4SE `ModList` `+0x28`; CL `TESFileCollection` `+0x18` |
+| 0xFC0 | `compiledFileCollection.files` / `loadedMods` | `BSTArray<TESFile*>` (active full plugins, by index) | corroborated; **observed consistent in-game** (RL-0013) | F4SE `ModList` `+0x10`; CL `TESFileCollection` `+0x00` |
+| 0xFD8 | `compiledFileCollection.smallFiles` / `lightMods` | `BSTArray<TESFile*>` (active light plugins) | corroborated; **observed consistent in-game** (RL-0013) | F4SE `ModList` `+0x28`; CL `TESFileCollection` `+0x18` |
 | 0xFF0 | `modList.formMapping` | `BSTArray<uint32>`: **purpose unknown** | documented (F4SE only) | F4SE `GameData.h:110` |
-| — | singleton pointer RVA `0x058CF080` | `TESDataHandler*` | documented | F4SE `GameData.cpp:4` |
+| — | singleton pointer RVA `0x058CF080` | `TESDataHandler*` | **located** (RL-0013) | F4SE `GameData.cpp:4`; in-game probe |
+| — | the object itself | statically stored in `.data` at RVA `0x058D0B00` (1.10.163, exe `55F57947DB9E…`); the pointer is set during data loading | observed (RL-0013) | in-game probe |
+
+"Observed consistent in-game" means that in RL-0013, 218 full and 733 light plugins read through these offsets all had plausible names and indices equal to their array positions. That is strong evidence for the offsets, but it is not a behaviour test of the engine's use of them.
 
 The `BSTArray` element counts are 32-bit, so the arrays themselves are not 8-bit-limited. The limit is in the index fields and the FormID encoding (see `BOTTLENECKS.md`).
 

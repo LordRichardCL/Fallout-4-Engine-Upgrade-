@@ -53,7 +53,7 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
    - the lifecycle messages
    - `Engine read refused by the address database`
 4. That refusal is correct until A1 locates the singleton.
-5. Once a reviewed `located` row is merged, repeat with the controlled load orders from step 3 of §4.
+5. Once a reviewed `located` row is merged, repeat with the controlled load orders from step 3 of §4. Engine reads also require the running exe's SHA-256 to be listed in `atlas/data/addresses/<runtime>.executables.tsv`; the `Executable` line shows `Approved for engine reads: yes|no`.
 6. Every `Prediction mismatch` line is a research result. Record it; do not tune the model to hide it.
 
 ### 4.2 Address probe run (in-game evidence for `located`)
@@ -69,7 +69,7 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
    - one `Address probe` line per entry and stage, with its `Verdict` and `Reason`, followed by its `Address probe detail` lines;
    - the two `Address probe summary` lines (`PostPostLoad`, `GameDataReady`).
    - the `Executable` line: its SHA-256 must equal the FERS profile's, otherwise the run is evidence for a different file;
-   - the `Address probe control (rejected address)` lines. A probe that is working reports the rejected addresses as INCONSISTENT or inconclusive; a `consistent` control needs investigating before any promotion.
+   - the `Address probe control (rejected address)` lines. A probe that is working reports the rejected addresses as INCONSISTENT or inconclusive. A `consistent` control needs investigating before any promotion. In RL-0013, `0x003C2F70` is consistent because an engine function does start there; its rejection concerns identity, which the probe does not test.
 4. Expected for a correct database:
    - `TESForm::LookupByID` is `consistent` at `PostPostLoad`;
    - `TESDataHandler::Singleton` is `inconclusive` at `PostPostLoad` (it is checked again later), then `consistent` at `GameDataReady`, with `Fallout4.esm` first. `Points to` may be the heap or the image's own data; neither is judged (RL-0012).

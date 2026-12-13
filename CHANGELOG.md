@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.7: Data-handler singleton located; engine reads tied to the exact executable
+- **`TESDataHandler::Singleton` (1.10.163) is `located`** (RL-0013). In the running game the pointer is set at `GameDataReady` to the data handler, which is stored statically in the exe's `.data`. Its plugin arrays read 218 full and 733 light plugins, all consistent, starting with `Fallout4.esm`. The loaded-file observation and the `plugins.txt` comparison therefore run from the next game start.
+- **Engine reads need the exact exe.** AtlasDiagnostics reads engine memory only if the running `Fallout4.exe`'s SHA-256 is listed in `addresses\<runtime>.executables.tsv`. Today that is the Steam 1.10.163 exe `55F57947DB9E…`. Another store's or a patched exe with the same version number is refused. The `Executable` log line shows `Approved for engine reads: yes|no`. The read-only probe still runs on any exe.
+
 ## 0.8.6: Address probe fix; TESForm::LookupByID located
 - **Fix:** the probe marked `TESDataHandler::Singleton` INCONSISTENT because its value pointed into the game's own image instead of the heap. That rule was an unverified assumption. Where the object lives is now logged (`Points to`) but not judged; the loaded-file content checks decide. The probe also logs the image base.
 - **The log names the exact executable:** an `Executable` line gives the path and SHA-256 of the running game's exe, read from disk once at load. A probe run is now tied to its FERS profile without any manual step.
