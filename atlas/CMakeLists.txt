@@ -3,7 +3,7 @@ project(ProjectAtlas LANGUAGES CXX)
 
 # Project Atlas: research and (later) runtime extension framework for Fallout 4.
 # Every library here is dependency-free, portable C++20 and independently testable.
-# Nothing in this tree installs hooks or touches the game process.
+# Only AtlasDiagnostics.dll touches the game process; its one hook (A3 lookup trace) is opt-in and gated.
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ add_library(atlas_formid formid/src/formid.cpp)
 target_include_directories(atlas_formid PUBLIC formid/include)
 
 # Atlas.Core - runtime/version identification and the version-specific address database.
-add_library(atlas_core core/src/address_db.cpp core/src/runtime.cpp core/src/signatures.cpp core/src/hook_gate.cpp)
+add_library(atlas_core core/src/address_db.cpp core/src/runtime.cpp core/src/signatures.cpp core/src/hook_gate.cpp core/src/hook_site.cpp)
 target_include_directories(atlas_core PUBLIC core/include)
 
 # Atlas.Diagnostics - structured [ATLAS] logging with per-channel switches (no hooks).
@@ -41,7 +41,7 @@ target_include_directories(atlas_pluginmanager PUBLIC pluginmanager/include)
 target_link_libraries(atlas_pluginmanager PUBLIC atlas_research)
 
 # Atlas Diagnostics plugin core (milestone A2, passive: no hooks, no game-memory writes). Portable logic.
-add_library(atlas_f4se f4se/src/diagnostics_plugin.cpp f4se/src/address_probe.cpp)
+add_library(atlas_f4se f4se/src/diagnostics_plugin.cpp f4se/src/address_probe.cpp f4se/src/lookup_trace.cpp)
 target_include_directories(atlas_f4se PUBLIC f4se/include)
 target_link_libraries(atlas_f4se PUBLIC atlas_pluginmanager atlas_core atlas_diagnostics)
 
@@ -61,15 +61,27 @@ target_compile_definitions(test_core PRIVATE ATLAS_DATA_DIR="${CMAKE_CURRENT_SOU
 
 # Windows only: the F4SE plugin DLL and the fake-F4SE host that smoke-tests it in CI.
 if(WIN32)
+    # The real hook primitives (A3 lookup trace): allocate near, write stub, atomic entry swap, detour.
+    add_library(atlas_f4se_win STATIC f4se/src/win_trace_host.cpp)
+    target_link_libraries(atlas_f4se_win PUBLIC atlas_f4se)
+
     add_library(AtlasDiagnostics SHARED f4se/src/dll_main.cpp)
-    target_link_libraries(AtlasDiagnostics PRIVATE atlas_f4se shell32 ole32 bcrypt)
+    target_link_libraries(AtlasDiagnostics PRIVATE atlas_f4se atlas_f4se_win shell32 ole32 bcrypt)
     set_target_properties(AtlasDiagnostics PROPERTIES PREFIX "")   # MinGW would add "lib"
     # Ship the address database beside the DLL, exactly as it is laid out in Data\F4SE\Plugins.
     add_custom_command(TARGET AtlasDiagnostics POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data/addresses
                 $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/addresses
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data/signatures
-                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/signatures)
+                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/signatures
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data/hooksites
+                $<TARGET_FILE_DIR:AtlasDiagnostics>/AtlasDiagnostics/hooksites)
+
+    # Real patching on a synthetic function (never the game): install, pass-through, race, refusals.
+    add_executable(test_hook_win tests/test_hook_win.cpp)
+    target_include_directories(test_hook_win PRIVATE tests)
+    target_link_libraries(test_hook_win PRIVATE atlas_f4se_win)
+    add_test(NAME atlas.hook-win COMMAND test_hook_win)
 
     add_executable(f4se-host tools/f4se-host/main.cpp)
     target_include_directories(f4se-host PRIVATE f4se/include)

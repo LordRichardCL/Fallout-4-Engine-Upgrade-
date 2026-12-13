@@ -1,6 +1,13 @@
 # A3: read-only tracing hook on `TESForm::LookupByID`
 
-**Status: proposed (2026-12-13), not implemented. Needs the user's approval.**
+**Status: approved by the user on 2026-12-13 and implemented in 0.10.0. In-game runs (TESTING §4.4) pending.**
+
+- **Implementation:**
+  - `DiagnosticsPlugin::InstallLookupTrace` and `ReportLookupTrace` hold the gates and the summaries.
+  - `core::PlanEntryHook` with `data/hooksites/1.10.163.0.tsv` computes the bytes to write.
+  - `LookupTraceRecorder` holds the counters.
+  - `win_trace_host.cpp` does the near allocation, the atomic swap and the detour.
+- **Decisions (§7):** approved as written; use a copy of a save; keep the other F4SE plugins enabled and record them.
 
 This would be the first change Atlas makes to game code at runtime. Until now AtlasDiagnostics has only read memory, plus three guarded calls (RL-0015/RL-0016). Everything below is off unless `bTraceLookup=1`. With it off, no byte of the game is written.
 

@@ -31,6 +31,8 @@ namespace atlas::core
 
         [[nodiscard]] std::size_t Size() const noexcept { return m_bytes.size(); }
         [[nodiscard]] std::size_t Wildcards() const noexcept;
+        /// True if byte `i` is a wildcard or lies beyond the pattern (i.e. not pinned by it).
+        [[nodiscard]] bool IsWildcard(std::size_t i) const noexcept { return i >= m_bytes.size() || m_bytes[i] < 0; }
         [[nodiscard]] std::string ToString() const;
 
     private:

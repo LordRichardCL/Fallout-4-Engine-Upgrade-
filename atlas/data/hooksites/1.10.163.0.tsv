@@ -1,0 +1,8 @@
+# Project Atlas hook sites - Fallout 4 runtime 1.10.163.0. Version-specific; never shared between runtimes.
+# One row per function entry Atlas may patch. stolen_bytes are the WHOLE instructions (5 to 8 bytes) that the 5-byte
+# jump overwrites; they are copied unchanged into the trampoline, so they must be position-independent (no RIP-relative
+# operand, no branch). Instruction boundaries are reviewed here, never decoded at runtime.
+# The installer also requires: status 'verified', a matching signature that pins these bytes (no wildcards), and an
+# 8-byte-aligned entry (single atomic write). See docs/atlas/PROPOSAL_A3_LOOKUP_TRACING.md.
+runtime	id	rva	stolen_bytes	note
+1.10.163.0	TESForm::LookupByID	0x00152C90	48 89 5C 24 08	mov [rsp+8], rbx (REX.W 89 /r, ModRM 5C, SIB 24, disp8 08): one whole instruction, position-independent; next instruction at +5 (RL-0012 bytes)

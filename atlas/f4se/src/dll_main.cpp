@@ -4,10 +4,14 @@
 //           Data\F4SE\Plugins\AtlasDiagnostics.ini              (optional)
 //           Data\F4SE\Plugins\AtlasDiagnostics\addresses\*.tsv  (atlas/data/addresses)
 //           Data\F4SE\Plugins\AtlasDiagnostics\signatures\*.tsv (atlas/data/signatures)
+//           Data\F4SE\Plugins\AtlasDiagnostics\hooksites\*.tsv  (atlas/data/hooksites)
 // Log:      Documents\My Games\Fallout4\F4SE\AtlasDiagnostics.log  (override: ATLAS_DIAGNOSTICS_LOG)
 //
-// No hooks, no writes to game memory, no save-file access. Reads Fallout4.exe from disk once to hash it.
-// The only engine CALL is the opt-in lookup test (bVerifyLookup=1, gated; MSVC builds only, inside an SEH guard). No exception ever crosses into F4SE.
+// By default: no hooks, no writes to game memory, no save-file access. Reads Fallout4.exe from disk once to hash it.
+// Opt-in, gated, MSVC builds only:
+//   bVerifyLookup=1  three engine calls of TESForm::LookupByID inside an SEH guard;
+//   bTraceLookup=1   one read-only tracing hook on TESForm::LookupByID (win_trace_host.cpp; PROPOSAL_A3_LOOKUP_TRACING.md).
+// No save-file access in any mode. No exception ever crosses into F4SE.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -17,6 +21,7 @@
 #include <shlobj.h>
 
 #include "atlas/f4se/diagnostics_plugin.hpp"
+#include "atlas/f4se/win_trace_host.hpp"
 
 #include <cstdio>
 #include <fstream>
@@ -138,6 +143,13 @@ namespace
     GuardedLookupCaller g_lookupCaller;
 #endif
 
+    std::uint64_t Ticks()
+    {
+        LARGE_INTEGER t{};
+        QueryPerformanceCounter(&t);
+        return static_cast<std::uint64_t>(t.QuadPart);
+    }
+
     std::unique_ptr<f4se::DiagnosticsPlugin> g_plugin;
     ProcessMemoryReader g_memory;
 
@@ -178,6 +190,7 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         atlas::f4se::PluginSettings settings;
         settings.addressDirectory = pluginDir / "AtlasDiagnostics" / "addresses";
         settings.signatureDirectory = pluginDir / "AtlasDiagnostics" / "signatures";
+        settings.hookSiteDirectory = pluginDir / "AtlasDiagnostics" / "hooksites";
         settings.dataDirectory = pluginDir.parent_path().parent_path();   // Data
         settings.creationClubFile = settings.dataDirectory.parent_path() / "Fallout4.ccc";   // game folder
         if (const auto local = KnownFolder(FOLDERID_LocalAppData); !local.empty())
@@ -199,7 +212,12 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         host.executableSha256 = Sha256OfFile(exe);   // ~0.2 s for Fallout4.exe; ties this log to the FERS profile
 #if defined(_MSC_VER)
         host.lookup = &g_lookupCaller;   // used only if bVerifyLookup=1 and every gate passes
+        host.trace = &atlas::f4se::win::LookupTraceHost();   // used only if bTraceLookup=1 and every gate passes
 #endif
+        LARGE_INTEGER frequency{};
+        QueryPerformanceFrequency(&frequency);
+        host.ticks = &Ticks;
+        host.tickFrequency = static_cast<std::uint64_t>(frequency.QuadPart);
         auto& plugin = Plugin();
         const bool ok = plugin.Load(f4se, std::move(settings), host, &OnF4seMessage);
         for (const auto& w : warnings) plugin.Log().Emit(atlas::diagnostics::Channel::Runtime, "INI warning", { { "Detail", w } });

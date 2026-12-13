@@ -1,7 +1,9 @@
 #pragma once
-// Atlas Diagnostics plugin core (milestone A2): PASSIVE. It installs no hooks, writes no game memory and never
-// touches save files. It logs F4SE lifecycle messages and, once game data is ready, reads the engine's loaded-file
-// lists and compares them with the offline load-order projection.
+// Atlas Diagnostics plugin core. By default PASSIVE (milestone A2): it installs no hooks, writes no game memory and
+// never touches save files. It logs F4SE lifecycle messages and, once game data is ready, reads the engine's
+// loaded-file lists and compares them with the offline load-order projection.
+// Two opt-in exceptions, each fully gated: bVerifyLookup (three guarded engine calls) and bTraceLookup (milestone A3:
+// one read-only tracing hook on TESForm::LookupByID, docs/atlas/PROPOSAL_A3_LOOKUP_TRACING.md).
 //
 // Every engine read goes through atlas::core::AddressDatabase::Resolve(Purpose::Read), which refuses unless the
 // address entry for the EXACT running version is at least 'located', AND the running executable's SHA-256 must be
@@ -11,15 +13,18 @@
 // This file is portable so the logic is unit-tested on any OS; the Windows DLL (dll_main.cpp) is a thin shell.
 
 #include "atlas/core/address_db.hpp"
+#include "atlas/core/hook_site.hpp"
 #include "atlas/core/signatures.hpp"
 #include "atlas/f4se/address_probe.hpp"
 #include "atlas/diagnostics/diagnostics.hpp"
 #include "atlas/f4se/f4se_abi.hpp"
+#include "atlas/f4se/lookup_trace.hpp"
 #include "atlas/pluginmanager/observer.hpp"
 
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -39,6 +44,27 @@ namespace atlas::f4se
     public:
         virtual ~FormLookupCaller() = default;
         [[nodiscard]] virtual std::optional<std::uint64_t> Call(std::uint64_t address, std::uint32_t formId) const = 0;
+    };
+
+    /// What the Windows shell provides to install the A3 lookup trace. A build without it cannot patch anything.
+    class TraceHost
+    {
+    public:
+        virtual ~TraceHost() = default;
+        /// A committed, writable, 16-byte-aligned block of `size` bytes within rel32 range of `target`; 0 on failure.
+        virtual std::uint64_t AllocateNear(std::uint64_t target, std::size_t size) = 0;
+        /// Copies `bytes` to `address` (inside a block from AllocateNear) and makes it execute-read.
+        virtual bool WriteStub(std::uint64_t address, std::span<const std::uint8_t> bytes) = 0;
+        /// One aligned 8-byte compare-exchange in code: the page is writable only for this write, then its protection
+        /// is restored and the instruction cache flushed. False (and nothing written) if the word was not `expected`.
+        virtual bool PatchWord(std::uint64_t address, std::uint64_t expected, std::uint64_t replacement) = 0;
+        [[nodiscard]] virtual std::uint64_t DetourAddress() const = 0;
+        /// Where the detour finds the original function. Set before PatchWord, never changed afterwards.
+        virtual void SetTrampoline(std::uint64_t address) = 0;
+        [[nodiscard]] virtual LookupTraceRecorder& Recorder() = 0;
+        [[nodiscard]] virtual std::uint32_t CurrentThreadId() const = 0;
+        /// File name of the module containing `address`, or "" if none.
+        [[nodiscard]] virtual std::string ModuleOf(std::uint64_t address) const = 0;
     };
 
     /// One call of the lookup behaviour test (docs/atlas/PROPOSAL_LOOKUP_VERIFICATION.md).
@@ -65,10 +91,12 @@ namespace atlas::f4se
         bool observeLoadedFiles = true;
         bool probeAddresses = true;               ///< collect in-game evidence for documented addresses (read-only)
         bool verifyLookup = false;                ///< OPT-IN: call TESForm::LookupByID up to three times (gated)
+        bool traceLookup = false;                 ///< OPT-IN (A3): read-only tracing hook on TESForm::LookupByID (gated)
+        std::filesystem::path hookSiteDirectory;  ///< holds <runtime>.tsv hook sites; empty = no hooks possible
 
         /// Runtime and PluginIndexing on; everything else off.
         [[nodiscard]] static diagnostics::Config DefaultDiagnostics();
-        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup).
+        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup, bTraceLookup).
         void ApplyIni(const std::string& text, std::vector<std::string>& warnings);
     };
 
@@ -80,6 +108,9 @@ namespace atlas::f4se
         std::string executablePath;                             ///< logged with its hash so the run is tied to a FERS profile
         std::string executableSha256;                           ///< uppercase hex of the file on disk; empty = unavailable
         const FormLookupCaller* lookup = nullptr;               ///< nullptr = this build cannot call engine code
+        TraceHost* trace = nullptr;                             ///< nullptr = this build cannot install the lookup trace
+        std::uint64_t (*ticks)() = nullptr;                     ///< monotonic clock for the save-load timing; optional
+        std::uint64_t tickFrequency = 0;                        ///< ticks per second
     };
 
     [[nodiscard]] core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept;
@@ -121,12 +152,16 @@ namespace atlas::f4se
         [[nodiscard]] const std::vector<ProbeResult>& ProbeResults() const noexcept { return m_probeResults; }
         /// Calls made by the opt-in lookup test (empty unless it ran past every gate).
         [[nodiscard]] const std::vector<LookupCallResult>& LookupResults() const noexcept { return m_lookupResults; }
+        /// True once the A3 lookup trace hook is in place.
+        [[nodiscard]] bool LookupTraceInstalled() const noexcept { return m_traceInstalled; }
 
     private:
         void ObserveLoadedFiles(const char* trigger);
         [[nodiscard]] bool ExecutableApproved() const;
         void VerifyLookup();
         void ProbeAddresses(const char* stage, bool gameDataReady);
+        void InstallLookupTrace();
+        void ReportLookupTrace(const char* trigger);
 
         std::unique_ptr<diagnostics::Diagnostics> m_log;
         std::vector<std::shared_ptr<diagnostics::Sink>> m_sinks;
@@ -145,5 +180,14 @@ namespace atlas::f4se
         std::optional<std::uint32_t> m_observedFullCount;   ///< from a complete loaded-file observation
         bool m_lookupTested = false;
         std::vector<LookupCallResult> m_lookupResults;
+
+        core::HookSiteDatabase m_hookSites;
+        bool m_traceAttempted = false;
+        bool m_traceInstalled = false;
+        std::uint64_t m_traceEntry = 0;
+        std::uint64_t m_tracePatchedWord = 0;
+        std::uint32_t m_imageSize = 0;
+        std::vector<std::string> m_fullNames;    ///< loaded full plugins by compileIndex (last complete observation)
+        std::uint64_t m_loadStart = 0;           ///< ticks at PreLoadGame
     };
 }

@@ -1,5 +1,7 @@
 #include "atlas/f4se/diagnostics_plugin.hpp"
 
+#include "atlas/core/hook_gate.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -32,6 +34,18 @@ namespace atlas::f4se
             char buf[32];
             std::snprintf(buf, sizeof buf, "0x%016llX", static_cast<unsigned long long>(v));
             return buf;
+        }
+
+        std::string WordBytes(std::uint64_t word)
+        {
+            std::string out;
+            char buf[4];
+            for (int i = 0; i < 8; ++i)
+            {
+                std::snprintf(buf, sizeof buf, i ? " %02X" : "%02X", static_cast<unsigned>((word >> (8 * i)) & 0xFF));
+                out += buf;
+            }
+            return out;
         }
 
         const char* RuntimeType(UInt32 packed) noexcept
@@ -78,6 +92,11 @@ namespace atlas::f4se
             if (key == "bverifylookup" && eq != std::string::npos)
             {
                 verifyLookup = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
+                continue;
+            }
+            if (key == "btracelookup" && eq != std::string::npos)
+            {
+                traceLookup = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
                 continue;
             }
             if (key.size() > 1 && (key[0] == 'b' || key[0] == 'i')) anyChannel = true;
@@ -220,6 +239,20 @@ namespace atlas::f4se
             }
         }
 
+        if (!m_settings.hookSiteDirectory.empty())
+        {
+            const auto siteFile = m_settings.hookSiteDirectory / (m_runtime->ToString() + ".tsv");
+            std::vector<std::string> siteErrors;
+            if (std::filesystem::exists(siteFile, ec))
+            {
+                if (m_hookSites.LoadFile(siteFile, siteErrors))
+                    m_log->Emit(Channel::Runtime, "Hook site database loaded", { { "File", siteFile.filename().string() },
+                                                                                { "Entries", std::to_string(m_hookSites.Entries().size()) } });
+                else
+                    for (const auto& e : siteErrors) m_log->Emit(Channel::Runtime, "Hook site database error", { { "Detail", e } });
+            }
+        }
+
         m_handle = f4se->GetPluginHandle ? f4se->GetPluginHandle() : kPluginHandle_Invalid;
         auto* messaging = f4se->QueryInterface ? static_cast<F4SEMessagingInterface*>(f4se->QueryInterface(kInterface_Messaging)) : nullptr;
         if (!messaging || !messaging->RegisterListener || !listener)
@@ -260,6 +293,21 @@ namespace atlas::f4se
 
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_probedStartup)
             ProbeAddresses("PostPostLoad", false);
+        if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_traceAttempted)
+            InstallLookupTrace();
+
+        // Save-load timing (logged with the trace on or off, for the overhead comparison).
+        if (message->type == F4SEMessagingInterface::kMessage_PreLoadGame && m_host.ticks) m_loadStart = m_host.ticks();
+        if (message->type == F4SEMessagingInterface::kMessage_PostLoadGame && m_loadStart && m_host.ticks && m_host.tickFrequency)
+        {
+            const auto ms = (m_host.ticks() - m_loadStart) * 1000 / m_host.tickFrequency;
+            m_log->Emit(Channel::Runtime, "Save load time", { { "Milliseconds", std::to_string(ms) },
+                                                             { "Lookup trace", m_traceInstalled ? "on" : "off" } });
+            m_loadStart = 0;
+        }
+        if (message->type == F4SEMessagingInterface::kMessage_GameLoaded) ReportLookupTrace("GameLoaded");
+        if (message->type == F4SEMessagingInterface::kMessage_PostLoadGame) ReportLookupTrace("PostLoadGame");
+        if (message->type == F4SEMessagingInterface::kMessage_PreSaveGame) ReportLookupTrace("PreSaveGame");
 
         if (message->type == F4SEMessagingInterface::kMessage_GameDataReady)
         {
@@ -369,6 +417,7 @@ namespace atlas::f4se
 
         // Gates (PROPOSAL_LOOKUP_VERIFICATION.md section 2): every one must pass before any engine code runs.
         if (!m_host.lookup) return refuse("this build has no guarded caller");
+        if (m_traceInstalled) return refuse("the lookup trace hook is installed (bTraceLookup=1); run the test with bTraceLookup=0");
         if (!m_host.memory || m_host.imageBase == 0) return refuse("no memory reader");
         const auto resolved = m_addresses.Resolve(*m_runtime, kLookupId, core::Purpose::Call);
         if (!resolved.rva) return refuse(resolved.refusal);
@@ -478,7 +527,13 @@ namespace atlas::f4se
         }
         ++m_observations;
         const auto observed = pluginmanager::ReadLoadedFiles(*m_host.memory, dataHandler);
-        if (observed.Complete()) m_observedFullCount = static_cast<std::uint32_t>(observed.full.size());
+        if (observed.Complete())
+        {
+            m_observedFullCount = static_cast<std::uint32_t>(observed.full.size());
+            m_fullNames.assign(observed.full.size(), std::string());
+            for (const auto& f : observed.full)
+                if (f.compileIndex < m_fullNames.size()) m_fullNames[f.compileIndex] = f.name;
+        }
         m_log->Emit(Channel::PluginIndexing, "Observed loaded files", { { "Trigger", trigger },
                                                                        { "Full", std::to_string(observed.full.size()) },
                                                                        { "Light", std::to_string(observed.light.size()) },
@@ -516,5 +571,110 @@ namespace atlas::f4se
                                                                       { "Mismatches", std::to_string(comparison.mismatches) },
                                                                       { "Only predicted", std::to_string(comparison.onlyPredicted) },
                                                                       { "Only observed", std::to_string(comparison.onlyObserved) } });
+    }
+
+    void DiagnosticsPlugin::InstallLookupTrace()
+    {
+        m_traceAttempted = true;
+        if (!m_settings.traceLookup || !m_runtime) return;
+        auto refuse = [&](const std::string& why) { m_log->Emit(Channel::Runtime, "Lookup trace refused", { { "Reason", why } }); };
+
+        // Gates (PROPOSAL_A3_LOOKUP_TRACING.md section 3.1), in order. Nothing is written until every one has passed.
+        if (!m_host.trace) return refuse("this build has no hook installer");
+        if (!m_host.memory || m_host.imageBase == 0) return refuse("no memory reader");
+        if (!ExecutableApproved()) return refuse("the running executable is not one the address database was located against");
+        const auto resolved = m_addresses.Resolve(*m_runtime, kLookupId, core::Purpose::Hook);
+        if (!resolved.rva) return refuse(resolved.refusal);
+        const auto* sig = m_signatures.Find(*m_runtime, kLookupId);
+        if (!sig) return refuse("no signature recorded for " + std::string(kLookupId));
+        const std::uint64_t entry = m_host.imageBase + *resolved.rva;
+        std::vector<std::uint8_t> bytes(std::max<std::size_t>(sig->pattern.Size(), 8));
+        if (!m_host.memory->Read(entry, bytes.data(), bytes.size())) return refuse("bytes at the entry are unreadable");
+        const auto gate = core::EvaluateHook(m_addresses, m_signatures, *m_runtime, kLookupId, bytes);
+        if (!gate.allowed) return refuse("hook gate: " + gate.reason + " (another build, still-encrypted code, or another mod's hook)");
+        const auto* site = m_hookSites.Find(*m_runtime, kLookupId);
+        if (!site) return refuse("no reviewed hook site for " + std::string(kLookupId) + " on this runtime");
+        if (site->rva != *resolved.rva) return refuse("the hook site RVA differs from the address database");
+
+        auto& host = *m_host.trace;
+        const auto stub = host.AllocateNear(entry, core::kStubSize);
+        if (!stub) return refuse("no memory for the trampoline within rel32 range of the entry");
+        const auto plan = core::PlanEntryHook(*site, sig->pattern, entry, bytes, stub, host.DetourAddress());
+        if (!plan.ok) return refuse("patch plan: " + plan.refusal);
+        if (!host.WriteStub(stub, plan.stubBytes)) return refuse("the trampoline could not be written");
+
+        const auto image = ReadImage(*m_host.memory, m_host.imageBase);
+        if (image.valid) m_imageSize = image.sizeOfImage;
+        host.Recorder().SetMainThread(host.CurrentThreadId());
+        host.SetTrampoline(plan.trampoline);   // before the entry jump exists, so the detour can always reach the original
+        if (!host.PatchWord(entry, plan.originalWord, plan.patchedWord))
+            return refuse("the entry changed or could not be made writable; nothing was written");
+
+        m_traceInstalled = true;
+        m_traceEntry = entry;
+        m_tracePatchedWord = plan.patchedWord;
+        std::uint64_t readBack = 0;
+        const bool readOk = m_host.memory->Read(entry, &readBack, sizeof readBack);
+        m_log->Emit(Channel::Runtime, "Lookup trace installed", { { "Function", kLookupId },
+                                                                 { "RVA", diagnostics::Hex8(static_cast<std::uint32_t>(*resolved.rva)) },
+                                                                 { "Trampoline", HexAddress(plan.trampoline) },
+                                                                 { "Original bytes", WordBytes(plan.originalWord) },
+                                                                 { "Patched bytes", readOk ? WordBytes(readBack) : "unreadable" },
+                                                                 { "Read-back", readOk && readBack == plan.patchedWord ? "match" : "MISMATCH" },
+                                                                 { "Main thread", std::to_string(host.Recorder().MainThread()) },
+                                                                 { "Note", "arguments and results pass through unchanged; set bTraceLookup=0 and restart to remove" } });
+    }
+
+    void DiagnosticsPlugin::ReportLookupTrace(const char* trigger)
+    {
+        if (!m_traceInstalled || !m_host.trace) return;
+        auto& host = *m_host.trace;
+        const auto snap = host.Recorder().Take();
+        std::uint64_t word = 0;
+        const bool intact = m_host.memory && m_host.memory->Read(m_traceEntry, &word, sizeof word) && word == m_tracePatchedWord;
+        const auto n = [](std::uint64_t v) { return std::to_string(v); };
+
+        m_log->Emit(Channel::Runtime, "Lookup trace summary", { { "Trigger", trigger }, { "Calls", n(snap.Calls()) },
+                                                               { "Main thread", n(snap.mainThread) }, { "Other threads", n(snap.otherThreads) },
+                                                               { "Distinct callers", n(snap.callers.size()) },
+                                                               { "Caller overflow", n(snap.callerOverflow) },
+                                                               { "Entry intact", intact ? "yes" : "NO: overwritten since install; later counts are incomplete" },
+                                                               { "Reported on main thread", host.CurrentThreadId() == host.Recorder().MainThread() ? "yes" : "no" } });
+        m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full (00-FD)" }, { "Calls", n(snap.FullCalls()) }, { "Null", n(snap.FullNull()) } });
+        if (m_observedFullCount)
+            m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full, index >= loaded count " + diagnostics::Hex2(*m_observedFullCount) },
+                                                                 { "Calls", n(snap.AboveLoaded(*m_observedFullCount, false)) },
+                                                                 { "Null", n(snap.AboveLoaded(*m_observedFullCount, true)) } });
+        m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "light (FE)" }, { "Calls", n(snap.LightCalls()) }, { "Null", n(snap.LightNull()) } });
+        m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "runtime-created (FF)" }, { "Calls", n(snap.runtime) }, { "Null", n(snap.runtimeNull) } });
+
+        std::vector<std::size_t> order(kTraceFullIndices);
+        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return snap.full[a] > snap.full[b]; });
+        for (std::size_t k = 0; k < 10 && snap.full[order[k]] > 0; ++k)
+        {
+            const auto i = order[k];
+            m_log->Emit(Channel::Runtime, "Lookup trace index", { { "Index", diagnostics::Hex2(static_cast<std::uint32_t>(i)) },
+                                                                 { "Plugin", i < m_fullNames.size() && !m_fullNames[i].empty() ? m_fullNames[i] : "-" },
+                                                                 { "Calls", n(snap.full[i]) }, { "Null", n(snap.fullNull[i]) } });
+        }
+
+        const auto slash = m_host.executablePath.find_last_of("\\/");   // either separator, on any build OS
+        const std::string exeName = slash == std::string::npos ? m_host.executablePath : m_host.executablePath.substr(slash + 1);
+        for (std::size_t k = 0; k < 25 && k < snap.callers.size(); ++k)
+        {
+            const auto& c = snap.callers[k];
+            const bool inImage = m_imageSize && c.returnAddress >= m_host.imageBase && c.returnAddress < m_host.imageBase + m_imageSize;
+            if (inImage)
+                m_log->Emit(Channel::Runtime, "Lookup trace caller", { { "Rank", n(k + 1) }, { "Module", exeName.empty() ? "game exe" : exeName },
+                                                                      { "Return RVA", diagnostics::Hex8(static_cast<std::uint32_t>(c.returnAddress - m_host.imageBase)) },
+                                                                      { "Calls", n(c.calls) } });
+            else
+            {
+                const auto module = host.ModuleOf(c.returnAddress);
+                m_log->Emit(Channel::Runtime, "Lookup trace caller", { { "Rank", n(k + 1) }, { "Module", module.empty() ? "unknown" : module },
+                                                                      { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
+            }
+        }
     }
 }

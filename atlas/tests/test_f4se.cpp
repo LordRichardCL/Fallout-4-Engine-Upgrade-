@@ -5,7 +5,9 @@
 
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
 
 using namespace atlas;
 
@@ -650,6 +652,276 @@ TEST_CASE("plugin refuses the Creation Kit; settings and helpers")
     CHECK_EQ(withCc[3].name, std::string("ccbgsfo4001-pipboy(black).esl"));   // plugins.txt spelling kept...
     CHECK(withCc[3].active);                                                  // ...but always active
     CHECK_EQ(withCc[4].name, std::string("Mod.esp"));
+}
+
+// ---- A3 lookup trace (PROPOSAL_A3_LOOKUP_TRACING.md) ---------------------------------------------------------
+
+namespace
+{
+    // The entry bytes observed in-game at 0x00152C90 (RL-0012..RL-0016), placed at the fake image's 0x2000.
+    const std::uint8_t kPrologue[32] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B,
+                                         0xF9, 0x48, 0x8D, 0x0D, 0x88, 0x14, 0x78, 0x05, 0xE8, 0x83, 0xDC, 0x9B, 0x01, 0x48, 0x8B, 0x1D };
+    const std::string kPrologueSignature =
+        "48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 8B F9 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 1D";
+    constexpr std::uint64_t kEntry = kBase + 0x2000;
+    constexpr std::uint64_t kCallerInExe = kBase + 0x1234;
+    constexpr std::uint64_t kCallerElsewhere = 0x7FF0AAAA0000;
+
+    class FakeTraceHost final : public f4se::TraceHost
+    {
+    public:
+        explicit FakeTraceHost(FakeMemory& m) : memory(m) {}
+        std::uint64_t AllocateNear(std::uint64_t, std::size_t) override { ++allocations; return stub; }
+        bool WriteStub(std::uint64_t a, std::span<const std::uint8_t> b) override { memory.PutBytes(a, b.data(), b.size()); return true; }
+        bool PatchWord(std::uint64_t a, std::uint64_t expected, std::uint64_t replacement) override
+        {
+            ++patchAttempts;
+            std::uint64_t current = 0;
+            if (!memory.Read(a, &current, 8) || current != expected) return false;
+            memory.Put(a, replacement);
+            return true;
+        }
+        std::uint64_t DetourAddress() const override { return 0x7FF012340000; }
+        void SetTrampoline(std::uint64_t a) override { trampoline = a; }
+        f4se::LookupTraceRecorder& Recorder() override { return recorder; }
+        std::uint32_t CurrentThreadId() const override { return thread; }
+        std::string ModuleOf(std::uint64_t) const override { return "OtherMod.dll"; }
+
+        FakeMemory& memory;
+        std::uint64_t stub = 0x150000000;
+        std::uint64_t trampoline = 0;
+        std::uint32_t thread = 1;
+        int allocations = 0, patchAttempts = 0;
+        f4se::LookupTraceRecorder recorder;
+    };
+
+    std::uint64_t FakeTicks()
+    {
+        static std::uint64_t t = 0;
+        return t += 500;   // 500 ms per reading at 1,000 ticks per second
+    }
+
+    struct TraceSetup
+    {
+        bool trace = true;
+        bool verify = false;
+        bool approved = true;
+        bool withHost = true;
+        bool prologue = true;
+        std::string status = "verified";
+        std::string signature = kPrologueSignature;
+        std::string siteRow = "1.10.163.0\tTESForm::LookupByID\t0x00002000\t48 89 5C 24 08\ttest\n";
+        std::uint64_t stub = 0x150000000;
+    };
+
+    struct TraceRun
+    {
+        std::unique_ptr<FakeMemory> memory;
+        std::unique_ptr<FakeTraceHost> host;
+        std::vector<std::string> lines;
+        bool installed = false;
+        std::uint64_t originalWord = 0;
+    };
+
+    TraceRun RunTrace(const TraceSetup& setup, const std::function<void(FakeTraceHost&)>& during = {},
+                      const std::function<void(FakeMemory&)>& beforeSave = {})
+    {
+        TraceRun run;
+        run.memory = std::make_unique<FakeMemory>(SampleEngine());
+        auto& m = *run.memory;
+        PutImage(m);
+        if (setup.prologue) m.PutBytes(kEntry, kPrologue, sizeof kPrologue);
+        m.Read(kEntry, &run.originalWord, 8);
+        m.Put(kBase + 0x60100, kHandler);
+        run.host = std::make_unique<FakeTraceHost>(m);
+        run.host->stub = setup.stub;
+        FakeLookup lookup;
+        lookup.forms = { { 0x00000007, 0x50000000 } };
+
+        g_callbacks.clear();
+        auto sink = std::make_shared<diagnostics::MemorySink>();
+        f4se::DiagnosticsPlugin plugin({ sink });
+        g_current = &plugin;
+        f4se::F4SEInterface iface{ f4se::MakeExeVersion(0, 6, 23), f4se::kRuntime_1_10_163, 0, 0, &FakeQuery, &FakeHandle, nullptr };
+        f4se::PluginInfo info{};
+        CHECK(plugin.Query(&iface, &info));
+        f4se::PluginSettings settings;
+        const std::string rows =
+            "1.10.163.0\tTESForm::LookupByID\tfunction\t0x00002000\t" + setup.status + "\thigh\ttest\tRL-test\n"
+            "1.10.163.0\tTESDataHandler::Singleton\tglobal\t0x00060100\tlocated\thigh\ttest\t-\n";
+        settings.addressDirectory = AddressDir("trace" + setup.status, rows, setup.approved);
+        const auto dir = std::filesystem::temp_directory_path() / "atlas_f4se_trace";
+        settings.signatureDirectory = dir / "signatures";
+        settings.hookSiteDirectory = dir / "hooksites";
+        std::filesystem::create_directories(settings.signatureDirectory);
+        std::filesystem::create_directories(settings.hookSiteDirectory);
+        std::ofstream(settings.signatureDirectory / "1.10.163.0.tsv")
+            << "runtime\tid\trva\tpattern\tsource\n1.10.163.0\tTESForm::LookupByID\t0x00002000\t" << setup.signature << "\ttest\n";
+        std::ofstream(settings.hookSiteDirectory / "1.10.163.0.tsv") << "runtime\tid\trva\tstolen_bytes\tnote\n" << setup.siteRow;
+        settings.probeAddresses = false;
+        settings.traceLookup = setup.trace;
+        settings.verifyLookup = setup.verify;
+        f4se::HostServices host{ &m, kBase, "C:\\Game\\Fallout4.exe", kTestSha, &lookup };
+        if (setup.withHost) host.trace = run.host.get();
+        host.ticks = &FakeTicks;
+        host.tickFrequency = 1000;
+        CHECK(plugin.Load(&iface, settings, host, &Forward));
+
+        using M = f4se::F4SEMessagingInterface;
+        Send(M::kMessage_PostLoad);
+        Send(M::kMessage_PostPostLoad);
+        Send(M::kMessage_PostPostLoad);   // installs once only
+        Send(M::kMessage_GameDataReady, reinterpret_cast<void*>(std::uintptr_t{ 1 }), 1);
+        if (during) during(*run.host);
+        Send(M::kMessage_GameLoaded);
+        char save[] = "Test";
+        Send(M::kMessage_PreLoadGame, save, 4);
+        Send(M::kMessage_PostLoadGame, reinterpret_cast<void*>(std::uintptr_t{ 1 }), 1);
+        if (beforeSave) beforeSave(m);
+        Send(M::kMessage_PreSaveGame, save, 4);
+        g_current = nullptr;
+        run.lines = sink->Lines();
+        run.installed = plugin.LookupTraceInstalled();
+        return run;
+    }
+
+    std::uint64_t WordAt(FakeMemory& m, std::uint64_t a)
+    {
+        std::uint64_t w = 0;
+        m.Read(a, &w, 8);
+        return w;
+    }
+}
+
+TEST_CASE("lookup trace: off by default - nothing allocated or written")
+{
+    TraceSetup setup;
+    setup.trace = false;
+    auto r = RunTrace(setup);
+    CHECK(!r.installed);
+    CHECK_EQ(r.host->allocations, 0);
+    CHECK_EQ(r.host->patchAttempts, 0);
+    CHECK_EQ(WordAt(*r.memory, kEntry), r.originalWord);
+    for (const char* t : { "Lookup trace refused", "Lookup trace installed", "Lookup trace summary" }) CHECK(!Contains(r.lines, t));
+    CHECK(Contains(r.lines, "Save load time | Milliseconds: 500 | Lookup trace: off"));   // the comparison run   // the comparison run
+
+    f4se::PluginSettings s;
+    std::vector<std::string> w;
+    s.ApplyIni("bTraceLookup=true\n", w);
+    CHECK(!s.traceLookup);   // only an explicit 1 enables it
+    s.ApplyIni("bTraceLookup=1\n", w);
+    CHECK(s.traceLookup);
+}
+
+TEST_CASE("lookup trace: every gate refuses before anything is written")
+{
+    struct Gate { TraceSetup setup; const char* reason; };
+    std::vector<Gate> gates;
+    auto add = [&](auto change, const char* reason) { TraceSetup s; change(s); gates.push_back({ s, reason }); };
+    add([](TraceSetup& s) { s.withHost = false; }, "this build has no hook installer");
+    add([](TraceSetup& s) { s.approved = false; }, "not one the address database was located against");
+    add([](TraceSetup& s) { s.status = "located"; }, "purpose 'hook' requires verified");
+    add([](TraceSetup& s) { s.prologue = false; }, "hook gate: signature: mismatch");   // other build / another mod's hook
+    add([](TraceSetup& s) { s.siteRow = ""; }, "no reviewed hook site");
+    add([](TraceSetup& s) { s.siteRow = "1.10.163.0\tTESForm::LookupByID\t0x00002008\t48 89 5C 24 08\ttest\n"; }, "hook site RVA differs");
+    add([](TraceSetup& s) { s.siteRow = "1.10.163.0\tTESForm::LookupByID\t0x00002000\t48 89 5C 24 09\ttest\n"; }, "differ from the reviewed stolen bytes");
+    add([](TraceSetup& s) { s.signature = "48 ?? 5C 24 08 48 89 74"; }, "does not pin stolen byte +1");
+    add([](TraceSetup& s) { s.stub = 0; }, "no memory for the trampoline");
+    add([](TraceSetup& s) { s.stub = kEntry + 0x90000000ull; }, "out of rel32 range");
+    for (const auto& g : gates)
+    {
+        auto r = RunTrace(g.setup);
+        CHECK(!r.installed);
+        CHECK_EQ(r.host->patchAttempts, 0);
+        CHECK_EQ(WordAt(*r.memory, kEntry), r.originalWord);
+        CHECK(Contains(r.lines, "Lookup trace refused | Reason: "));
+        CHECK(Contains(r.lines, g.reason));
+        if (!Contains(r.lines, g.reason)) std::printf("    expected reason: %s\n", g.reason);
+        CHECK(!Contains(r.lines, "Lookup trace installed"));
+        CHECK(!Contains(r.lines, "Lookup trace summary"));
+    }
+}
+
+TEST_CASE("lookup trace: installs once, patches exactly the planned word, reports every bucket and caller")
+{
+    auto r = RunTrace(TraceSetup{}, [](FakeTraceHost& h) {
+        auto& rec = h.recorder;
+        for (int i = 0; i < 3; ++i) rec.Record(0x00000007, true, kCallerInExe, 1);
+        rec.Record(0x01000800, false, kCallerInExe, 2);       // A.esp, missing form, another thread
+        rec.Record(0x05000001, false, kCallerElsewhere, 1);   // above the 2 loaded full plugins
+        rec.Record(0xFE000123, true, kCallerInExe, 1);        // light FE:000
+        rec.Record(0xFF000001, false, kCallerElsewhere, 1);   // runtime-created
+    });
+    CHECK(r.installed);
+    CHECK_EQ(r.host->allocations, 1);
+    CHECK_EQ(r.host->patchAttempts, 1);
+    // E9 rel32(stub - (entry + 5)), then the original bytes +5..+7 (48 89 74).
+    const auto rel = static_cast<std::uint32_t>(0x150000000ull - (kEntry + 5));
+    const std::uint64_t expected = 0xE9ull | (static_cast<std::uint64_t>(rel) << 8) | (0x48ull << 40) | (0x89ull << 48) | (0x74ull << 56);
+    CHECK_EQ(WordAt(*r.memory, kEntry), expected);
+    CHECK_EQ(r.host->trampoline, 0x150000010ull);
+    std::uint8_t stolen[5] = {};
+    CHECK(r.memory->Read(0x150000010, stolen, 5));
+    CHECK(std::memcmp(stolen, kPrologue, 5) == 0);
+    CHECK(Contains(r.lines, "Hook site database loaded | File: 1.10.163.0.tsv | Entries: 1"));
+    CHECK(Contains(r.lines, "Lookup trace installed | Function: TESForm::LookupByID | RVA: 0x00002000 | Trampoline: 0x0000000150000010 | Original bytes: 48 89 5C 24 08 48 89 74 | Patched bytes: E9"));
+    CHECK(Contains(r.lines, "| Read-back: match | Main thread: 1 |"));
+
+    CHECK(Contains(r.lines, "Lookup trace summary | Trigger: GameLoaded | Calls: 7 | Main thread: 6 | Other threads: 1 | Distinct callers: 2 | Caller overflow: 0 | Entry intact: yes | Reported on main thread: yes"));
+    CHECK(Contains(r.lines, "Lookup trace summary | Trigger: PostLoadGame"));
+    CHECK(Contains(r.lines, "Lookup trace summary | Trigger: PreSaveGame"));
+    CHECK(Contains(r.lines, "Lookup trace space | Space: full (00-FD) | Calls: 5 | Null: 2"));
+    CHECK(Contains(r.lines, "Lookup trace space | Space: full, index >= loaded count 0x02 | Calls: 1 | Null: 1"));
+    CHECK(Contains(r.lines, "Lookup trace space | Space: light (FE) | Calls: 1 | Null: 0"));
+    CHECK(Contains(r.lines, "Lookup trace space | Space: runtime-created (FF) | Calls: 1 | Null: 1"));
+    CHECK(Contains(r.lines, "Lookup trace index | Index: 0x00 | Plugin: Fallout4.esm | Calls: 3 | Null: 0"));
+    CHECK(Contains(r.lines, "Lookup trace index | Index: 0x01 | Plugin: A.esp | Calls: 1 | Null: 1"));
+    CHECK(Contains(r.lines, "Lookup trace index | Index: 0x05 | Plugin: - | Calls: 1 | Null: 1"));
+    CHECK(Contains(r.lines, "Lookup trace caller | Rank: 1 | Module: Fallout4.exe | Return RVA: 0x00001234 | Calls: 5"));
+    CHECK(Contains(r.lines, "Lookup trace caller | Rank: 2 | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 2"));
+    CHECK(Contains(r.lines, "Save load time | Milliseconds: 500 | Lookup trace: on"));
+}
+
+TEST_CASE("lookup trace: an entry overwritten after install is reported, and the lookup test steps aside")
+{
+    TraceSetup setup;
+    setup.verify = true;
+    auto r = RunTrace(setup, {}, [](FakeMemory& m) { m.Put(kEntry, std::uint64_t{ 0x9090909090909090ull }); });
+    CHECK(r.installed);
+    CHECK(Contains(r.lines, "Lookup trace summary | Trigger: PostLoadGame | Calls: 0"));
+    CHECK(Contains(r.lines, "| Entry intact: yes |"));
+    CHECK(Contains(r.lines, "Entry intact: NO: overwritten since install; later counts are incomplete"));
+    CHECK(Contains(r.lines, "Lookup test refused | Reason: the lookup trace hook is installed"));
+    CHECK(!Contains(r.lines, "about to call"));
+}
+
+TEST_CASE("lookup trace recorder: buckets, null counts, threads, caller table overflow")
+{
+    auto rec = std::make_unique<f4se::LookupTraceRecorder>();
+    rec->SetMainThread(7);
+    rec->Record(0x00000014, true, 0x1000, 7);
+    rec->Record(0xFD000001, false, 0x1000, 8);
+    rec->Record(0xFEFFF001, false, 0x2000, 7);   // light index 0xFFF
+    rec->Record(0xFF123456, true, 0, 7);         // no caller recorded for a null return address
+    auto s = rec->Take();
+    CHECK_EQ(s.Calls(), 4u);
+    CHECK_EQ(s.mainThread, 3u);
+    CHECK_EQ(s.otherThreads, 1u);
+    CHECK_EQ(s.full[0x00], 1u);
+    CHECK_EQ(s.fullNull[0xFD], 1u);
+    CHECK_EQ(s.light[0xFFF], 1u);
+    CHECK_EQ(s.LightNull(), 1u);
+    CHECK_EQ(s.runtime, 1u);
+    CHECK_EQ(s.AboveLoaded(0xFD, false), 1u);
+    CHECK_EQ(s.AboveLoaded(0xFE, false), 0u);
+    CHECK_EQ(s.callers.size(), 2u);
+    CHECK(s.callers[0].returnAddress == 0x1000 && s.callers[0].calls == 2);
+
+    for (std::uint64_t i = 1; i <= 2 * f4se::kTraceCallerSlots; ++i) rec->Record(1, true, 0x10000 + i * 16, 7);
+    s = rec->Take();
+    CHECK(s.callerOverflow > 0);
+    CHECK(s.callers.size() <= f4se::kTraceCallerSlots);
+    CHECK_EQ(s.callers.size() + s.callerOverflow, 2 + 2 * f4se::kTraceCallerSlots);
 }
 
 TEST_MAIN("f4se")

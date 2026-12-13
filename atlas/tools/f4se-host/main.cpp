@@ -59,13 +59,13 @@ int wmain(int argc, wchar_t** argv)
     SetEnvironmentVariableW(L"ATLAS_DIAGNOSTICS_LOG", argv[2]);
     DeleteFileW(argv[2]);
 
-    // Turn the opt-in lookup test ON for this run: it must still refuse, because the host is not an approved
-    // Fallout4.exe, and it must never reach "about to call".
+    // Turn the opt-in lookup test and the A3 lookup trace ON for this run: both must still refuse, because the host is
+    // not an approved Fallout4.exe. It must never reach "about to call", and nothing may be patched.
     std::wstring ini = argv[1];
     ini = ini.substr(0, ini.find_last_of(L"\\/") + 1) + L"AtlasDiagnostics.ini";
     {
         std::ofstream out(ini.c_str());
-        out << "[Diagnostics]\nbRuntime=1\nbPluginIndexing=1\nbVerifyLookup=1\n";
+        out << "[Diagnostics]\nbRuntime=1\nbPluginIndexing=1\nbVerifyLookup=1\nbTraceLookup=1\n";
     }
 
     HMODULE dll = LoadLibraryW(argv[1]);
@@ -104,6 +104,7 @@ int wmain(int argc, wchar_t** argv)
         "[ATLAS] [Runtime] Query | Runtime: 1.10.163.0",
         "[ATLAS] [Runtime] Address database loaded | File: 1.10.163.0.tsv",
         "[ATLAS] [Runtime] Signature database loaded | File: 1.10.163.0.tsv",
+        "[ATLAS] [Runtime] Hook site database loaded | File: 1.10.163.0.tsv",
         "[ATLAS] [Runtime] Listening for F4SE messages",
         "[ATLAS] [Runtime] F4SE message PostLoad",
         "[ATLAS] [Runtime] F4SE message GameDataReady | Data: false",
@@ -118,11 +119,13 @@ int wmain(int argc, wchar_t** argv)
         "[ATLAS] [Runtime] Address probe summary | Stage: GameDataReady",
         "[ATLAS] [Runtime] F4SE message PreSaveGame | Data: AtlasHostTest.fos",
         "[ATLAS] [Runtime] Lookup test refused | Reason: ",
+        "[ATLAS] [Runtime] Lookup trace refused | Reason: ",   // bTraceLookup=1 on a non-approved exe: nothing patched
     };
     for (const char* e : expected)
         if (log.find(e) == std::string::npos) { std::printf("missing: %s\n", e); return Fail("log content"); }
     if (log.find("Observed loaded files") != std::string::npos) return Fail("engine memory was read although the gate should refuse");
     if (log.find("about to call") != std::string::npos) return Fail("the lookup test reached a call on a non-approved executable");
+    if (log.find("Lookup trace installed") != std::string::npos) return Fail("the lookup trace patched code in a non-approved executable");
     std::printf("f4se-host: PASS\n");
     return 0;
 }

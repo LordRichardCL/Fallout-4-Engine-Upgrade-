@@ -1,5 +1,6 @@
 #include "atlas/core/address_db.hpp"
 #include "atlas/core/hook_gate.hpp"
+#include "atlas/core/hook_site.hpp"
 #include "atlas/core/runtime.hpp"
 #include "atlas/core/signatures.hpp"
 #include "atlas_test.hpp"
@@ -251,6 +252,112 @@ TEST_CASE("hook gate on the repository seed data: only LookupByID, only on the b
     const auto patched = EvaluateHook(addresses, signatures, kOG, "TESForm::LookupByID", observed);
     CHECK(!patched.allowed);
     CHECK(patched.reason.find("signature") != std::string::npos);
+}
+
+TEST_CASE("repository hook sites: LookupByID steals exactly the reviewed instruction, consistent with address and signature")
+{
+    HookSiteDatabase sites;
+    AddressDatabase addresses;
+    SignatureDatabase signatures;
+    std::vector<std::string> errors;
+    CHECK(sites.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "hooksites" / "1.10.163.0.tsv", errors));
+    CHECK(addresses.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "addresses" / "1.10.163.0.tsv", errors));
+    CHECK(signatures.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "signatures" / "1.10.163.0.tsv", errors));
+    CHECK(errors.empty());
+    const auto* site = sites.Find(kOG, "TESForm::LookupByID");
+    CHECK(site != nullptr);
+    if (!site) return;
+    CHECK_EQ(site->rva, 0x00152C90u);
+    CHECK_EQ(site->stolen, (std::vector<std::uint8_t>{ 0x48, 0x89, 0x5C, 0x24, 0x08 }));
+    CHECK_EQ(addresses.Find(kOG, site->id)->rva, site->rva);
+    CHECK_EQ(signatures.Find(kOG, site->id)->rva, site->rva);
+    for (std::size_t i = 0; i < site->stolen.size(); ++i) CHECK(!signatures.Find(kOG, site->id)->pattern.IsWildcard(i));
+    CHECK(sites.Find(kNG, "TESForm::LookupByID") == nullptr);   // never shared between runtimes
+    // Every hook site must name a verified address (a site is not a licence to hook).
+    for (const auto& s : sites.Entries()) CHECK(addresses.Resolve(s.runtime, s.id, Purpose::Hook).rva == s.rva);
+}
+
+TEST_CASE("hook site files: malformed rows are rejected")
+{
+    const char* bad[] = {
+        "1.10.163.0\tX\t0x1000\t48 89 5C 24 08\n",                 // 4 columns
+        "1.10.163.0\tX\t0x1000\t48 89 ?? 24 08\tn\n",              // wildcard
+        "1.10.163.0\tX\t0x1000\t48 89 5C 24\tn\n",                 // 4 bytes
+        "1.10.163.0\tX\t0x1000\t48 89 5C 24 08 01 02 03 04\tn\n",  // 9 bytes
+        "1.10.163.0\tX\t0\t48 89 5C 24 08\tn\n",                   // no rva
+        "x\tX\t0x1000\t48 89 5C 24 08\tn\n",                       // bad runtime
+    };
+    for (const char* row : bad)
+    {
+        HookSiteDatabase db;
+        std::vector<std::string> errors;
+        CHECK(!db.LoadText(row, "t", errors));
+        CHECK(!errors.empty());
+        CHECK(db.Entries().empty());
+    }
+    HookSiteDatabase db;
+    std::vector<std::string> errors;
+    CHECK(!db.LoadText("1.10.163.0\tX\t0x1000\t4889 5C2408\tn\n1.10.163.0\tX\t0x1000\t48 89 5C 24 08\tn\n", "t", errors));
+    CHECK(errors.size() == 1 && errors[0].find("duplicate") != std::string::npos);
+    CHECK_EQ(db.Find(kOG, "X")->stolen.size(), 5u);   // packed hex accepted
+}
+
+TEST_CASE("hook planner: exact entry word and stub layout")
+{
+    const HookSite site{ kOG, "F", 0x152C90, { 0x48, 0x89, 0x5C, 0x24, 0x08 }, "" };
+    const auto pattern = *BytePattern::Parse("48 89 5C 24 08 48 89 74 24 18");
+    const std::uint8_t bytes[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18 };
+    const std::uint64_t entry = 0x140152C90, stub = 0x13FFF0000, detour = 0x7FF812345678;
+    const auto plan = PlanEntryHook(site, pattern, entry, bytes, stub, detour);
+    CHECK(plan.ok);
+    CHECK_EQ(plan.originalWord, 0x74894808245C8948ull);   // 48 89 5C 24 08 48 89 74, little-endian
+    const auto rel = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int64_t>(stub) - static_cast<std::int64_t>(entry + 5)));
+    const auto word = StoreWord(plan.patchedWord);
+    CHECK_EQ(word[0], 0xE9);
+    CHECK_EQ(static_cast<std::uint32_t>(plan.patchedWord >> 8), rel);
+    CHECK(word[5] == 0x48 && word[6] == 0x89 && word[7] == 0x74);   // untouched: the next instruction
+    CHECK_EQ(plan.trampoline, stub + 0x10);
+    CHECK_EQ(plan.stubBytes.size(), kStubSize);
+    const std::uint8_t jmp[] = { 0xFF, 0x25, 0, 0, 0, 0 };
+    CHECK(std::equal(jmp, jmp + 6, plan.stubBytes.begin()));
+    CHECK_EQ(LoadWord(std::span<const std::uint8_t>(plan.stubBytes).subspan(6, 8)), detour);
+    CHECK(std::equal(bytes, bytes + 5, plan.stubBytes.begin() + 0x10));
+    CHECK(std::equal(jmp, jmp + 6, plan.stubBytes.begin() + 0x15));
+    CHECK_EQ(LoadWord(std::span<const std::uint8_t>(plan.stubBytes).subspan(0x1B, 8)), entry + 5);
+
+    // A 6-byte steal: the leftover byte becomes int3, the trampoline returns to entry+6.
+    const HookSite six{ kOG, "F", 0x152C90, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48 }, "" };
+    const auto plan6 = PlanEntryHook(six, pattern, entry, bytes, stub, detour);
+    CHECK(plan6.ok);
+    CHECK_EQ(StoreWord(plan6.patchedWord)[5], 0xCC);
+    CHECK_EQ(LoadWord(std::span<const std::uint8_t>(plan6.stubBytes).subspan(0x10 + 6 + 6, 8)), entry + 6);
+}
+
+TEST_CASE("hook planner: refuses unsafe geometry")
+{
+    const HookSite site{ kOG, "F", 0x152C90, { 0x48, 0x89, 0x5C, 0x24, 0x08 }, "" };
+    const auto pattern = *BytePattern::Parse("48 89 5C 24 08 48 89 74");
+    const std::uint8_t good[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 };
+    const std::uint8_t patched[] = { 0xE9, 0x11, 0x22, 0x33, 0x44, 0x48, 0x89, 0x74 };
+    const std::uint64_t entry = 0x140152C90, stub = 0x13FFF0000, detour = 0x7FF812345678;
+    auto refusal = [&](const HookSite& s, const BytePattern& p, std::uint64_t e, std::span<const std::uint8_t> b, std::uint64_t st, std::uint64_t d) {
+        const auto plan = PlanEntryHook(s, p, e, b, st, d);
+        CHECK(!plan.ok);
+        CHECK(plan.patchedWord == 0 && plan.stubBytes.empty());
+        return plan.refusal;
+    };
+    CHECK(refusal(site, pattern, entry + 4, good, stub, detour).find("aligned") != std::string::npos);
+    CHECK(refusal(site, pattern, entry, patched, stub, detour).find("stolen bytes") != std::string::npos);
+    CHECK(refusal(site, pattern, entry, std::span<const std::uint8_t>(good, 6), stub, detour).find("fewer than 8") != std::string::npos);
+    CHECK(refusal(site, *BytePattern::Parse("48 89 ?? 24 08"), entry, good, stub, detour).find("does not pin stolen byte +2") != std::string::npos);
+    CHECK(refusal(site, *BytePattern::Parse("48 89 5C"), entry, good, stub, detour).find("does not pin stolen byte +3") != std::string::npos);
+    CHECK(PlanEntryHook(site, pattern, entry, good, entry + 0x7FFFFFF0ull, detour).ok);   // rel32 = 0x7FFFFFEB: still in range
+    CHECK(refusal(site, pattern, entry, good, entry + 0x80000010ull, detour).find("rel32") != std::string::npos);
+    CHECK(refusal(site, pattern, entry, good, entry - 0x80000010ull, detour).find("rel32") != std::string::npos);
+    CHECK(refusal(site, pattern, entry, good, stub + 8, detour).find("16-byte") != std::string::npos);
+    CHECK(refusal(site, pattern, entry, good, stub, 0).find("detour") != std::string::npos);
+    const HookSite four{ kOG, "F", 0x152C90, { 0x48, 0x89, 0x5C, 0x24 }, "" };
+    CHECK(refusal(four, pattern, entry, good, stub, detour).find("5 to 8") != std::string::npos);
 }
 
 TEST_MAIN("Atlas.Core")

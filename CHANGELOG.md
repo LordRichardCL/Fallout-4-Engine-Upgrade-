@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.0: Lookup trace (milestone A3, opt-in)
+- **`bTraceLookup=1`** (off by default) installs the first Atlas hook: a read-only trace on `TESForm::LookupByID` (Steam 1.10.163). Each lookup goes to the original function, and the result comes back unchanged. On the way, Atlas counts:
+  - the index space: full per index, light `FE` per light index, runtime `FF`;
+  - null results, including lookups above the loaded plugin count;
+  - main thread vs other threads;
+  - the caller's return address, as an RVA in `Fallout4.exe` or a module name for other DLLs.
+- **Summaries** are logged at the main menu, after a save loads, and when the game saves. Each summary re-checks that the hook is still in place. `Save load time` is logged with the trace on or off, for the overhead comparison.
+- **Gates, all required before any byte is written:**
+  - an installer exists (MSVC build);
+  - the exe is approved;
+  - the address is `verified`;
+  - the bytes match the signature, so it refuses if another mod hooked the function first;
+  - a reviewed hook site exists (new `AtlasDiagnostics\hooksites\1.10.163.0.tsv`: the 5-byte `mov [rsp+8], rbx`, pinned by the signature);
+  - the trampoline is reachable with a `rel32` jump.
+- **The patch:** the entry is swapped in one aligned 8-byte compare-exchange, then read back. It is never undone while the game runs. The hook path does no locking, allocation or I/O.
+- **Tests:**
+  - the planner's exact bytes;
+  - each gate refusing with zero writes;
+  - the summaries;
+  - a Windows test that really patches a stand-in function while 8 threads call it.
+- **No other changes:** with `bTraceLookup=1`, `bVerifyLookup` steps aside. In-game procedure: `docs/atlas/TESTING.md` §4.4.
+
 ## 0.9.1: TESForm::LookupByID verified (1.10.163 Steam)
 - **`TESForm::LookupByID` @ `0x00152C90` is `verified`** for the Steam 1.10.163 exe (`55F57947…`). The opt-in lookup test passed 3 of 3 in two separate game sessions (RL-0015, RL-0016). It is the first verified entry in the address database.
 - **`formType` values confirmed:** `0x2D` is `NPC_` and `0x41` is `ACHR`. CommonLibF4 and F4SE agree, and the test observed them in-game. `TESForm::formType` (+0x1A) is now observed.
