@@ -83,7 +83,8 @@ The only test in which Atlas runs engine code. The design and the evidence are i
 1. **Disposable install.**
    - Copy the whole game folder, for example `E:\SteamLibrary\steamapps\common\Fallout 4` to `E:\Fallout4-AtlasTest`. F4SE and `Data` (including `Data\F4SE\Plugins`) come with it. Start the copy's `f4se_loader.exe`.
    - **Saves are not in the game folder.** They are in `Documents\My Games\Fallout4\Saves`, which every copy shares. Copy that folder somewhere safe first. The test needs no save, so do not load one and do not start a new game.
-2. In the copy's `Data\F4SE\Plugins\AtlasDiagnostics.ini`, set `bVerifyLookup=1`.
+   - **Steam copies may not start (RL-0015).** A copy of the SteamStub-wrapped exe outside the Steam library failed to load. If that happens, use the original install with these limits instead: back up `Saves` first, quit at the main menu, load no save, and set `bVerifyLookup=0` again right after. The test writes nothing, and the calls run before the main menu.
+2. In `Data\F4SE\Plugins\AtlasDiagnostics.ini` of the install used, set `bVerifyLookup=1`.
 3. Start, reach the main menu, quit. This is Run A. Repeat for Run B.
 4. In `AtlasDiagnostics.log` the gates come first: `Executable … Approved for engine reads: yes` and the probe's `Signature: match`. Then, for each call:
    - a `Lookup test: about to call` line, written **before** the call;

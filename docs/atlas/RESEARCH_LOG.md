@@ -246,7 +246,7 @@ Entries are never edited after the fact; corrections go in new entries.
   - **Two logs:**
     - `AtlasDiagnostics.previous.log`, from the disposable copy (`N:\Fallout 4 atlas testing\Fallout 4\Fallout4.exe`, same SHA-256), ends after `Listening for F4SE messages`: no PostLoad, nothing called.
     - `AtlasDiagnostics.log`, from the **original install** (`E:\SteamLibrary\…`), ran the full sequence.
-    - **Hypothesis, not confirmed:** Steam restarted the game from its registered library folder, so the copy's process exited early. Pending the user's account of what happened between the two runs.
+    - **User report:** the copy failed to load, so the user launched the original install. The cause is a hypothesis, not confirmed: Steam's DRM wrapper restarting or refusing a Steam game run from outside its library folder.
 - **Load-order model: 951 matches, 0 mismatches, 0 only predicted, 0 only observed** (218 full + 733 light).
   - The corrected model of RL-0014 predicts every runtime index of this real load order **directly**, not just in an offline re-score: implicit masters, then the `Fallout4.ccc` early loaders, then a stable masters-first partition, then full/light slot assignment.
   - **Confirmed for 1.10.163 (Steam), one load order.** A2's acceptance criterion ("predicted vs observed indices match") is met.
