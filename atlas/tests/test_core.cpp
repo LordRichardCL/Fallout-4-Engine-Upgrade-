@@ -71,7 +71,7 @@ TEST_CASE("executable version is read from the PE version resource")
     CHECK(!ReadExecutableVersion(std::filesystem::path(ATLAS_DATA_DIR) / "addresses" / "1.10.163.0.tsv").has_value());
 }
 
-TEST_CASE("seed database: located entries (RL-0012, RL-0013) are readable/callable but never hookable")
+TEST_CASE("seed database: LookupByID verified (RL-0016) resolves for every purpose; located Singleton never hookable")
 {
     const auto db = LoadSeed();
     const auto research = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Research);
@@ -79,11 +79,15 @@ TEST_CASE("seed database: located entries (RL-0012, RL-0013) are readable/callab
     CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Probe).rva == 0x00152C90u);   // in-game evidence only
     CHECK(!db.Resolve(kOG, "DataHandler::LookupModByName", Purpose::Probe).rva.has_value());   // rejected: never
 
-    CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Call).rva == 0x00152C90u);   // located from the in-game probe
+    CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Call).rva == 0x00152C90u);   // verified in-game (RL-0016)
 
     CHECK(db.Resolve(kOG, "TESDataHandler::Singleton", Purpose::Read).rva == 0x058CF080u);   // located (RL-0013)
 
-    const auto hook = db.Resolve(kOG, "TESForm::LookupByID", Purpose::Hook);
+    // Verified is necessary for a hook but not sufficient: EvaluateHook also needs matching bytes (see the hook-gate tests).
+    CHECK(db.Resolve(kOG, "TESForm::LookupByID", Purpose::Hook).rva == 0x00152C90u);
+    CHECK_EQ(db.Find(kOG, "TESForm::LookupByID")->status, AddressStatus::Verified);
+
+    const auto hook = db.Resolve(kOG, "TESDataHandler::Singleton", Purpose::Hook);
     CHECK(!hook.rva.has_value());
     CHECK(hook.refusal.find("requires verified") != std::string::npos);
 }
@@ -225,7 +229,7 @@ TEST_CASE("hook gate needs a verified address AND a matching signature")
     CHECK(!d.allowed && d.reason.find("another runtime") != std::string::npos);
 }
 
-TEST_CASE("hook gate refuses everything in the repository seed data")
+TEST_CASE("hook gate on the repository seed data: only LookupByID, only on the bytes observed in-game (RL-0016)")
 {
     AddressDatabase addresses;
     SignatureDatabase signatures;
@@ -234,7 +238,19 @@ TEST_CASE("hook gate refuses everything in the repository seed data")
     CHECK(signatures.LoadFile(std::filesystem::path(ATLAS_DATA_DIR) / "signatures" / "1.10.163.0.tsv", errors));
     const std::uint8_t any[64] = {};
     for (const auto& e : addresses.Entries())
-        CHECK(!EvaluateHook(addresses, signatures, e.runtime, e.id, any).allowed);   // nothing is verified yet
+        CHECK(!EvaluateHook(addresses, signatures, e.runtime, e.id, any).allowed);   // no signature matches zero bytes
+
+    // The 32 bytes the in-game probe read at 0x00152C90 (RL-0015/RL-0016 logs).
+    std::uint8_t observed[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B,
+                                0xF9, 0x48, 0x8D, 0x0D, 0x88, 0x14, 0x78, 0x05, 0xE8, 0x83, 0xDC, 0x9B, 0x01, 0x48, 0x8B, 0x1D };
+    CHECK(EvaluateHook(addresses, signatures, kOG, "TESForm::LookupByID", observed).allowed);
+    CHECK(!EvaluateHook(addresses, signatures, kNG, "TESForm::LookupByID", observed).allowed);   // never shared across runtimes
+    CHECK(!EvaluateHook(addresses, signatures, kOG, "TESDataHandler::Singleton", observed).allowed);   // located only
+
+    observed[0] = 0xE9;   // another mod's detour at the entry
+    const auto patched = EvaluateHook(addresses, signatures, kOG, "TESForm::LookupByID", observed);
+    CHECK(!patched.allowed);
+    CHECK(patched.reason.find("signature") != std::string::npos);
 }
 
 TEST_MAIN("Atlas.Core")

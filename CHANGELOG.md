@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1: TESForm::LookupByID verified (1.10.163 Steam)
+- **`TESForm::LookupByID` @ `0x00152C90` is `verified`** for the Steam 1.10.163 exe (`55F57947…`). The opt-in lookup test passed 3 of 3 in two separate game sessions (RL-0015, RL-0016). It is the first verified entry in the address database.
+- **`formType` values confirmed:** `0x2D` is `NPC_` and `0x41` is `ACHR`. CommonLibF4 and F4SE agree, and the test observed them in-game. `TESForm::formType` (+0x1A) is now observed.
+- **No hook is added.** `verified` lets the hook gate consider the entry, but it allows it only when the bytes at the address match the recorded signature. Tests check that the gate allows the bytes observed in-game and refuses a patched entry, another runtime and the still-`located` data-handler singleton. CI checks it refuses on a non-game exe.
+- **Scope of the verification:** main thread, at `GameDataReady`, full-plugin and absent IDs. Not covered: gameplay, other threads, light (`FE`) and runtime-created (`FF`) IDs.
+
 ## 0.9.0: Opt-in lookup behaviour test
 - **`bVerifyLookup=1`** (off by default; disposable install only). At `GameDataReady`, AtlasDiagnostics calls `TESForm::LookupByID` with `0x00000007`, `0x00000014` and one form ID that cannot exist (the first unused full index). For each object returned it reads `formID` (+0x14) and `formType` (+0x1A), and it logs pass/FAIL per call. This is the evidence needed to mark the address `verified`.
 - **Gates, all required before any call:**

@@ -271,3 +271,39 @@ Entries are never edited after the fact; corrections go in new entries.
   - Load-order model: **observed confirmed** (one load order).
   - `TESForm` `formID` +0x14: **observed**.
   - `LookupByID` stays **located** until Run B.
+
+## 2026-12-13 · RL-0016 · Lookup behaviour test Run B passes; TESForm::LookupByID verified
+
+- **Setup:** same as RL-0015 Run A. Original install (`E:\SteamLibrary\…`, SHA-256 `55F57947…9C36`, approved), AtlasDiagnostics 0.9.0, `bVerifyLookup=1`. This is the TESTING §4.3 fallback for Steam copies that fail to start. The user then ran once more with `bVerifyLookup=0`.
+- **Two logs:**
+  - `AtlasDiagnostics.previous.log` is **Run B**. All gates passed, then:
+
+    | Call | Expected | Pointer | `formID` at +0x14 | `formType` at +0x1A | Result |
+    |---|---|---|---|---|---|
+    | `0x00000007` | present | `0x0000026261FA6780` | `0x00000007` | `0x2D` | pass |
+    | `0x00000014` | present | `0x00000262621490C0` | `0x00000014` | `0x41` | pass |
+    | `0xDA000001` | absent | null | – | – | pass |
+
+    It logged `Lookup test summary | Calls: 3 | Passed: 3`, with no fault or hang. The log ends at `GameLoaded` (main menu), and no save was loaded.
+  - `AtlasDiagnostics.log` is the follow-up run with `bVerifyLookup=0`. It shows no lookup lines, so the switch works. The probe and load order are unchanged (951 matches, 0 mismatches), and the log ends at `GameLoaded`.
+- **Independence from Run A:**
+  - The pointers differ from Run A's (`0x0000026B7D95E780`, `0x0000026B7CB090C0`), so this was a separate process with a fresh heap.
+  - The results agree in every field that should be stable: the returned formID and formType, and null for the absent ID.
+  - The probe bytes and the signature match are identical in both runs.
+- **Form types resolved:** `0x2D` = `NPC_` and `0x41` = `ACHR`.
+  - Sources: CommonLibF4 `RE/Bethesda/TESForms.h` (master), `ENUM_FORM_ID` comments `2D NPC_ X TESNPC` and `41 ACHR X Actor`.
+  - F4SE `f4se/GameForms.h` (master) agrees: `kFormType_NONE = 0`, then `kFormType_NPC_` at position 45 and `kFormType_ACHR` at 65.
+  - These fit `0x7` = the player's base NPC and `0x14` = the player reference.
+  - The RL-0015 hypothesis is now **confirmed by source plus observation**.
+- **Promotion (TESTING §4.3 step 7):**
+  - `TESForm::LookupByID` @ `0x00152C90` on 1.10.163.0 becomes **verified**, for exe `55F57947…9C36` only.
+  - `TESForm::formType` (+0x1A, `uint8`) becomes **observed**.
+- **What `verified` means here:**
+  - Confirmed: the function takes a 32-bit form ID; it returns that form's object for loaded IDs and null for an ID no loaded plugin can define; it can be called safely from the F4SE `GameDataReady` callback on the main thread.
+  - **Not covered:** behaviour during gameplay or from other threads; the lock the prologue appears to take (FN-0001 notes); light-plugin (`FE`) IDs; runtime-created (`FF`) IDs.
+  - **A hook still requires more:** no hook exists or is added by this change. `EvaluateHook` now allows this entry only when the bytes at the address match the recorded signature. A3 hooks also need their own proposal (TESTING §3).
+- **Status changes:**
+  - `TESForm::LookupByID`: located → **verified**.
+  - `TESForm` `formType` +0x1A: **observed**.
+  - `TESDataHandler::Singleton` stays **located**.
+- **Still open:** the save-load ending of RL-0015's log (a second `PreLoadGame` with no `PostLoadGame`). Run B did not repeat it because it loaded no save.

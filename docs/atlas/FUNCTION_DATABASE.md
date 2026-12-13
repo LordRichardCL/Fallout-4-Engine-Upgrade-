@@ -16,14 +16,14 @@ A `documented` address with *medium* confidence means a trusted secondary source
 | Identifier | `TESForm::LookupByID` (F4SE name `LookupFormByID`) |
 | Runtime | 1.10.163.0 |
 | RVA | `0x00152C90` |
-| Signature | `TESForm* (*)(UInt32 formID)`: as declared by F4SE, **not verified** |
+| Signature | `TESForm* (*)(UInt32 formID)`: declared by F4SE; **observed** (RL-0015/RL-0016): one 32-bit argument, returns the form object or null |
 | Calling convention | Microsoft x64 (assumed for a free function) |
 | Parameters | `formID` in `ECX` (assumed from the convention) |
-| Return | `TESForm*` or null (as documented) |
+| Return | `TESForm*` or null: observed. `0x7` → an `NPC_` (0x2D) object, `0x14` → an `ACHR` (0x41) object, each with `formID` at +0x14 equal to the argument; an unused full index → null |
 | Referenced structures | global form map (`STRUCTURE_DATABASE.md` §2) — hypothesis |
 | Known callers / callees | not yet analysed (FERS profile required) |
-| Verification method | **Located** (RL-0012) by the in-game AtlasDiagnostics address probe. The FERS file analysis is unusable for the SteamStub exe (RL-0011). In the running game (image TimeDateStamp `0x5DDC40FA` = 2019-11-25), the exception directory lists an unchained function `0x00152C90`–`0x00152D39` in `.text`. Entry bytes `48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 8B F9 48 8D 0D <rel32> E8 <rel32> 48 8B 1D …`: save registers; `mov edi, ecx` (one 32-bit argument); `lea rcx, [rip+…]` (RVA `0x058D4130`, a candidate lock object); a call (RVA `0x01B10930`, a candidate lock acquire); a load of a global pointer. These fit "read lock + all-forms map lookup" but are **not** yet confirmed. Still needed for `verified`: observe arguments and results in-game (TESTING §3) |
-| Status / confidence | **located** / high |
+| Verification method | **Located** (RL-0012) by the in-game AtlasDiagnostics address probe. The FERS file analysis is unusable for the SteamStub exe (RL-0011). In the running game (image TimeDateStamp `0x5DDC40FA` = 2019-11-25), the exception directory lists an unchained function `0x00152C90`–`0x00152D39` in `.text`. Entry bytes `48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 8B F9 48 8D 0D <rel32> E8 <rel32> 48 8B 1D …`: save registers; `mov edi, ecx` (one 32-bit argument); `lea rcx, [rip+…]` (RVA `0x058D4130`, a candidate lock object); a call (RVA `0x01B10930`, a candidate lock acquire); a load of a global pointer. These fit "read lock + all-forms map lookup"; the lock remains a hypothesis. **Verified** (RL-0016) by the opt-in lookup behaviour test (TESTING §4.3): 3/3 in two separate game sessions, called from `GameDataReady` on the main thread under an SEH guard. Not covered: other threads, gameplay, `FE`/`FF` IDs |
+| Status / confidence | **verified** / high (exe SHA-256 `55F57947…9C36` only) |
 | Source | F4SE v0.6.23 `f4se/GameForms.cpp:4` |
 
 ## FN-0002 · TESDataHandler singleton (global, not a function)

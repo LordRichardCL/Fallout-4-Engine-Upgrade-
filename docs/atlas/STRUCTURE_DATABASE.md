@@ -59,7 +59,7 @@ The `BSTArray` element counts are 32-bit, so the arrays themselves are not 8-bit
 | 0x08 | `sourceFiles` | `TESFileContainer`: list of files that define or override the form | documented | CL `TESForms.h:764` |
 | 0x10 | `formFlags` | `uint32` | documented | CL `TESForms.h:765` |
 | 0x14 | `formID` | **`uint32`** | documented; **observed** (RL-0015: two objects returned by the lookup read back their own IDs) | CL `TESForms.h:766` |
-| 0x1A | `formType` | `uint8` | documented; values observed: `0x2D` for `0x7`, `0x41` for `0x14` (RL-0015; `NPC_`/`ACHR` is a hypothesis) | CL `TESForms.h:768` |
+| 0x1A | `formType` | `uint8` | documented; **observed** (RL-0015, RL-0016): `0x2D` (`NPC_`) for `0x7`, `0x41` (`ACHR`) for `0x14`, in two runs; enum values per CL `ENUM_FORM_ID` and F4SE `kFormType_*` | CL `TESForms.h:768` |
 
 ### Global form registry
 | Item | Detail | Status | Sources |

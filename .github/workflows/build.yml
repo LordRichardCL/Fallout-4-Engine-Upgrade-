@@ -127,6 +127,10 @@ jobs:
         run: |
           printf '1.10.163.0\tTest::RegisterArchive\tfunction\t0x00001050\tverified\thigh\tCI\tdemo row\n' > "$RUNNER_TEMP/demo.tsv"
           atlas/build/atlas-inspect hookgate "$RUNNER_TEMP/fers_test_target.exe" "$RUNNER_TEMP/demo.tsv" "$RUNNER_TEMP/signatures.tsv" Test::RegisterArchive 1.10.163.0
-          # The real seed database must refuse: nothing there is verified.
+          # The real seed database must refuse on any other executable: LookupByID is verified (RL-0016),
+          # but its signature cannot match the bytes of this non-game exe.
           if atlas/build/atlas-inspect hookgate "$RUNNER_TEMP/fers_test_target.exe" atlas/data/addresses/1.10.163.0.tsv atlas/data/signatures/1.10.163.0.tsv TESForm::LookupByID 1.10.163.0; then
-            echo "hook gate allowed an unverified address"; exit 1; fi
+            echo "hook gate allowed a verified address on bytes that are not Fallout 4's"; exit 1; fi
+          # A located entry is refused whatever the bytes.
+          if atlas/build/atlas-inspect hookgate "$RUNNER_TEMP/fers_test_target.exe" atlas/data/addresses/1.10.163.0.tsv atlas/data/signatures/1.10.163.0.tsv TESDataHandler::Singleton 1.10.163.0; then
+            echo "hook gate allowed a located address"; exit 1; fi

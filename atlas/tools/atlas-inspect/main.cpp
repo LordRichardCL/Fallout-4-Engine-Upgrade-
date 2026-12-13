@@ -97,7 +97,7 @@ namespace
                     p.fullPlugins, atlas::formid::kFullPluginCapacity, p.fullOverCapacity,
                     p.lightPlugins, atlas::formid::kLightPluginCapacity, p.lightOverCapacity);
         for (const auto& w : p.warnings) std::printf("WARNING: %s\n", w.c_str());
-        std::puts("\nModel: documented assignment rules (F4SE 0.6.23, CommonLibF4, libloadorder); not yet verified in-engine.");
+        std::puts("\nModel: documented assignment rules (F4SE 0.6.23, CommonLibF4, libloadorder); matched the engine on one 1.10.163 Steam load order (951/951, RL-0015).");
         return 0;
     }
 

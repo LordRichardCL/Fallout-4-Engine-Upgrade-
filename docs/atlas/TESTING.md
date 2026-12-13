@@ -95,7 +95,7 @@ The only test in which Atlas runs engine code. The design and the evidence are i
    - **A `Lookup test refused` line** names the gate that stopped the test. Nothing was called.
    - **Any `FAIL`** is a research result. Record it; never adjust the test to make it pass.
 6. Set `bVerifyLookup=0` again afterwards.
-7. **Promotion:** Run A and Run B both `Passed: 3`, then `TESForm::LookupByID` becomes `verified`. This is a reviewed change with an RL entry. It also turns the `TESForm` `formID`/`formType` offsets from documented into observed.
+7. **Promotion:** Run A and Run B both `Passed: 3`, then `TESForm::LookupByID` becomes `verified` (done for the Steam 1.10.163 exe: RL-0015 + RL-0016). This is a reviewed change with an RL entry. It also turns the `TESForm` `formID`/`formType` offsets from documented into observed.
 
 ## 5. FERS tests
 
