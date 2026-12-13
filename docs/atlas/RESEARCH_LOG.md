@@ -306,4 +306,8 @@ Entries are never edited after the fact; corrections go in new entries.
   - `TESForm::LookupByID`: located → **verified**.
   - `TESForm` `formType` +0x1A: **observed**.
   - `TESDataHandler::Singleton` stays **located**.
-- **Still open:** the save-load ending of RL-0015's log (a second `PreLoadGame` with no `PostLoadGame`). Run B did not repeat it because it loaded no save.
+- **RL-0015's save-load ending, resolved:**
+  - **User report:** the game crashed there. The user already knew about this crash.
+  - The sequence was `PreLoadGame` → `PostLoadGame | Data: true` → `PreLoadGame`, all on the same `Exitsave0`. The first load succeeded and the crash came during a second load of the same save.
+  - **What the plugin did at that point (from the code):** it only writes a log line and copies the save name F4SE passes. On save-load messages it does no engine read, no call and no write (`DiagnosticsPlugin::OnMessage`). The lookup calls had finished, without a fault, before the main menu.
+  - **Assessment:** the plugin is very unlikely to be involved, but not proven uninvolved. The cause is unknown and outside Atlas's scope unless it recurs with AtlasDiagnostics as the only change.
