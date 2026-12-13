@@ -211,3 +211,30 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Notes:**
   - This run used the real Steam install and a live save: it loaded a save, wrote an autosave and an exit save, and deleted older ones. That is the game's own save rotation, not the plugin, which never touches saves. TESTING §4 asks for a disposable copy. This becomes a hard requirement before any step that calls engine code.
   - **Next:** the loaded-file observation and the `plugins.txt` comparison activate on the next run.
+
+## 2026-12-13 · RL-0014 · First loaded-file observation: the load-order model, corrected, reproduces 951 indices
+
+- **Setup:**
+  - Steam 1.10.163.0 (SHA-256 `55F57947…9C36`, `Approved for engine reads: yes`), F4SE 0.6.23, AtlasDiagnostics 0.8.8.
+  - The engine read went through the full gate: located entry plus approved executable.
+- **Observation:** `Observed loaded files | Full: 218 | Light: 733 | Problems: 0`. `Fallout4.ccc` lists 173 entries, and 174 `cc*` files are loaded.
+- **Prediction (0.8.8 model): 301 matches, 650 mismatches, 0 only predicted, 0 only observed.**
+  - The model has the right set of plugins and classifies every one correctly as full or light: no full/light flips.
+  - All 650 mismatches are offsets:
+    - **Full plugins:** `Dummy_Plugin_01`–`05` and `08`–`11` are predicted at `0xCF`–`0xD7` but observed at `0x3A`–`0x42`, directly after `JMShared.esp`. Every full plugin from `the library.esp` (`0x43`) to `0xD7` is shifted by +9.
+    - **Light plugins:** `Dummy_Plugin_06` and `07` are predicted at `FE:2D5`/`FE:2D6` but observed at `FE:0EB`/`FE:0EC`. The light plugins in between are shifted by +2.
+  - **Cause:** these 11 are `.esp` files with the ESM flag (in-memory `recordFlags` include `0x1`) listed after non-masters. The engine loaded them in the master block. The model only added a note ("masters load first") and kept list order.
+- **Confirmed (runtime observation, one real load order of 951 plugins):**
+  - Masters (ESM flag, or `.esm`/`.esl`) load before non-masters, and each group keeps its list order: a stable partition.
+  - Re-scoring the observed data offline under that rule (list order taken from the predicted indices) gives **0 mismatches out of 951**.
+  - The early loaders (implicit masters, then the `Fallout4.ccc` plugins present in `Data`) and the full/light index assignment were already right.
+- **In-memory `recordFlags` (`TESFile +0x334`):**
+  - Bit `0x4` is set on all 951 loaded files.
+  - The documented "Active `0x8`" is set on none.
+  - `0x80` (localized) and `0x20` occur on some files.
+  - **Unknown:** what `0x4` means. "Loaded/active" is a hypothesis.
+  - `STRUCTURE_DATABASE.md` is updated accordingly. Nothing depends on these bits.
+- **Change:**
+  - `ProjectLoadOrder` now orders masters before non-masters (stable) before assigning slots, and returns plugins in projected load order.
+  - The model header records the rules as observed for 1.10.163.
+- **Expected next run:** `Prediction vs engine | Matches: 951 | Mismatches: 0`. Any remaining mismatch is a new finding.

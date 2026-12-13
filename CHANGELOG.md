@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.9: Load-order prediction matches the engine
+- **Fix:** an `.esp` with the ESM flag that is listed after non-masters is now predicted where the engine puts it: in the master block, with each group keeping its list order. The first in-game observation (RL-0014: 218 full + 733 light plugins) had 650 mismatches, all caused by 11 such `Dummy_Plugin_*.esp` files. Re-scored under the corrected rule, it has 0 of 951.
+- The projection (`atlas-inspect loadorder` and AtlasDiagnostics) now lists plugins in projected load order.
+
 ## 0.8.8: Creation Club plugins in the load-order prediction
 - The `plugins.txt` prediction now includes the Creation Club plugins listed in `Fallout4.ccc`, in the game folder. They load right after the base game and DLC masters, in file order, when the file exists in `Data`. This follows libloadorder's documented model. Without it, every Creation Club plugin would have appeared as a mismatch. A `Creation Club list` log line shows how many were read. The engine observation still decides whether the model is right.
 

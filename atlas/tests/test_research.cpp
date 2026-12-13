@@ -162,16 +162,47 @@ TEST_CASE("projection assigns full and light slots and flags ordering problems")
     const auto p = ProjectLoadOrder(order, dir);
     CHECK_EQ(p.fullPlugins, 5u);
     CHECK_EQ(p.lightPlugins, 1u);
+    // Load order: masters first, each group in list order (observed in-engine, RL-0014).
+    CHECK_EQ(p.plugins[0].name, std::string("Fallout4.esm"));
+    CHECK_EQ(p.plugins[1].name, std::string("LateMaster.esm"));
     CHECK(p.plugins[0].slot->index == 0x00 && !p.plugins[0].slot->light);
-    CHECK(p.plugins[1].slot->index == 0x01);
-    CHECK(p.plugins[2].slot->light && p.plugins[2].slot->index == 0x000);
-    CHECK(p.plugins[3].slot->index == 0x02);
-    CHECK(!p.plugins[5].found);
+    CHECK(p.plugins[1].slot->index == 0x01);                      // moved ahead of A.esp
+    CHECK_EQ(p.plugins[2].name, std::string("A.esp"));
+    CHECK(p.plugins[2].slot->index == 0x02);
+    CHECK(p.plugins[3].slot->light && p.plugins[3].slot->index == 0x000);
+    CHECK(p.plugins[4].slot->index == 0x03);                      // NeedsB.esp
+    CHECK(p.plugins[5].slot->index == 0x04);                      // B.esp
+    CHECK_EQ(p.plugins[6].name, std::string("Missing.esp"));
+    CHECK(!p.plugins[6].found && !p.plugins[6].slot.has_value());
     bool orderingWarning = false, lateMaster = false;
     for (const auto& w : p.warnings) orderingWarning |= w.find("NeedsB.esp: master 'B.esp'") != std::string::npos;
-    for (const auto& n : p.plugins[6].notes) lateMaster |= n.find("master listed after a non-master") != std::string::npos;
+    for (const auto& n : p.plugins[1].notes) lateMaster |= n.find("master listed after a non-master") != std::string::npos;
     CHECK(orderingWarning);
     CHECK(lateMaster);
+}
+
+TEST_CASE("an ESM-flagged .esp listed late joins the master block; light masters too (RL-0014 shape)")
+{
+    const auto dir = kTmp / "esmflag";
+    std::filesystem::remove_all(dir);
+    Write(dir, "Fallout4.esm", Tes4({}, 0x1));
+    Write(dir, "JMShared.esp", Tes4({ "Fallout4.esm" }, 0x1));
+    Write(dir, "the library.esp", Tes4({ "Fallout4.esm" }));
+    Write(dir, "LightA.esp", Tes4({ "Fallout4.esm" }, 0x200));
+    Write(dir, "Dummy_Plugin_01.esp", Tes4({ "Fallout4.esm" }, 0x1));
+    Write(dir, "Dummy_Plugin_06.esp", Tes4({ "Fallout4.esm" }, 0x201));
+    const std::vector<LoadOrderEntry> order{ { "Fallout4.esm" }, { "JMShared.esp" }, { "the library.esp" }, { "LightA.esp" },
+                                             { "Dummy_Plugin_01.esp" }, { "Dummy_Plugin_06.esp" } };
+    const auto p = ProjectLoadOrder(order, dir);
+    auto slot = [&](const char* name) {
+        for (const auto& pp : p.plugins)
+            if (pp.name == name && pp.slot) return *pp.slot;
+        return atlas::formid::RuntimeSlot{ false, 0xFFFF };
+    };
+    CHECK(slot("Dummy_Plugin_01.esp").index == 0x02 && !slot("Dummy_Plugin_01.esp").light);   // engine: right after JMShared
+    CHECK(slot("the library.esp").index == 0x03);
+    CHECK(slot("Dummy_Plugin_06.esp").light && slot("Dummy_Plugin_06.esp").index == 0x000);   // light master first
+    CHECK(slot("LightA.esp").light && slot("LightA.esp").index == 0x001);
 }
 
 TEST_CASE("projection reports plugins beyond the documented 254 full-plugin capacity")

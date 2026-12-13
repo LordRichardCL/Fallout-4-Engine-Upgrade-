@@ -56,41 +56,51 @@ namespace atlas::research
     Projection ProjectLoadOrder(const std::vector<LoadOrderEntry>& order, const std::filesystem::path& dataDir)
     {
         Projection p;
-        std::map<std::string, std::size_t> positionByName;   // lower-case name -> index in p.plugins
-        bool seenNonMaster = false;
-        std::uint32_t nextFull = 0;
-        std::uint32_t nextLight = 0;
 
+        // Pass 1: read every active plugin's header, in list order.
+        std::vector<ProjectedPlugin> listed;
+        bool seenNonMaster = false;
         for (const auto& entry : order)
         {
             if (!entry.active) continue;
             ProjectedPlugin pp;
             pp.name = entry.name;
-
             const auto read = ReadPlugin(dataDir / entry.name, /*headerOnly=*/true);
             if (!read.summary)
             {
                 pp.notes.push_back("not loadable: " + (read.problems.empty() ? std::string("unknown") : read.problems.front()));
                 p.warnings.push_back(entry.name + ": not found or not a plugin; the engine would skip it");
-                p.plugins.push_back(std::move(pp));
-                continue;
             }
-            pp.found = true;
-            pp.summary = read.summary;
-            pp.light = read.summary->IsLight();
-            pp.master = read.summary->IsMaster();
-
-            if (pp.master && seenNonMaster)
-                pp.notes.push_back("master listed after a non-master: documented behaviour is that masters load first");
-            if (!pp.master) seenNonMaster = true;
-
-            for (const auto& m : read.summary->header.masters)
+            else
             {
-                const auto it = positionByName.find(Lower(m));
-                if (it == positionByName.end())
+                pp.found = true;
+                pp.summary = read.summary;
+                pp.light = read.summary->IsLight();
+                pp.master = read.summary->IsMaster();
+                if (pp.master && seenNonMaster)
+                    pp.notes.push_back("master listed after a non-master: moved into the master block (observed in-engine, RL-0014)");
+                if (!pp.master) seenNonMaster = true;
+            }
+            listed.push_back(std::move(pp));
+        }
+
+        // Masters (ESM flag, or .esm/.esl) load before non-masters, each group keeping its list order. OBSERVED in the
+        // 1.10.163 engine (RL-0014): this stable partition reproduced all 951 assigned indices of a real load order.
+        std::stable_partition(listed.begin(), listed.end(), [](const ProjectedPlugin& pp) { return pp.found && pp.master; });
+
+        // Pass 2: master checks and slots in load order.
+        std::map<std::string, std::size_t> positionByName;   // lower-case name -> index in p.plugins
+        std::uint32_t nextFull = 0;
+        std::uint32_t nextLight = 0;
+        for (auto& pp : listed)
+        {
+            if (!pp.found) { p.plugins.push_back(std::move(pp)); continue; }
+            for (const auto& m : pp.summary->header.masters)
+            {
+                if (positionByName.find(Lower(m)) == positionByName.end())
                 {
                     pp.notes.push_back("master '" + m + "' is missing, inactive or ordered after this plugin");
-                    p.warnings.push_back(entry.name + ": master '" + m + "' is not loaded before it");
+                    p.warnings.push_back(pp.name + ": master '" + m + "' is not loaded before it");
                 }
             }
 
@@ -107,7 +117,7 @@ namespace atlas::research
                 else { ++p.fullOverCapacity; pp.notes.push_back("exceeds the 254 full-plugin capacity (0x00-0xFD)"); }
             }
 
-            positionByName[Lower(entry.name)] = p.plugins.size();
+            positionByName[Lower(pp.name)] = p.plugins.size();
             p.plugins.push_back(std::move(pp));
         }
 

@@ -49,6 +49,8 @@ Offsets are hexadecimal, relative to the start of the object.
 
 "Observed consistent in-game" means that in RL-0013, 218 full and 733 light plugins read through these offsets all had plausible names and indices equal to their array positions. That is strong evidence for the offsets, but it is not a behaviour test of the engine's use of them.
 
+**`recordFlags` in memory (RL-0014, 951 loaded files):** bit `0x4` is set on every loaded file, and the documented "Active `0x8`" on none. `0x1` (ESM), `0x20`, `0x80` (localized) and `0x200` (ESL) vary per file. The meaning of `0x4` is **unknown** ("loaded" is a hypothesis). Atlas uses only `0x1` and `0x200`.
+
 The `BSTArray` element counts are 32-bit, so the arrays themselves are not 8-bit-limited. The limit is in the index fields and the FormID encoding (see `BOTTLENECKS.md`).
 
 ### TESForm, size 0x20 (CL)
