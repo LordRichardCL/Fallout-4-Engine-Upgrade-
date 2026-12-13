@@ -182,3 +182,32 @@ Entries are never edited after the fact; corrections go in new entries.
   - `TESForm::LookupByID` goes from **documented to located** (high): TESTING §3 (b), documented source plus a consistent probe. Nothing in Atlas calls it yet. `verified` still needs a behaviour observation and a signature.
   - `TESDataHandler::Singleton` stays documented, pending a rerun with the fixed probe.
 - **Note:** the run loaded a save (`PreLoadGame`). The plugin never touches saves, but TESTING §4 step 5 asks for copies of test saves.
+
+## 2026-12-13 · RL-0013 · Third probe run: the data-handler singleton passes; controls behave
+
+- **Setup:**
+  - Steam 1.10.163.0 and F4SE 0.6.23, with AtlasDiagnostics from commit `45d00ae`.
+  - **Executable:** `E:\SteamLibrary\steamapps\common\Fallout 4\Fallout4.exe`, SHA-256 `55F57947DB9E05575122FAE1088F0B0247442F11E566B56036CAA0AC93329C36`. This equals the FERS profile, so the probe evidence and the FERS profile concern the same file.
+  - **Image:** base `0x00007FF78E480000`, a different base from RL-0012 (ASLR), with the same TimeDateStamp `0x5DDC40FA`.
+- **`TESForm::LookupByID` (`0x00152C90`):** consistent again, with the same exception-directory entry (`0x00152C90`–`0x00152D39`) and the same 32 bytes. The recorded signature matches. The result repeats across runs and load addresses.
+- **`TESDataHandler::Singleton` (`0x058CF080`): consistent.**
+  - In `.data (RW)`. Null at `PostPostLoad`; at `GameDataReady(true)` it holds `0x00007FF793D50B00`, which is image RVA `0x058D0B00` in `.data`.
+  - **Confirmed:** in 1.10.163 the data handler object itself is statically stored in the image's `.data`, `0x1A80` bytes after the pointer. The pointer is set during data loading.
+  - Read through the documented layout (`files` +0xFC0, `smallFiles` +0xFD8, `TESFile` name +0x70, `compileIndex` +0x370, `smallFileCompileIndex` +0x372), the object gave 218 full and 733 light plugins:
+    - every name is plausible;
+    - every full plugin's `compileIndex` equals its array position, and so does every light plugin's `smallFileCompileIndex`;
+    - the order starts `Fallout4.esm`, `DLCRobot.esm`, `DLCworkshop01.esm`, the implicit-master order.
+
+    The chance of 951 such entries reading consistently through a wrong pointer or wrong offsets is negligible.
+- **Controls (rejected addresses):**
+  - `0x003C2F90`, the old `LookupByID` placeholder, is INCONSISTENT: it lies inside the function starting at `0x003C2F70` (+0x20). This confirms in-game the R-0001 note that it equals `0x3C2F70 + 0x20`.
+  - `0x003C2F30` (`LookupModByName`) is INCONSISTENT: it lies inside the function starting at `0x003C2DE8` (+0x148).
+  - `0x003C2F70` (`GetLoadedModIndex`) is **consistent**: an engine function does start there. Investigated: this does **not** rehabilitate the entry. It was rejected because no source supports the *identity*: in F4SE 0.6.23 `GetLoadedModIndex` is an F4SE C++ helper, not an engine function. The probe checks existence, not identity.
+  - **Lesson, recorded in TESTING §4.2:** a `consistent` function verdict says a function starts at the address, nothing more. Identity rests on the documented source plus the signature shape, and `verified` needs observed behaviour.
+- **Status changes:**
+  - `TESDataHandler::Singleton` goes from **documented to located** (high), under TESTING §3 (b).
+  - Engine reads are additionally gated on the exe SHA-256 (`atlas/data/addresses/1.10.163.0.executables.tsv`), because the runtime version alone does not identify a build: a store variant or a patched exe can report 1.10.163 too.
+  - `TESFile` / `TESDataHandler` layout offsets: marked as observed consistent in-game (`STRUCTURE_DATABASE.md`).
+- **Notes:**
+  - This run used the real Steam install and a live save: it loaded a save, wrote an autosave and an exit save, and deleted older ones. That is the game's own save rotation, not the plugin, which never touches saves. TESTING §4 asks for a disposable copy. This becomes a hard requirement before any step that calls engine code.
+  - **Next:** the loaded-file observation and the `plugins.txt` comparison activate on the next run.

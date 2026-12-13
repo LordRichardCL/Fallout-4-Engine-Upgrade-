@@ -164,8 +164,22 @@ namespace atlas::f4se
             m_log->Emit(Channel::Runtime, "Address database loaded", { { "File", file.filename().string() },
                                                                       { "Entries", std::to_string(m_addresses.Entries().size()) } });
 
+        // Executables the address database was located against (one SHA-256 per line, first column).
+        if (std::ifstream approved(m_settings.addressDirectory / (m_runtime->ToString() + ".executables.tsv")); approved)
+        {
+            std::string row;
+            while (std::getline(approved, row))
+            {
+                if (!row.empty() && row.back() == '\r') row.pop_back();
+                if (row.empty() || row[0] == '#') continue;
+                auto sha = row.substr(0, row.find('\t'));
+                std::transform(sha.begin(), sha.end(), sha.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                if (sha.size() == 64) m_approvedExecutables.push_back(sha);
+            }
+        }
         if (!m_host.executableSha256.empty())
-            m_log->Emit(Channel::Runtime, "Executable", { { "Path", m_host.executablePath }, { "SHA-256", m_host.executableSha256 } });
+            m_log->Emit(Channel::Runtime, "Executable", { { "Path", m_host.executablePath }, { "SHA-256", m_host.executableSha256 },
+                                                         { "Approved for engine reads", ExecutableApproved() ? "yes" : "no" } });
 
         if (!m_settings.signatureDirectory.empty())
         {
@@ -320,6 +334,13 @@ namespace atlas::f4se
                                                                 { "Note", "evidence for review only; nothing was promoted, called, hooked or written" } });
     }
 
+    bool DiagnosticsPlugin::ExecutableApproved() const
+    {
+        std::string sha = m_host.executableSha256;
+        std::transform(sha.begin(), sha.end(), sha.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return !sha.empty() && std::find(m_approvedExecutables.begin(), m_approvedExecutables.end(), sha) != m_approvedExecutables.end();
+    }
+
     void DiagnosticsPlugin::ObserveLoadedFiles(const char* trigger)
     {
         m_observedThisSession = true;
@@ -327,6 +348,14 @@ namespace atlas::f4se
         if (!m_host.memory || m_host.imageBase == 0)
         {
             m_log->Emit(Channel::PluginIndexing, "No memory reader; loaded files not observed");
+            return;
+        }
+        if (!ExecutableApproved())
+        {
+            m_log->Emit(Channel::PluginIndexing, "Engine read refused by the address database",
+                        { { "Address", kDataHandlerId },
+                          { "Reason", "the running executable (SHA-256 " + (m_host.executableSha256.empty() ? std::string("unknown") : m_host.executableSha256) +
+                                      ") is not one the address database was located against (" + m_runtime->ToString() + ".executables.tsv)" } });
             return;
         }
         const auto resolved = m_addresses.Resolve(*m_runtime, kDataHandlerId, core::Purpose::Read);

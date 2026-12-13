@@ -1,0 +1,6 @@
+# Executables the 1.10.163.0 address database was located against. AtlasDiagnostics reads engine memory only
+# when the running Fallout4.exe's SHA-256 is listed here: the runtime version alone does not identify a build
+# (store variants and patched executables can report the same version). Evidence collection (the probe) is not gated.
+# Columns are TAB-separated.
+sha256	store	source
+55F57947DB9E05575122FAE1088F0B0247442F11E566B56036CAA0AC93329C36	Steam	RL-0012/RL-0013: FERS profile 55F57947DB9E and the AtlasDiagnostics Executable line of the probe runs

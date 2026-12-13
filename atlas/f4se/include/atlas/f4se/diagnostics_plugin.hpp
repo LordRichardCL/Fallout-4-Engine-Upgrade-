@@ -4,7 +4,8 @@
 // lists and compares them with the offline load-order projection.
 //
 // Every engine read goes through atlas::core::AddressDatabase::Resolve(Purpose::Read), which refuses unless the
-// address entry for the EXACT running version is at least 'located'. With the shipped database (everything
+// address entry for the EXACT running version is at least 'located', AND the running executable's SHA-256 must be
+// listed in <runtime>.executables.tsv: the version number alone does not identify a build. With the shipped database (everything
 // 'documented') the plugin therefore logs the refusal and reads nothing; that is intended.
 //
 // This file is portable so the logic is unit-tested on any OS; the Windows DLL (dll_main.cpp) is a thin shell.
@@ -87,6 +88,7 @@ namespace atlas::f4se
 
     private:
         void ObserveLoadedFiles(const char* trigger);
+        [[nodiscard]] bool ExecutableApproved() const;
         void ProbeAddresses(const char* stage, bool gameDataReady);
 
         std::unique_ptr<diagnostics::Diagnostics> m_log;
@@ -95,6 +97,7 @@ namespace atlas::f4se
         HostServices m_host;
         core::AddressDatabase m_addresses;
         core::SignatureDatabase m_signatures;
+        std::vector<std::string> m_approvedExecutables;   ///< uppercase SHA-256s from <runtime>.executables.tsv
         std::optional<core::RuntimeVersion> m_runtime;
         PluginHandle m_handle = kPluginHandle_Invalid;
         int m_observations = 0;

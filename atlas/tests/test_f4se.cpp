@@ -298,10 +298,16 @@ namespace
         return false;
     }
 
-    std::filesystem::path AddressDir(const std::string& status, const std::string& rows)
+    const std::string kTestSha = "55F57947DB9E05575122FAE1088F0B0247442F11E566B56036CAA0AC93329C36";
+
+    std::filesystem::path AddressDir(const std::string& status, const std::string& rows, bool approveExe = true)
     {
-        const auto dir = std::filesystem::temp_directory_path() / ("atlas_f4se_tests_" + status + std::to_string(rows.size()));
+        const auto dir = std::filesystem::temp_directory_path() /
+                         ("atlas_f4se_tests_" + status + std::to_string(rows.size()) + (approveExe ? "a" : "n"));
         std::filesystem::create_directories(dir);
+        std::filesystem::remove(dir / "1.10.163.0.executables.tsv");
+        if (approveExe)
+            std::ofstream(dir / "1.10.163.0.executables.tsv") << "# test\nsha256\tstore\tsource\n" << kTestSha << "\tSteam\ttest\n";
         std::ofstream out(dir / "1.10.163.0.tsv");
         out << "runtime\tid\tkind\trva\tstatus\tconfidence\tsource\tevidence\n";
         if (rows.empty()) out << "1.10.163.0\tTESDataHandler::Singleton\tglobal\t0x00000100\t" << status << "\tmedium\ttest\t-\n";
@@ -317,7 +323,7 @@ namespace
 
     Run Simulate(const std::string& status, FakeMemory& memory, f4se::UInt32 runtime = f4se::kRuntime_1_10_163,
                  bool probe = true, const std::string& rows = "", std::vector<f4se::ProbeResult>* probes = nullptr,
-                 const std::string& signatureRows = "")
+                 const std::string& signatureRows = "", bool approveExe = true)
     {
         g_callbacks.clear();
         auto sink = std::make_shared<diagnostics::MemorySink>();
@@ -328,7 +334,7 @@ namespace
         CHECK(plugin.Query(&iface, &info));
         CHECK_EQ(std::string(info.name), std::string("AtlasDiagnostics"));
         f4se::PluginSettings settings;
-        settings.addressDirectory = AddressDir(status, rows);
+        settings.addressDirectory = AddressDir(status, rows, approveExe);
         settings.probeAddresses = probe;
         if (!signatureRows.empty())
         {
@@ -336,7 +342,7 @@ namespace
             std::filesystem::create_directories(settings.signatureDirectory);
             std::ofstream(settings.signatureDirectory / "1.10.163.0.tsv") << "runtime\tid\trva\tpattern\tsource\n" << signatureRows;
         }
-        CHECK(plugin.Load(&iface, settings, { &memory, 0x140000000, "C:\\Game\\Fallout4.exe", "55F57947DB9E" }, &Forward));
+        CHECK(plugin.Load(&iface, settings, { &memory, 0x140000000, "C:\\Game\\Fallout4.exe", kTestSha }, &Forward));
         Send(f4se::F4SEMessagingInterface::kMessage_PostLoad);
         Send(f4se::F4SEMessagingInterface::kMessage_PostPostLoad);
         Send(f4se::F4SEMessagingInterface::kMessage_GameDataReady, nullptr, 1);                         // false
@@ -395,7 +401,7 @@ TEST_CASE("plugin: probe collects evidence for documented addresses but never en
     CHECK(Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: inconclusive"));
     CHECK(Contains(r.lines, "Address probe | Stage: GameDataReady | Id: TESDataHandler::Singleton | Kind: global | RVA: 0x00060100 | Status: documented | Verdict: consistent"));
     CHECK(Contains(r.lines, "Address probe summary | Stage: GameDataReady | Consistent: 1 | Inconsistent: 0 | Inconclusive: 0"));
-    CHECK(Contains(r.lines, "Executable | Path: C:\\Game\\Fallout4.exe | SHA-256: 55F57947DB9E"));
+    CHECK(Contains(r.lines, "Executable | Path: C:\\Game\\Fallout4.exe | SHA-256: " + kTestSha + " | Approved for engine reads: yes"));
     // Rejected addresses are probed only as controls, never as entries, and stay unresolvable.
     CHECK(Contains(r.lines, "Address probe control (rejected address) | Id: Old::Wrong | RVA: 0x00002010 | Verdict: INCONSISTENT"));
     CHECK(!Contains(r.lines, "Address probe | Stage: PostPostLoad | Id: Old::Wrong"));
@@ -418,6 +424,17 @@ TEST_CASE("plugin: a recorded signature must still match at the probed function"
                  "1.10.163.0\tTESForm::LookupByID\t0x00002000\t40 41 ?? 99 E9\ttest\n");   // e.g. another mod's detour
     CHECK(!probes.empty() && probes[0].verdict == f4se::ProbeVerdict::Inconsistent);
     CHECK(Contains(r.lines, "Verdict: INCONSISTENT | Reason: the recorded signature does not match (mismatch)"));
+}
+
+TEST_CASE("plugin: located address but an unlisted executable -> engine read refused")
+{
+    auto memory = SampleEngine();
+    memory.Put(std::uint64_t{ 0x140000000 + 0x100 }, kHandler);
+    const auto r = Simulate("located", memory, f4se::kRuntime_1_10_163, false, "", nullptr, "", false);
+    CHECK_EQ(r.observations, 0);
+    CHECK(Contains(r.lines, "Approved for engine reads: no"));
+    CHECK(Contains(r.lines, "Engine read refused by the address database | Address: TESDataHandler::Singleton | Reason: the running executable"));
+    CHECK(!Contains(r.lines, "Observed loaded files"));
 }
 
 TEST_CASE("plugin: other runtime -> no address database, no reads")
