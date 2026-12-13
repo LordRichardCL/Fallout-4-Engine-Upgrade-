@@ -238,3 +238,36 @@ Entries are never edited after the fact; corrections go in new entries.
   - `ProjectLoadOrder` now orders masters before non-masters (stable) before assigning slots, and returns plugins in projected load order.
   - The model header records the rules as observed for 1.10.163.
 - **Expected next run:** `Prediction vs engine | Matches: 951 | Mismatches: 0`. Any remaining mismatch is a new finding.
+
+## 2026-12-13 · RL-0015 · Load-order model matches 951/951; lookup behaviour test Run A passes
+
+- **Setup:**
+  - AtlasDiagnostics 0.9.0 with `bVerifyLookup=1`. Steam 1.10.163.0 (SHA-256 `55F57947…9C36`, approved), F4SE 0.6.23.
+  - **Two logs:**
+    - `AtlasDiagnostics.previous.log`, from the disposable copy (`N:\Fallout 4 atlas testing\Fallout 4\Fallout4.exe`, same SHA-256), ends after `Listening for F4SE messages`: no PostLoad, nothing called.
+    - `AtlasDiagnostics.log`, from the **original install** (`E:\SteamLibrary\…`), ran the full sequence.
+    - **Hypothesis, not confirmed:** Steam restarted the game from its registered library folder, so the copy's process exited early. Pending the user's account of what happened between the two runs.
+- **Load-order model: 951 matches, 0 mismatches, 0 only predicted, 0 only observed** (218 full + 733 light).
+  - The corrected model of RL-0014 predicts every runtime index of this real load order **directly**, not just in an offline re-score: implicit masters, then the `Fallout4.ccc` early loaders, then a stable masters-first partition, then full/light slot assignment.
+  - **Confirmed for 1.10.163 (Steam), one load order.** A2's acceptance criterion ("predicted vs observed indices match") is met.
+- **Lookup behaviour test, Run A: 3 of 3 passed.** All gates passed first: `located`, approved exe, signature match, guarded caller.
+
+  | Call | Expected | Pointer | `formID` at +0x14 | `formType` at +0x1A | Result |
+  |---|---|---|---|---|---|
+  | `0x00000007` | present | `0x0000026B7D95E780` | `0x00000007` | `0x2D` | pass |
+  | `0x00000014` | present | `0x0000026B7CB090C0` | `0x00000014` | `0x41` | pass |
+  | `0xDA000001` (first unused full index: 218 loaded) | absent | null | – | – | pass |
+
+  - **Confirmed:**
+    - the function at `0x00152C90` takes a 32-bit form ID and returns the matching form object, or null for an ID no plugin can define;
+    - `TESForm::formID` is a `uint32` at `+0x14`. Two different objects read back their own IDs.
+  - **Strong hypothesis (to check against the form-type enum):** `0x2D` = `NPC_`, the player's base actor; `0x41` = `ACHR`, the player reference.
+  - No fault and no hang. The log continues with `GameLoaded`.
+- **Not yet:**
+  - **Run B**, the repeat, is outstanding. Under TESTING §4.3, `verified` needs both runs.
+  - The log ends at a second `PreLoadGame` with no `PostLoadGame`. That was a save load after the test, so the cause (the user quitting or a crash) is unknown and is being asked. The calls had completed more than a game load earlier.
+- **Protocol note:** the calls ran on the original install, not the copy, and a save was loaded afterwards. The plugin never touches saves.
+- **Status changes:**
+  - Load-order model: **observed confirmed** (one load order).
+  - `TESForm` `formID` +0x14: **observed**.
+  - `LookupByID` stays **located** until Run B.
