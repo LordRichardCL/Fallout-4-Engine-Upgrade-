@@ -147,6 +147,7 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         settings.addressDirectory = pluginDir / "AtlasDiagnostics" / "addresses";
         settings.signatureDirectory = pluginDir / "AtlasDiagnostics" / "signatures";
         settings.dataDirectory = pluginDir.parent_path().parent_path();   // Data
+        settings.creationClubFile = settings.dataDirectory.parent_path() / "Fallout4.ccc";   // game folder
         if (const auto local = KnownFolder(FOLDERID_LocalAppData); !local.empty())
             settings.loadOrderFile = local / "Fallout4" / "plugins.txt";
 

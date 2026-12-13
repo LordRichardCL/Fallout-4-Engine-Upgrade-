@@ -104,16 +104,37 @@ namespace atlas::f4se
         return kList;
     }
 
-    std::vector<research::LoadOrderEntry> WithImplicitMasters(std::vector<research::LoadOrderEntry> order, const std::filesystem::path& dataDir)
+    std::vector<std::string> ReadCreationClubList(const std::filesystem::path& cccFile)
+    {
+        std::vector<std::string> names;
+        std::ifstream in(cccFile);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            line = Trim(line);
+            if (!line.empty() && line[0] != '#') names.push_back(line);
+        }
+        return names;
+    }
+
+    std::vector<research::LoadOrderEntry> WithImplicitMasters(std::vector<research::LoadOrderEntry> order, const std::filesystem::path& dataDir,
+                                                              const std::vector<std::string>& creationClub)
     {
         std::vector<research::LoadOrderEntry> result;
-        for (const auto& name : ImplicitMasters())
-        {
-            const bool listed = std::any_of(order.begin(), order.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
+        auto already = [&](const std::string& name) {
+            return std::any_of(result.begin(), result.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
+        };
+        auto addEarly = [&](const std::string& name) {
             std::error_code ec;
-            if (!listed && std::filesystem::exists(dataDir / name, ec)) result.push_back({ name, true });
-        }
-        result.insert(result.end(), order.begin(), order.end());
+            if (already(name) || !std::filesystem::exists(dataDir / name, ec)) return;
+            // Keep the spelling plugins.txt uses, if it lists the plugin.
+            const auto listed = std::find_if(order.begin(), order.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
+            result.push_back({ listed != order.end() ? listed->name : name, true });
+        };
+        for (const auto& name : ImplicitMasters()) addEarly(name);
+        for (const auto& name : creationClub) addEarly(name);
+        for (const auto& e : order)
+            if (!already(e.name)) result.push_back(e);
         return result;
     }
 
@@ -394,7 +415,15 @@ namespace atlas::f4se
             m_log->Emit(Channel::PluginIndexing, "Load order file unreadable; comparison skipped", { { "File", m_settings.loadOrderFile.string() } });
             return;
         }
-        const auto order = WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory);
+        std::vector<std::string> creationClub;
+        if (!m_settings.creationClubFile.empty())
+        {
+            std::error_code ec;
+            if (std::filesystem::exists(m_settings.creationClubFile, ec)) creationClub = ReadCreationClubList(m_settings.creationClubFile);
+            m_log->Emit(Channel::PluginIndexing, "Creation Club list", { { "File", m_settings.creationClubFile.string() },
+                                                                       { "Entries", std::to_string(creationClub.size()) } });
+        }
+        const auto order = WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
         const auto comparison = pluginmanager::Compare(research::ProjectLoadOrder(order, m_settings.dataDirectory), observed);
         for (const auto& line : comparison.lines)
             if (!line.match)

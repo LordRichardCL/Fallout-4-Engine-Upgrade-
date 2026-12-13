@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.8: Creation Club plugins in the load-order prediction
+- The `plugins.txt` prediction now includes the Creation Club plugins listed in `Fallout4.ccc`, in the game folder. They load right after the base game and DLC masters, in file order, when the file exists in `Data`. This follows libloadorder's documented model. Without it, every Creation Club plugin would have appeared as a mismatch. A `Creation Club list` log line shows how many were read. The engine observation still decides whether the model is right.
+
 ## 0.8.7: Data-handler singleton located; engine reads tied to the exact executable
 - **`TESDataHandler::Singleton` (1.10.163) is `located`** (RL-0013). In the running game the pointer is set at `GameDataReady` to the data handler, which is stored statically in the exe's `.data`. Its plugin arrays read 218 full and 733 light plugins, all consistent, starting with `Fallout4.esm`. The loaded-file observation and the `plugins.txt` comparison therefore run from the next game start.
 - **Engine reads need the exact exe.** AtlasDiagnostics reads engine memory only if the running `Fallout4.exe`'s SHA-256 is listed in `addresses\<runtime>.executables.tsv`. Today that is the Steam 1.10.163 exe `55F57947DB9E…`. Another store's or a patched exe with the same version number is refused. The `Executable` log line shows `Approved for engine reads: yes|no`. The read-only probe still runs on any exe.

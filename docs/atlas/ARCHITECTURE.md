@@ -92,7 +92,7 @@ offline against the executable). Choosing *where* to hook (entry detour vs call 
 - `atlas/f4se/src/dll_main.cpp`: Windows shell. It provides the exports, paths, and a `ReadProcessMemory`-based reader, so an unmapped page fails the read instead of crashing the game.
 - **Gate:** the loaded-file read happens only if `Resolve(runtime, "TESDataHandler::Singleton", Purpose::Read)` succeeds. That needs a `located` (or better) entry for the exact running version. The shipped database is all `documented`, so a fresh install logs the refusal and reads nothing.
 - **Sanity checks:** array sizes ≤ 8192; non-null pointers; printable, NUL-terminated names; `compileIndex` must equal the array position. Failures are logged as problems, never worked around.
-- **Implicit masters:** `Fallout4.esm` and the DLC masters are prepended to `plugins.txt` before projecting, per the documented libloadorder model. Creation Club content (`Fallout4.ccc`) is not modelled yet; such plugins show up as "only observed".
+- **Implicit masters:** `Fallout4.esm` and the DLC masters are prepended to `plugins.txt` before projecting, per the documented libloadorder model. Creation Club plugins listed in `Fallout4.ccc` (game folder) load right after them, in file order, when present in `Data` (libloadorder's early-loader model). Early loaders keep that position even if `plugins.txt` lists them elsewhere.
 - **`kMessage_GameDataReady`:** the readiness bool is carried in the pointer value itself (`Dispatch_Message(..., (void*)isReady, 1, ...)`, F4SE 0.6.23 `Hooks_GameData.cpp`), not behind it.
 
 ## 5. The translation boundary (Phase 3 research direction, not a design decision)

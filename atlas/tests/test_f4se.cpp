@@ -476,6 +476,21 @@ TEST_CASE("plugin refuses the Creation Kit; settings and helpers")
     CHECK_EQ(order.size(), 3u);
     CHECK_EQ(order[0].name, std::string("Fallout4.esm"));
     CHECK_EQ(order[1].name, std::string("dlcrobot.esm"));
+
+    // Creation Club: listed in Fallout4.ccc, loaded right after the implicit masters if present in Data, even when
+    // plugins.txt lists them later (or inactive). Missing files are skipped.
+    std::ofstream(dir / "ccBGSFO4001-PipBoy(Black).esl") << "x";
+    std::ofstream(dir / "ccBGSFO4044-HellfirePowerArmor.esl") << "x";
+    const auto cccPath = dir / "Fallout4.ccc";
+    std::ofstream(cccPath) << "ccBGSFO4044-HellfirePowerArmor.esl\r\nccMissing.esl\r\n\nccBGSFO4001-PipBoy(Black).esl\r\n";
+    const auto cc = f4se::ReadCreationClubList(cccPath);
+    CHECK_EQ(cc.size(), 3u);
+    const auto withCc = f4se::WithImplicitMasters({ { "Mod.esp", true }, { "ccbgsfo4001-pipboy(black).esl", false } }, dir, cc);
+    CHECK_EQ(withCc.size(), 5u);
+    CHECK_EQ(withCc[2].name, std::string("ccBGSFO4044-HellfirePowerArmor.esl"));
+    CHECK_EQ(withCc[3].name, std::string("ccbgsfo4001-pipboy(black).esl"));   // plugins.txt spelling kept...
+    CHECK(withCc[3].active);                                                  // ...but always active
+    CHECK_EQ(withCc[4].name, std::string("Mod.esp"));
 }
 
 TEST_MAIN("f4se")
