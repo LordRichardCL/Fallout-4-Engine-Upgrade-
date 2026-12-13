@@ -1,7 +1,8 @@
-# Proposal: in-game behaviour check of `TESForm::LookupByID` (to reach `verified`)
+# In-game behaviour check of `TESForm::LookupByID` (to reach `verified`)
 
-**Status: proposal, not implemented.** Implementing this needs the user's go-ahead. It would be the first time Atlas
-*calls* engine code: until now, AtlasDiagnostics only reads memory.
+**Status: approved by the user on 2026-12-13 and implemented in 0.9.0** (`DiagnosticsPlugin::VerifyLookup`;
+`GuardedLookupCaller` in `dll_main.cpp`). It is off unless `bVerifyLookup=1`. It is the first and only place where
+Atlas *calls* engine code; everywhere else, AtlasDiagnostics only reads memory.
 
 ## 1. Evidence so far
 
@@ -54,13 +55,14 @@ A new, **opt-in** step in AtlasDiagnostics. It is controlled by `bVerifyLookup=0
 
 1. **Unit tests**, with a fake lookup function and fake form objects: gate refusals (no `located` entry, wrong SHA-256, signature mismatch); the result checks (match, `formID` mismatch, null, unreadable pointer); and that `bVerifyLookup=0` makes no call at all.
 2. **CI:** `f4se-host` loads the DLL with `bVerifyLookup=1`. It must refuse, because the host is not Fallout4.exe and the SHA-256 and signature gates fail, and it must make no call.
-3. **In-game, on the disposable install:**
-   - **Run A:** new game, main menu, quit.
-   - **Run B:** load a *copy* of a save, then quit without saving.
+3. **In-game, on the disposable install** (TESTING §4.3). The calls happen once, at `GameDataReady`, before the main menu, so neither run needs a save.
+   - **Run A:** start, reach the main menu, quit.
+   - **Run B:** the same again, to check the result repeats.
    - **Expected:** `0x7` and `0x14` return objects whose `formID` reads back equal, and the absent ID returns null, in both runs.
 4. **Promotion:** if both runs pass, `TESForm::LookupByID` → `verified`, recorded in a new RL entry. That also completes the `TESForm` `formID`/`formType` offsets as observed. Any other outcome is recorded as is, and the status stays `located`.
 
-## 5. Decision needed
+## 5. Decision
 
-- Implement as described, or change the scope: for example, only the two positive calls, or log only without the exception guard.
-- Confirm the test install is a disposable copy, and that loading a *copy* of one save for Run B is acceptable.
+- **Approved as described (2026-12-13).** The user is setting up a disposable copy of the game.
+- **Implementation detail:** the absent form ID is `(number of loaded full plugins) << 24 | 0x000001`, the first full index that no loaded plugin uses. It is taken from the complete loaded-file observation of the same run. Without a complete observation, that call is skipped and the skip is logged.
+- **Builds:** only the MSVC build (the released DLL) has the guarded caller. Other builds log `Lookup test refused | Reason: this build has no guarded caller`.

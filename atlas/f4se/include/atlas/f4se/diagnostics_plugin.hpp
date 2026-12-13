@@ -28,6 +28,31 @@ namespace atlas::f4se
     inline constexpr const char* kPluginName = "AtlasDiagnostics";
     inline constexpr UInt32 kPluginVersion = 1;
     inline constexpr const char* kDataHandlerId = "TESDataHandler::Singleton";
+    inline constexpr const char* kLookupId = "TESForm::LookupByID";
+    inline constexpr std::uint64_t kFormIdOffset = 0x14;     ///< TESForm::formID (uint32), STRUCTURE_DATABASE.md
+    inline constexpr std::uint64_t kFormTypeOffset = 0x1A;   ///< TESForm::formType (uint8), STRUCTURE_DATABASE.md
+
+    /// Calls the engine's TESForm* (*)(uint32) at an absolute address. Implemented by the Windows shell with a
+    /// structured-exception guard; nullopt means the call faulted and the fault was contained.
+    class FormLookupCaller
+    {
+    public:
+        virtual ~FormLookupCaller() = default;
+        [[nodiscard]] virtual std::optional<std::uint64_t> Call(std::uint64_t address, std::uint32_t formId) const = 0;
+    };
+
+    /// One call of the lookup behaviour test (docs/atlas/PROPOSAL_LOOKUP_VERIFICATION.md).
+    struct LookupCallResult
+    {
+        std::uint32_t formId = 0;
+        bool expectPresent = true;
+        bool faulted = false;
+        std::uint64_t pointer = 0;
+        std::optional<std::uint32_t> formIdReadBack;
+        std::optional<std::uint8_t> formType;
+        bool pass = false;
+        std::string detail;
+    };
 
     struct PluginSettings
     {
@@ -39,10 +64,11 @@ namespace atlas::f4se
         std::filesystem::path dataDirectory;      ///< game Data folder, for plugin headers
         bool observeLoadedFiles = true;
         bool probeAddresses = true;               ///< collect in-game evidence for documented addresses (read-only)
+        bool verifyLookup = false;                ///< OPT-IN: call TESForm::LookupByID up to three times (gated)
 
         /// Runtime and PluginIndexing on; everything else off.
         [[nodiscard]] static diagnostics::Config DefaultDiagnostics();
-        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles=0/1, bProbeAddresses=0/1).
+        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup).
         void ApplyIni(const std::string& text, std::vector<std::string>& warnings);
     };
 
@@ -53,6 +79,7 @@ namespace atlas::f4se
         std::uint64_t imageBase = 0;                            ///< base of Fallout4.exe in memory
         std::string executablePath;                             ///< logged with its hash so the run is tied to a FERS profile
         std::string executableSha256;                           ///< uppercase hex of the file on disk; empty = unavailable
+        const FormLookupCaller* lookup = nullptr;               ///< nullptr = this build cannot call engine code
     };
 
     [[nodiscard]] core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept;
@@ -92,10 +119,13 @@ namespace atlas::f4se
 
         /// Every probe result of this session, in order (tests and the summary).
         [[nodiscard]] const std::vector<ProbeResult>& ProbeResults() const noexcept { return m_probeResults; }
+        /// Calls made by the opt-in lookup test (empty unless it ran past every gate).
+        [[nodiscard]] const std::vector<LookupCallResult>& LookupResults() const noexcept { return m_lookupResults; }
 
     private:
         void ObserveLoadedFiles(const char* trigger);
         [[nodiscard]] bool ExecutableApproved() const;
+        void VerifyLookup();
         void ProbeAddresses(const char* stage, bool gameDataReady);
 
         std::unique_ptr<diagnostics::Diagnostics> m_log;
@@ -112,5 +142,8 @@ namespace atlas::f4se
         bool m_probedStartup = false;
         bool m_probedGameData = false;
         std::vector<ProbeResult> m_probeResults;
+        std::optional<std::uint32_t> m_observedFullCount;   ///< from a complete loaded-file observation
+        bool m_lookupTested = false;
+        std::vector<LookupCallResult> m_lookupResults;
     };
 }

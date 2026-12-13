@@ -3,7 +3,7 @@
 Research foundation for Project Atlas, a long-term effort to understand and extend Fallout 4's plugin indexing
 (primary target 1.10.163, Old Gen). Start with the design documents in [`../docs/atlas/`](../docs/atlas/).
 
-**Nothing in this tree installs hooks.** The one in-game component is the passive `AtlasDiagnostics.dll` (below). Everything
+**Nothing in this tree installs hooks.** The one in-game component is `AtlasDiagnostics.dll` (below). It only reads, apart from the opt-in lookup test. Everything
 else is dependency-free, portable C++20 libraries with their own tests:
 
 | Library | Purpose |
@@ -59,3 +59,8 @@ See `docs/atlas/TESTING.md` §4.1.
 there (exception directory), and does the global point to a plausible object? Each entry gets a `consistent`,
 `INCONSISTENT` or `inconclusive` verdict, which is logged for review. Nothing is called, hooked, written or promoted.
 Set `bProbeAddresses=0` to turn it off. See `docs/atlas/TESTING.md` §4.2.
+
+**Lookup behaviour test (opt-in, `bVerifyLookup=1`, disposable install only).** At `GameDataReady` it calls
+`TESForm::LookupByID` with `0x7`, `0x14` and one form ID that cannot exist, then reads back what each call returns.
+It runs only if the address is `located`, the exe's SHA-256 is approved and the byte signature matches, and each call is
+made inside an exception guard. This is the only place Atlas runs engine code. See `docs/atlas/TESTING.md` §4.3.

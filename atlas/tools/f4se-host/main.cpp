@@ -59,6 +59,15 @@ int wmain(int argc, wchar_t** argv)
     SetEnvironmentVariableW(L"ATLAS_DIAGNOSTICS_LOG", argv[2]);
     DeleteFileW(argv[2]);
 
+    // Turn the opt-in lookup test ON for this run: it must still refuse, because the host is not an approved
+    // Fallout4.exe, and it must never reach "about to call".
+    std::wstring ini = argv[1];
+    ini = ini.substr(0, ini.find_last_of(L"\\/") + 1) + L"AtlasDiagnostics.ini";
+    {
+        std::ofstream out(ini.c_str());
+        out << "[Diagnostics]\nbRuntime=1\nbPluginIndexing=1\nbVerifyLookup=1\n";
+    }
+
     HMODULE dll = LoadLibraryW(argv[1]);
     if (!dll) return Fail("LoadLibrary");
     using QueryFn = bool (*)(const F4SEInterface*, PluginInfo*);
@@ -83,6 +92,7 @@ int wmain(int argc, wchar_t** argv)
     Send(F4SEMessagingInterface::kMessage_GameLoaded, nullptr, 0);
     Send(F4SEMessagingInterface::kMessage_PreSaveGame, save, static_cast<UInt32>(sizeof save - 1));
     FreeLibrary(dll);   // the file sink flushes on every line
+    DeleteFileW(ini.c_str());
 
     std::ifstream in(argv[2]);
     std::stringstream text;
@@ -107,10 +117,12 @@ int wmain(int argc, wchar_t** argv)
         "[ATLAS] [Runtime] Address probe summary | Stage: PostPostLoad",
         "[ATLAS] [Runtime] Address probe summary | Stage: GameDataReady",
         "[ATLAS] [Runtime] F4SE message PreSaveGame | Data: AtlasHostTest.fos",
+        "[ATLAS] [Runtime] Lookup test refused | Reason: ",
     };
     for (const char* e : expected)
         if (log.find(e) == std::string::npos) { std::printf("missing: %s\n", e); return Fail("log content"); }
     if (log.find("Observed loaded files") != std::string::npos) return Fail("engine memory was read although the gate should refuse");
+    if (log.find("about to call") != std::string::npos) return Fail("the lookup test reached a call on a non-approved executable");
     std::printf("f4se-host: PASS\n");
     return 0;
 }

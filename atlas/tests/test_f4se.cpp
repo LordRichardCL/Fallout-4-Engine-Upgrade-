@@ -437,6 +437,165 @@ TEST_CASE("plugin: located address but an unlisted executable -> engine read ref
     CHECK(!Contains(r.lines, "Observed loaded files"));
 }
 
+namespace
+{
+    /// Fake engine lookup: known forms return their address; `fault` simulates a contained access violation.
+    class FakeLookup final : public f4se::FormLookupCaller
+    {
+    public:
+        std::optional<std::uint64_t> Call(std::uint64_t address, std::uint32_t formId) const override
+        {
+            calls.emplace_back(address, formId);
+            if (fault) return std::nullopt;
+            const auto it = forms.find(formId);
+            return it == forms.end() ? 0 : it->second;
+        }
+        std::map<std::uint32_t, std::uint64_t> forms;
+        bool fault = false;
+        mutable std::vector<std::pair<std::uint64_t, std::uint32_t>> calls;
+    };
+
+    void PutForm(FakeMemory& m, std::uint64_t at, std::uint32_t formId, std::uint8_t type)
+    {
+        m.Put(at + 0x14, formId);
+        m.Put(at + 0x1A, type);
+    }
+
+    struct LookupRun
+    {
+        std::vector<std::string> lines;
+        std::vector<f4se::LookupCallResult> results;
+    };
+
+    struct LookupSetup
+    {
+        bool verify = true;
+        bool approved = true;
+        std::string lookupStatus = "located";
+        std::string signature = "40 41 ?? 43";
+        bool withCaller = true;
+    };
+
+    LookupRun RunLookup(FakeMemory& memory, FakeLookup& lookup, const LookupSetup& setup)
+    {
+        g_callbacks.clear();
+        auto sink = std::make_shared<diagnostics::MemorySink>();
+        f4se::DiagnosticsPlugin plugin({ sink });
+        g_current = &plugin;
+        f4se::F4SEInterface iface{ f4se::MakeExeVersion(0, 6, 23), f4se::kRuntime_1_10_163, 0, 0, &FakeQuery, &FakeHandle, nullptr };
+        f4se::PluginInfo info{};
+        CHECK(plugin.Query(&iface, &info));
+        f4se::PluginSettings settings;
+        const std::string rows =
+            "1.10.163.0\tTESForm::LookupByID\tfunction\t0x00002000\t" + setup.lookupStatus + "\thigh\ttest\t-\n"
+            "1.10.163.0\tTESDataHandler::Singleton\tglobal\t0x00060100\tlocated\thigh\ttest\t-\n";
+        settings.addressDirectory = AddressDir("lookup" + setup.lookupStatus, rows, setup.approved);
+        settings.signatureDirectory = std::filesystem::temp_directory_path() / ("atlas_f4se_lookup_sig_" + std::to_string(setup.signature.size()));
+        std::filesystem::create_directories(settings.signatureDirectory);
+        std::ofstream(settings.signatureDirectory / "1.10.163.0.tsv")
+            << "runtime\tid\trva\tpattern\tsource\n1.10.163.0\tTESForm::LookupByID\t0x00002000\t" << setup.signature << "\ttest\n";
+        settings.probeAddresses = false;
+        settings.verifyLookup = setup.verify;
+        f4se::HostServices host{ &memory, kBase, "C:\\Game\\Fallout4.exe", kTestSha, setup.withCaller ? &lookup : nullptr };
+        CHECK(plugin.Load(&iface, settings, host, &Forward));
+        Send(f4se::F4SEMessagingInterface::kMessage_PostLoad);
+        Send(f4se::F4SEMessagingInterface::kMessage_GameDataReady, reinterpret_cast<void*>(std::uintptr_t{ 1 }), 1);
+        Send(f4se::F4SEMessagingInterface::kMessage_GameDataReady, reinterpret_cast<void*>(std::uintptr_t{ 1 }), 1);   // once only
+        g_current = nullptr;
+        return { sink->Lines(), plugin.LookupResults() };
+    }
+
+    /// Image with the lookup's code at 0x2000, a located data handler (2 full plugins) and two forms.
+    FakeMemory LookupWorld(FakeLookup& lookup)
+    {
+        auto m = SampleEngine();
+        PutImage(m);
+        m.Put(kBase + 0x60100, kHandler);
+        PutForm(m, 0x50000000, 0x00000007, 0x2D);
+        PutForm(m, 0x50001000, 0x00000014, 0x41);
+        lookup.forms = { { 0x00000007, 0x50000000 }, { 0x00000014, 0x50001000 } };
+        return m;
+    }
+}
+
+TEST_CASE("lookup test: off by default - no call at all")
+{
+    FakeLookup lookup;
+    auto m = LookupWorld(lookup);
+    const auto r = RunLookup(m, lookup, LookupSetup{ .verify = false });
+    CHECK(lookup.calls.empty());
+    CHECK(r.results.empty());
+    CHECK(!Contains(r.lines, "Lookup test"));
+
+    f4se::PluginSettings s;
+    std::vector<std::string> w;
+    s.ApplyIni("bVerifyLookup=yes\n", w);
+    CHECK(!s.verifyLookup);   // only an explicit 1 enables it
+    s.ApplyIni("bVerifyLookup=1\n", w);
+    CHECK(s.verifyLookup);
+}
+
+TEST_CASE("lookup test: every gate refuses before any call")
+{
+    struct Gate { LookupSetup setup; const char* reason; };
+    const Gate gates[] = {
+        { LookupSetup{ .withCaller = false }, "this build has no guarded caller" },
+        { LookupSetup{ .lookupStatus = "documented" }, "purpose 'call' requires located" },
+        { LookupSetup{ .approved = false }, "not one the address database was located against" },
+        { LookupSetup{ .signature = "40 41 ?? 99" }, "signature check: mismatch" },
+    };
+    for (const auto& g : gates)
+    {
+        FakeLookup lookup;
+        auto m = LookupWorld(lookup);
+        const auto r = RunLookup(m, lookup, g.setup);
+        CHECK(lookup.calls.empty());
+        CHECK(Contains(r.lines, std::string("Lookup test refused | Reason: ")));
+        CHECK(Contains(r.lines, g.reason));
+        CHECK(!Contains(r.lines, "about to call"));
+    }
+}
+
+TEST_CASE("lookup test: two present forms and one absent form, results read back")
+{
+    FakeLookup lookup;
+    auto m = LookupWorld(lookup);
+    const auto r = RunLookup(m, lookup, LookupSetup{});
+    CHECK_EQ(lookup.calls.size(), 3u);
+    CHECK_EQ(lookup.calls[0].first, kBase + 0x2000);
+    CHECK_EQ(lookup.calls[2].second, 0x02000001u);   // first unused full index (2 full plugins loaded)
+    CHECK_EQ(r.results.size(), 3u);
+    for (const auto& x : r.results) CHECK(x.pass);
+    CHECK(Contains(r.lines, "Lookup test: about to call | Function: TESForm::LookupByID | FormID: 0x00000007"));
+    CHECK(Contains(r.lines, "Lookup test: result | FormID: 0x00000014 | Expected: present | Pointer: 0x0000000050001000 | formID read back: 0x00000014 | formType: 0x41 | Result: pass"));
+    CHECK(Contains(r.lines, "Lookup test: result | FormID: 0x02000001 | Expected: absent | Pointer: 0x0000000000000000"));
+    CHECK(Contains(r.lines, "Lookup test summary | Calls: 3 | Passed: 3"));
+}
+
+TEST_CASE("lookup test: wrong results are reported as FAIL; a fault stops the test")
+{
+    FakeLookup lookup;
+    auto m = LookupWorld(lookup);
+    PutForm(m, 0x50001000, 0x00000099, 0x41);           // object's formID does not match the argument
+    lookup.forms[0x02000001] = 0x50000000;              // "absent" form returns an object
+    lookup.forms.erase(0x00000007);                     // present form returns null
+    auto r = RunLookup(m, lookup, LookupSetup{});
+    CHECK_EQ(r.results.size(), 3u);
+    for (const auto& x : r.results) CHECK(!x.pass);
+    CHECK(Contains(r.lines, "returned null for a form expected to exist"));
+    CHECK(Contains(r.lines, "formID read back at +0x14 differs from the argument"));
+    CHECK(Contains(r.lines, "returned an object for a form expected to be absent"));
+    CHECK(Contains(r.lines, "Lookup test summary | Calls: 3 | Passed: 0"));
+
+    FakeLookup faulting;
+    auto m2 = LookupWorld(faulting);
+    faulting.fault = true;
+    r = RunLookup(m2, faulting, LookupSetup{});
+    CHECK_EQ(faulting.calls.size(), 1u);   // stopped after the first fault
+    CHECK(r.results.size() == 1u && r.results[0].faulted);
+    CHECK(Contains(r.lines, "the call faulted (contained); the test stops"));
+}
+
 TEST_CASE("plugin: other runtime -> no address database, no reads")
 {
     auto memory = SampleEngine();

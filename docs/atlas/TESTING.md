@@ -76,6 +76,26 @@ cmake -S atlas -B atlas/build && cmake --build atlas/build && ctest --test-dir a
 5. Any `INCONSISTENT` verdict is a research result. Record it in `RESEARCH_LOG.md`; never edit the address to make it pass.
 6. Review: a `consistent` verdict plus the documented source meets `located` (b) in §3. The row change is a reviewed commit that cites the log lines. The next run then enables the loaded-file observation (§4.1 step 5).
 
+### 4.3 Lookup behaviour test (`bVerifyLookup=1`, disposable install only)
+
+The only test in which Atlas runs engine code. The design and the evidence are in `PROPOSAL_LOOKUP_VERIFICATION.md`.
+
+1. **Disposable install.**
+   - Copy the whole game folder, for example `E:\SteamLibrary\steamapps\common\Fallout 4` to `E:\Fallout4-AtlasTest`. F4SE and `Data` (including `Data\F4SE\Plugins`) come with it. Start the copy's `f4se_loader.exe`.
+   - **Saves are not in the game folder.** They are in `Documents\My Games\Fallout4\Saves`, which every copy shares. Copy that folder somewhere safe first. The test needs no save, so do not load one and do not start a new game.
+2. In the copy's `Data\F4SE\Plugins\AtlasDiagnostics.ini`, set `bVerifyLookup=1`.
+3. Start, reach the main menu, quit. This is Run A. Repeat for Run B.
+4. In `AtlasDiagnostics.log` the gates come first: `Executable … Approved for engine reads: yes` and the probe's `Signature: match`. Then, for each call:
+   - a `Lookup test: about to call` line, written **before** the call;
+   - a `Lookup test: result` line with the pointer, the `formID read back` and the `formType`;
+   - finally `Lookup test summary | Calls: 3 | Passed: 3`.
+5. **Outcomes:**
+   - **If the log ends at an `about to call` line,** that call crashed or hung the game. Record it; this is a result too.
+   - **A `Lookup test refused` line** names the gate that stopped the test. Nothing was called.
+   - **Any `FAIL`** is a research result. Record it; never adjust the test to make it pass.
+6. Set `bVerifyLookup=0` again afterwards.
+7. **Promotion:** Run A and Run B both `Passed: 3`, then `TESForm::LookupByID` becomes `verified`. This is a reviewed change with an RL entry. It also turns the `TESForm` `formID`/`formType` offsets from documented into observed.
+
 ## 5. FERS tests
 
 FERS (same repository, `tests/FERS.Core.Tests`) has its own suite, including an end-to-end run with real Ghidra 11.4.2.

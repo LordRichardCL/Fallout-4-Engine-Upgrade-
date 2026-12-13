@@ -6,7 +6,8 @@
 //           Data\F4SE\Plugins\AtlasDiagnostics\signatures\*.tsv (atlas/data/signatures)
 // Log:      Documents\My Games\Fallout4\F4SE\AtlasDiagnostics.log  (override: ATLAS_DIAGNOSTICS_LOG)
 //
-// Passive: no hooks, no writes to game memory, no save-file access. Reads Fallout4.exe from disk once to hash it. No exception ever crosses into F4SE.
+// No hooks, no writes to game memory, no save-file access. Reads Fallout4.exe from disk once to hash it.
+// The only engine CALL is the opt-in lookup test (bVerifyLookup=1, gated; MSVC builds only, inside an SEH guard). No exception ever crosses into F4SE.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -106,6 +107,37 @@ namespace
         return path;
     }
 
+#if defined(_MSC_VER)
+    using LookupFn = std::uint64_t (*)(std::uint32_t);   // TESForm* (*)(UInt32), Microsoft x64 convention
+
+    /// One engine call inside a structured-exception guard. No C++ objects live in this frame (SEH requirement).
+    bool GuardedLookup(LookupFn fn, std::uint32_t formId, std::uint64_t* out)
+    {
+        __try
+        {
+            *out = fn(formId);
+            return true;
+        }
+        __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+        {
+            return false;
+        }
+    }
+
+    /// The opt-in lookup test's caller (only reached after every gate in DiagnosticsPlugin::VerifyLookup passed).
+    class GuardedLookupCaller final : public f4se::FormLookupCaller
+    {
+    public:
+        std::optional<std::uint64_t> Call(std::uint64_t address, std::uint32_t formId) const override
+        {
+            std::uint64_t result = 0;
+            if (!GuardedLookup(reinterpret_cast<LookupFn>(static_cast<std::uintptr_t>(address)), formId, &result)) return std::nullopt;
+            return result;
+        }
+    };
+    GuardedLookupCaller g_lookupCaller;
+#endif
+
     std::unique_ptr<f4se::DiagnosticsPlugin> g_plugin;
     ProcessMemoryReader g_memory;
 
@@ -165,6 +197,9 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         const auto exe = HostExecutable();
         host.executablePath = exe.string();
         host.executableSha256 = Sha256OfFile(exe);   // ~0.2 s for Fallout4.exe; ties this log to the FERS profile
+#if defined(_MSC_VER)
+        host.lookup = &g_lookupCaller;   // used only if bVerifyLookup=1 and every gate passes
+#endif
         auto& plugin = Plugin();
         const bool ok = plugin.Load(f4se, std::move(settings), host, &OnF4seMessage);
         for (const auto& w : warnings) plugin.Log().Emit(atlas::diagnostics::Channel::Runtime, "INI warning", { { "Detail", w } });

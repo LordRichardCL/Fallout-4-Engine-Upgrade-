@@ -75,6 +75,11 @@ namespace atlas::f4se
                 probeAddresses = Trim(line.substr(eq + 1)) != "0";
                 continue;
             }
+            if (key == "bverifylookup" && eq != std::string::npos)
+            {
+                verifyLookup = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
+                continue;
+            }
             if (key.size() > 1 && (key[0] == 'b' || key[0] == 'i')) anyChannel = true;
             rest += line + "\n";
         }
@@ -264,6 +269,7 @@ namespace atlas::f4se
                 ProbeAddresses("GameDataReady", true);
             }
             if (message->data) ObserveLoadedFiles("GameDataReady");
+            if (message->data && !m_lookupTested) VerifyLookup();
             else m_observedThisSession = false;   // data is being (re)loaded
         }
         else if (message->type == F4SEMessagingInterface::kMessage_GameLoaded && !m_observedThisSession)
@@ -355,6 +361,83 @@ namespace atlas::f4se
                                                                 { "Note", "evidence for review only; nothing was promoted, called, hooked or written" } });
     }
 
+    void DiagnosticsPlugin::VerifyLookup()
+    {
+        m_lookupTested = true;
+        if (!m_settings.verifyLookup || !m_runtime) return;
+        auto refuse = [&](const std::string& why) { m_log->Emit(Channel::Runtime, "Lookup test refused", { { "Reason", why } }); };
+
+        // Gates (PROPOSAL_LOOKUP_VERIFICATION.md section 2): every one must pass before any engine code runs.
+        if (!m_host.lookup) return refuse("this build has no guarded caller");
+        if (!m_host.memory || m_host.imageBase == 0) return refuse("no memory reader");
+        const auto resolved = m_addresses.Resolve(*m_runtime, kLookupId, core::Purpose::Call);
+        if (!resolved.rva) return refuse(resolved.refusal);
+        if (!ExecutableApproved()) return refuse("the running executable is not one the address database was located against");
+        const auto* sig = m_signatures.Find(*m_runtime, kLookupId);
+        if (!sig) return refuse("no signature recorded for " + std::string(kLookupId));
+        std::vector<std::uint8_t> bytes(sig->pattern.Size());
+        if (!m_host.memory->Read(m_host.imageBase + *resolved.rva, bytes.data(), bytes.size()))
+            return refuse("bytes at the address are unreadable");
+        if (const auto check = m_signatures.Check(*m_runtime, kLookupId, *resolved.rva, bytes); check != core::SignatureCheck::Match)
+            return refuse(std::string("signature check: ") + core::ToString(check) + " (another build, or code patched by another mod)");
+
+        // Arguments: two forms expected to exist, and one expected to be absent (a full index past the last loaded one).
+        std::vector<std::pair<std::uint32_t, bool>> calls{ { 0x00000007u, true }, { 0x00000014u, true } };
+        if (m_observedFullCount && *m_observedFullCount < 0xFE)
+            calls.emplace_back((*m_observedFullCount << 24) | 0x000001u, false);
+        else
+            m_log->Emit(Channel::Runtime, "Lookup test: absent-form call skipped", { { "Reason", "no complete loaded-file observation, or no unused full index" } });
+
+        const std::uint64_t address = m_host.imageBase + *resolved.rva;
+        int passed = 0;
+        for (const auto& [formId, expectPresent] : calls)
+        {
+            m_log->Emit(Channel::Runtime, "Lookup test: about to call", { { "Function", kLookupId }, { "FormID", diagnostics::Hex8(formId) } });
+            LookupCallResult r;
+            r.formId = formId;
+            r.expectPresent = expectPresent;
+            const auto result = m_host.lookup->Call(address, formId);
+            if (!result)
+            {
+                r.faulted = true;
+                r.detail = "the call faulted (contained); the test stops";
+            }
+            else
+            {
+                r.pointer = *result;
+                if (r.pointer == 0)
+                {
+                    r.pass = !expectPresent;
+                    r.detail = expectPresent ? "returned null for a form expected to exist" : "returned null, as expected for an absent form";
+                }
+                else
+                {
+                    std::uint32_t id = 0;
+                    std::uint8_t type = 0;
+                    if (m_host.memory->Read(r.pointer + kFormIdOffset, &id, sizeof id)) r.formIdReadBack = id;
+                    if (m_host.memory->Read(r.pointer + kFormTypeOffset, &type, sizeof type)) r.formType = type;
+                    if (!expectPresent) r.detail = "returned an object for a form expected to be absent";
+                    else if (!r.formIdReadBack) r.detail = "returned pointer is unreadable";
+                    else if (*r.formIdReadBack != formId) r.detail = "formID read back at +0x14 differs from the argument";
+                    else { r.pass = true; r.detail = "returned an object whose formID at +0x14 equals the argument"; }
+                }
+            }
+            if (r.pass) ++passed;
+            m_log->Emit(Channel::Runtime, "Lookup test: result", { { "FormID", diagnostics::Hex8(formId) },
+                                                                  { "Expected", expectPresent ? "present" : "absent" },
+                                                                  { "Pointer", HexAddress(r.pointer) },
+                                                                  { "formID read back", r.formIdReadBack ? diagnostics::Hex8(*r.formIdReadBack) : "-" },
+                                                                  { "formType", r.formType ? diagnostics::Hex2(*r.formType) : "-" },
+                                                                  { "Result", r.pass ? "pass" : "FAIL" }, { "Detail", r.detail } });
+            const bool faulted = r.faulted;
+            m_lookupResults.push_back(std::move(r));
+            if (faulted) break;
+        }
+        m_log->Emit(Channel::Runtime, "Lookup test summary", { { "Calls", std::to_string(m_lookupResults.size()) },
+                                                              { "Passed", std::to_string(passed) },
+                                                              { "Note", "evidence for review; nothing was promoted, hooked or written" } });
+    }
+
     bool DiagnosticsPlugin::ExecutableApproved() const
     {
         std::string sha = m_host.executableSha256;
@@ -395,6 +478,7 @@ namespace atlas::f4se
         }
         ++m_observations;
         const auto observed = pluginmanager::ReadLoadedFiles(*m_host.memory, dataHandler);
+        if (observed.Complete()) m_observedFullCount = static_cast<std::uint32_t>(observed.full.size());
         m_log->Emit(Channel::PluginIndexing, "Observed loaded files", { { "Trigger", trigger },
                                                                        { "Full", std::to_string(observed.full.size()) },
                                                                        { "Light", std::to_string(observed.light.size()) },

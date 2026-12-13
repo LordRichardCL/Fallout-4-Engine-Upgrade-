@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0: Opt-in lookup behaviour test
+- **`bVerifyLookup=1`** (off by default; disposable install only). At `GameDataReady`, AtlasDiagnostics calls `TESForm::LookupByID` with `0x00000007`, `0x00000014` and one form ID that cannot exist (the first unused full index). For each object returned it reads `formID` (+0x14) and `formType` (+0x1A), and it logs pass/FAIL per call. This is the evidence needed to mark the address `verified`.
+- **Gates, all required before any call:**
+  - the address is `located` for this exact runtime;
+  - the exe's SHA-256 is approved;
+  - the recorded byte signature matches at the address;
+  - the build has the guarded caller. That is the MSVC release DLL: each call runs inside a structured-exception guard, and an access violation is contained, logged, and stops the test.
+- An `about to call` line is written before each call, so a crash shows exactly which call caused it.
+- The CI host test switches the option on and checks that it is refused on a non-game exe, without ever calling.
+- Design, risks and test plan: `docs/atlas/PROPOSAL_LOOKUP_VERIFICATION.md`; in-game steps: `docs/atlas/TESTING.md` §4.3.
+
 ## 0.8.9: Load-order prediction matches the engine
 - **Fix:** an `.esp` with the ESM flag that is listed after non-masters is now predicted where the engine puts it: in the master block, with each group keeping its list order. The first in-game observation (RL-0014: 218 full + 733 light plugins) had 650 mismatches, all caused by 11 such `Dummy_Plugin_*.esp` files. Re-scored under the corrected rule, it has 0 of 951.
 - The projection (`atlas-inspect loadorder` and AtlasDiagnostics) now lists plugins in projected load order.
