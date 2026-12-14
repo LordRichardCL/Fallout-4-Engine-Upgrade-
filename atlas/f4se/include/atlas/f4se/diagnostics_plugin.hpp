@@ -189,5 +189,10 @@ namespace atlas::f4se
         std::uint32_t m_imageSize = 0;
         std::vector<std::string> m_fullNames;    ///< loaded full plugins by compileIndex (last complete observation)
         std::uint64_t m_loadStart = 0;           ///< ticks at PreLoadGame
+        std::uint64_t m_ticksLoad = 0, m_ticksPostPostLoad = 0, m_ticksDataReady = 0;   ///< startup timing
+        bool m_startupTimed = false;
+        std::uint64_t m_traceRva = 0;            ///< RVA of the traced function (call-site decoding)
+        [[nodiscard]] std::string CallerText(std::uint64_t address) const;
+        [[nodiscard]] std::uint64_t Milliseconds(std::uint64_t from, std::uint64_t to) const;
     };
 }

@@ -253,6 +253,7 @@ namespace atlas::f4se
             }
         }
 
+        if (m_host.ticks) m_ticksLoad = m_host.ticks();
         m_handle = f4se->GetPluginHandle ? f4se->GetPluginHandle() : kPluginHandle_Invalid;
         auto* messaging = f4se->QueryInterface ? static_cast<F4SEMessagingInterface*>(f4se->QueryInterface(kInterface_Messaging)) : nullptr;
         if (!messaging || !messaging->RegisterListener || !listener)
@@ -296,11 +297,28 @@ namespace atlas::f4se
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_traceAttempted)
             InstallLookupTrace();
 
+        // Startup timing: the data load does the same work every start (RL-0017: 23.8 M lookups, within 0.01 %), so
+        // comparing it with the trace on and off measures the hook's overhead without depending on a save.
+        if (m_host.ticks && !m_startupTimed)
+        {
+            if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_ticksPostPostLoad) m_ticksPostPostLoad = m_host.ticks();
+            if (message->type == F4SEMessagingInterface::kMessage_GameDataReady && message->data && !m_ticksDataReady) m_ticksDataReady = m_host.ticks();
+            if (message->type == F4SEMessagingInterface::kMessage_GameLoaded && m_ticksPostPostLoad && m_ticksDataReady)
+            {
+                m_startupTimed = true;
+                const auto now = m_host.ticks();
+                m_log->Emit(Channel::Runtime, "Startup timing", { { "Plugin load to PostPostLoad ms", std::to_string(Milliseconds(m_ticksLoad, m_ticksPostPostLoad)) },
+                                                                 { "PostPostLoad to GameDataReady ms", std::to_string(Milliseconds(m_ticksPostPostLoad, m_ticksDataReady)) },
+                                                                 { "GameDataReady to GameLoaded ms", std::to_string(Milliseconds(m_ticksDataReady, now)) },
+                                                                 { "Lookup trace", m_traceInstalled ? "on" : "off" } });
+            }
+        }
+
         // Save-load timing (logged with the trace on or off, for the overhead comparison).
         if (message->type == F4SEMessagingInterface::kMessage_PreLoadGame && m_host.ticks) m_loadStart = m_host.ticks();
         if (message->type == F4SEMessagingInterface::kMessage_PostLoadGame && m_loadStart && m_host.ticks && m_host.tickFrequency)
         {
-            const auto ms = (m_host.ticks() - m_loadStart) * 1000 / m_host.tickFrequency;
+            const auto ms = Milliseconds(m_loadStart, m_host.ticks());
             m_log->Emit(Channel::Runtime, "Save load time", { { "Milliseconds", std::to_string(ms) },
                                                              { "Lookup trace", m_traceInstalled ? "on" : "off" } });
             m_loadStart = 0;
@@ -612,6 +630,7 @@ namespace atlas::f4se
 
         m_traceInstalled = true;
         m_traceEntry = entry;
+        m_traceRva = *resolved.rva;
         m_tracePatchedWord = plan.patchedWord;
         std::uint64_t readBack = 0;
         const bool readOk = m_host.memory->Read(entry, &readBack, sizeof readBack);
@@ -648,8 +667,28 @@ namespace atlas::f4se
             m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full, index >= loaded count " + diagnostics::Hex2(*m_observedFullCount) },
                                                                  { "Calls", n(snap.AboveLoaded(*m_observedFullCount, false)) },
                                                                  { "Null", n(snap.AboveLoaded(*m_observedFullCount, true)) } });
+        if (m_observedFullCount)
+            // Which form IDs above the loaded count are looked up, and from where (RL-0017: 1,005 such lookups, all null).
+            for (std::size_t i = *m_observedFullCount; i < kTraceFullIndices; ++i)
+            {
+                if (snap.full[i] == 0) continue;
+                const auto& sample = snap.nullSamples[i];
+                m_log->Emit(Channel::Runtime, "Lookup trace out-of-range index", { { "Index", diagnostics::Hex2(static_cast<std::uint32_t>(i)) },
+                                                                                  { "Calls", n(snap.full[i]) }, { "Null", n(snap.fullNull[i]) },
+                                                                                  { "First", sample.firstId ? diagnostics::Hex8(sample.firstId) + " from " + CallerText(sample.firstCaller) : "-" },
+                                                                                  { "Latest", sample.lastId ? diagnostics::Hex8(sample.lastId) + " from " + CallerText(sample.lastCaller) : "-" } });
+            }
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "light (FE)" }, { "Calls", n(snap.LightCalls()) }, { "Null", n(snap.LightNull()) } });
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "runtime-created (FF)" }, { "Calls", n(snap.runtime) }, { "Null", n(snap.runtimeNull) } });
+
+        m_log->Emit(Channel::Runtime, "Lookup trace threads", { { "Distinct", n(snap.threads.size()) }, { "Overflow", n(snap.threadOverflow) } });
+        for (std::size_t k = 0; k < 16 && k < snap.threads.size(); ++k)
+        {
+            const auto& t = snap.threads[k];
+            const char* role = t.id == host.Recorder().MainThread() ? "install thread"
+                             : t.id == host.CurrentThreadId()     ? "reporting thread" : "-";
+            m_log->Emit(Channel::Runtime, "Lookup trace thread", { { "Thread", std::to_string(t.id) }, { "Calls", n(t.calls) }, { "Role", role } });
+        }
 
         std::vector<std::size_t> order(kTraceFullIndices);
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -665,13 +704,23 @@ namespace atlas::f4se
         const auto slash = m_host.executablePath.find_last_of("\\/");   // either separator, on any build OS
         const std::string exeName = slash == std::string::npos ? m_host.executablePath : m_host.executablePath.substr(slash + 1);
         const auto inImage = [&](std::uint64_t a) { return m_imageSize && a >= m_host.imageBase && a < m_host.imageBase + m_imageSize; };
+        const auto image = m_host.memory ? ReadImage(*m_host.memory, m_host.imageBase) : ImageInfo{};
         for (std::size_t k = 0; k < 25 && k < snap.callers.size(); ++k)
         {
             const auto& c = snap.callers[k];
             if (inImage(c.returnAddress))
+            {
+                const auto rva = c.returnAddress - m_host.imageBase;
+                std::string function = "no exception-directory entry";
+                if (image.valid)
+                    if (const auto f = FindFunction(*m_host.memory, m_host.imageBase, image, rva))
+                        function = diagnostics::Hex8(f->primary) + (f->chained ? " (via chained fragment " + diagnostics::Hex8(f->begin) + ")" : std::string()) +
+                                   " +" + std::to_string(rva - f->primary);
                 m_log->Emit(Channel::Runtime, "Lookup trace caller", { { "Rank", n(k + 1) }, { "Module", exeName.empty() ? "game exe" : exeName },
-                                                                      { "Return RVA", diagnostics::Hex8(static_cast<std::uint32_t>(c.returnAddress - m_host.imageBase)) },
-                                                                      { "Calls", n(c.calls) } });
+                                                                      { "Return RVA", diagnostics::Hex8(static_cast<std::uint32_t>(rva)) },
+                                                                      { "Calls", n(c.calls) }, { "Function", function },
+                                                                      { "Call", DescribeCallSite(*m_host.memory, m_host.imageBase, rva, m_traceRva) } });
+            }
             else
             {
                 const auto module = host.ModuleOf(c.returnAddress);
@@ -695,5 +744,24 @@ namespace atlas::f4se
             m_log->Emit(Channel::Runtime, "Lookup trace outside caller", { { "Module", module.empty() ? "unknown" : module },
                                                                           { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
         }
+    }
+
+    std::uint64_t DiagnosticsPlugin::Milliseconds(std::uint64_t from, std::uint64_t to) const
+    {
+        if (!m_host.tickFrequency || to < from) return 0;
+        return (to - from) * 1000 / m_host.tickFrequency;
+    }
+
+    std::string DiagnosticsPlugin::CallerText(std::uint64_t address) const
+    {
+        if (address == 0) return "unknown";
+        if (m_imageSize && address >= m_host.imageBase && address < m_host.imageBase + m_imageSize)
+        {
+            const auto slash = m_host.executablePath.find_last_of("\\/");
+            const auto exe = slash == std::string::npos ? m_host.executablePath : m_host.executablePath.substr(slash + 1);
+            return (exe.empty() ? std::string("exe") : exe) + "+" + diagnostics::Hex8(static_cast<std::uint32_t>(address - m_host.imageBase));
+        }
+        const auto module = m_host.trace ? m_host.trace->ModuleOf(address) : std::string();
+        return (module.empty() ? std::string("unknown module") : module) + " at " + HexAddress(address);
     }
 }

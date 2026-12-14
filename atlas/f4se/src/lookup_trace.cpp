@@ -29,7 +29,18 @@ namespace atlas::f4se
         if (index < kTraceFullIndices)
         {
             Bump(m_full[index]);
-            if (!found) Bump(m_fullNull[index]);
+            if (!found)
+            {
+                Bump(m_fullNull[index]);
+                // Null path only (about 7 % of lookups): keep the first and the latest example. A form ID of 0 never
+                // has index > 0 with a null caller, so 0 means "none yet".
+                auto& s = m_nullSamples[index];
+                std::uint32_t none = 0;
+                if (s.firstId.load(std::memory_order_relaxed) == 0 && s.firstId.compare_exchange_strong(none, formId, std::memory_order_relaxed))
+                    s.firstCaller.store(returnAddress, std::memory_order_relaxed);
+                s.lastId.store(formId, std::memory_order_relaxed);
+                s.lastCaller.store(returnAddress, std::memory_order_relaxed);
+            }
         }
         else if (index == 0xFE)
         {
@@ -43,6 +54,21 @@ namespace atlas::f4se
             if (!found) Bump(m_runtimeNull);
         }
         Bump(threadId == m_mainThread.load(std::memory_order_relaxed) ? m_mainCalls : m_otherCalls);
+
+        // Per-thread counts: same bounded claim-once scheme as the caller table (thread IDs are never 0 on Windows).
+        if (threadId != 0)
+        {
+            std::size_t t = static_cast<std::size_t>((threadId * 2654435761u) >> 4) & (kTraceThreadSlots - 1);
+            bool counted = false;
+            for (std::size_t probe = 0; probe < 16 && !counted; ++probe, t = (t + 1) & (kTraceThreadSlots - 1))
+            {
+                auto& s = m_threads[t];
+                std::uint32_t key = s.id.load(std::memory_order_relaxed);
+                if (key == 0 && s.id.compare_exchange_strong(key, threadId, std::memory_order_relaxed)) key = threadId;
+                if (key == threadId) { Bump(s.calls); counted = true; }
+            }
+            if (!counted) Bump(m_threadOverflow);
+        }
 
         if (returnAddress == 0) return;
         // Open addressing with a bounded probe; a slot's key is claimed once with compare-exchange and never changes.
@@ -81,6 +107,18 @@ namespace atlas::f4se
         s.mainThread = m_mainCalls.load(std::memory_order_relaxed);
         s.otherThreads = m_otherCalls.load(std::memory_order_relaxed);
         s.callerOverflow = m_callerOverflow.load(std::memory_order_relaxed);
+        for (std::size_t i = 0; i < kTraceFullIndices; ++i)
+        {
+            auto& n = s.nullSamples[i];
+            n.firstId = m_nullSamples[i].firstId.load(std::memory_order_relaxed);
+            n.firstCaller = m_nullSamples[i].firstCaller.load(std::memory_order_relaxed);
+            n.lastId = m_nullSamples[i].lastId.load(std::memory_order_relaxed);
+            n.lastCaller = m_nullSamples[i].lastCaller.load(std::memory_order_relaxed);
+        }
+        for (const auto& t : m_threads)
+            if (const auto id = t.id.load(std::memory_order_relaxed); id != 0) s.threads.push_back({ id, t.calls.load(std::memory_order_relaxed) });
+        std::sort(s.threads.begin(), s.threads.end(), [](const auto& a, const auto& b) { return a.calls != b.calls ? a.calls > b.calls : a.id < b.id; });
+        s.threadOverflow = m_threadOverflow.load(std::memory_order_relaxed);
         for (const auto& slot : m_callers)
             if (const auto key = slot.key.load(std::memory_order_relaxed); key != 0)
                 s.callers.push_back({ key, slot.calls.load(std::memory_order_relaxed) });

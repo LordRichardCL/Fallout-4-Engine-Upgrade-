@@ -118,9 +118,14 @@ Design and risks: `PROPOSAL_A3_LOOKUP_TRACING.md` (approved 2026-12-13). Decisio
    - summaries at `PostLoadGame` and `PreSaveGame`, with `Entry intact: yes`;
    - no crash.
 5. **Run 3:** Run 2 with `bTraceLookup=0`. **Expected:** no `Lookup trace` lines except `Save load time | … | Lookup trace: off`. This gives the load time without the hook.
-6. **Run 4:** with `bTraceLookup=1`, load **the same save Run 3 loaded**, then play and quit as in Run 2. The counts and busiest callers should be of the same shape as Run 2's. Comparing its `Save load time` with Run 3's gives the overhead. RL-0017: Runs 2 and 3 loaded different saves, so they cannot be compared. Load times also vary with disk caching, so a second pair (Run 3 again, then Run 4 again) makes the comparison firmer.
-7. **Afterwards:** set `bTraceLookup=0` and send all four logs.
-8. **Outcomes:**
+6. **Since 0.10.2, every run logs `Startup timing`**: plugin load → `PostPostLoad` → `GameDataReady` → `GameLoaded`, with `Lookup trace: on|off`. Startup does the same work every time (RL-0017), so it is the cleaner overhead measure. With 0.10.2, do **Run 3 again** (trace off) and then Run 4 (trace on), loading the same save in both. The two `Startup timing` lines and the two `Save load time` lines give the comparison.
+7. **Run 4:** with `bTraceLookup=1`, load **the same save Run 3 loaded**, then play and quit as in Run 2. The counts and busiest callers should be of the same shape as Run 2's. Comparing its `Save load time` with Run 3's gives the overhead. RL-0017: Runs 2 and 3 loaded different saves, so they cannot be compared. Load times also vary with disk caching, so a second pair (Run 3 again, then Run 4 again) makes the comparison firmer.
+8. **New in the summaries (0.10.2), for review:**
+   - `Lookup trace out-of-range index`: each full index above the loaded count, with the first and latest form ID looked up and the caller;
+   - `Lookup trace threads` / `thread`: calls per thread;
+   - `Function` and `Call` on each top caller: the containing function (from the exception directory) and how it calls (direct, through another function, or through memory or a register).
+9. **Afterwards:** set `bTraceLookup=0` and send the logs.
+10. **Outcomes:**
    - **`Lookup trace refused`** names the gate. Nothing was written. Record it.
    - **A crash** with the trace on: record where the log ends. The detour has no exception guard on purpose, so a fault inside the game's own lookup is not hidden.
    - **`Entry intact: NO`:** another mod overwrote the entry after Atlas did. Record which mods are installed.

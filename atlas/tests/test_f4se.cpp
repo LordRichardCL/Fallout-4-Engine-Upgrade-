@@ -880,6 +880,12 @@ TEST_CASE("lookup trace: installs once, patches exactly the planned word, report
     CHECK(Contains(r.lines, "Lookup trace caller | Rank: 1 | Module: Fallout4.exe | Return RVA: 0x00001234 | Calls: 5"));
     CHECK(Contains(r.lines, "Lookup trace caller | Rank: 2 | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 2"));
     CHECK(Contains(r.lines, "Save load time | Milliseconds: 500 | Lookup trace: on"));
+    CHECK(Contains(r.lines, "Startup timing | Plugin load to PostPostLoad ms: 500 | PostPostLoad to GameDataReady ms: 500 | GameDataReady to GameLoaded ms: 500 | Lookup trace: on"));
+    CHECK(Contains(r.lines, "Lookup trace out-of-range index | Index: 0x05 | Calls: 1 | Null: 1 | First: 0x05000001 from OtherMod.dll at 0x00007FF0AAAA0000 | Latest: 0x05000001 from OtherMod.dll at 0x00007FF0AAAA0000"));
+    CHECK(!Contains(r.lines, "Lookup trace out-of-range index | Index: 0x01"));   // A.esp is loaded
+    CHECK(Contains(r.lines, "Lookup trace threads | Distinct: 2 | Overflow: 0"));
+    CHECK(Contains(r.lines, "Lookup trace thread | Thread: 1 | Calls: 6 | Role: install thread"));
+    CHECK(Contains(r.lines, "Lookup trace thread | Thread: 2 | Calls: 1 | Role: -"));
     CHECK(Contains(r.lines, "Lookup trace callers outside the exe | Count: 1"));
     CHECK(Contains(r.lines, "Lookup trace outside caller | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 2"));
 }
@@ -938,6 +944,65 @@ TEST_CASE("lookup trace recorder: buckets, null counts, threads, caller table ov
     CHECK(s.callerOverflow > 0);
     CHECK(s.callers.size() <= f4se::kTraceCallerSlots);
     CHECK_EQ(s.callers.size() + s.callerOverflow, 2 + 2 * f4se::kTraceCallerSlots);
+}
+
+TEST_CASE("lookup trace: callers are placed in their function and their call instruction is decoded")
+{
+    auto r = RunTrace(TraceSetup{}, [](FakeTraceHost& h) {
+        auto& m = h.memory;
+        // 0x1080 (function 0x1000-0x1100): call rel32 straight to the lookup at 0x2000.
+        const std::int32_t rel = 0x2000 - 0x1080;
+        const std::uint8_t direct[] = { 0x90, 0x90, 0xE8 };
+        m.PutBytes(kBase + 0x1079, direct, sizeof direct);
+        m.PutBytes(kBase + 0x107C, &rel, 4);
+        // 0x3050 (chained fragment 0x3000 whose parent is 0x2000): call [rip+disp32].
+        const std::uint8_t indirect[] = { 0x90, 0xFF, 0x15, 0x10, 0x00, 0x00, 0x00 };
+        m.PutBytes(kBase + 0x3049, indirect, sizeof indirect);
+        const std::uint8_t unwind[] = { 0x21, 0x00, 0x00, 0x00 };   // UNW_FLAG_CHAININFO, no codes; the parent follows
+        m.PutBytes(kBase + 0x51020, unwind, sizeof unwind);
+        const std::uint32_t parent[] = { 0x2000, 0x2400, 0x51010 };
+        m.PutBytes(kBase + 0x51024, parent, sizeof parent);
+        // 0x10C0: call rel32 to another function (which reaches the lookup by itself).
+        const std::int32_t other = 0x1000 - 0x10C0;
+        const std::uint8_t call[] = { 0x90, 0x90, 0xE8 };
+        m.PutBytes(kBase + 0x10B9, call, sizeof call);
+        m.PutBytes(kBase + 0x10BC, &other, 4);
+        // 0x10E0: call [rax+0x18] (virtual call); 0x10F0: call rax.
+        const std::uint8_t vcall[] = { 0x90, 0x90, 0x90, 0x90, 0xFF, 0x50, 0x18 };
+        m.PutBytes(kBase + 0x10D9, vcall, sizeof vcall);
+        const std::uint8_t rcall[] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0xFF, 0xD0 };
+        m.PutBytes(kBase + 0x10E9, rcall, sizeof rcall);
+        for (int i = 0; i < 5; ++i) h.recorder.Record(7, true, kBase + 0x1080, 1);
+        for (int i = 0; i < 4; ++i) h.recorder.Record(7, true, kBase + 0x3050, 1);
+        for (int i = 0; i < 3; ++i) h.recorder.Record(7, true, kBase + 0x10C0, 1);
+        for (int i = 0; i < 2; ++i) h.recorder.Record(7, true, kBase + 0x10E0, 1);
+        h.recorder.Record(7, true, kBase + 0x10F0, 1);
+    });
+    CHECK(Contains(r.lines, "Lookup trace caller | Rank: 1 | Module: Fallout4.exe | Return RVA: 0x00001080 | Calls: 5 | Function: 0x00001000 +128 | Call: direct call"));
+    CHECK(Contains(r.lines, "Lookup trace caller | Rank: 2 | Module: Fallout4.exe | Return RVA: 0x00003050 | Calls: 4 | Function: 0x00002000 (via chained fragment 0x00003000) +4176 | Call: indirect call through the pointer at RVA 0x00003060"));
+    CHECK(Contains(r.lines, "Return RVA: 0x000010C0 | Calls: 3 | Function: 0x00001000 +192 | Call: call to RVA 0x00001000 (reaches the lookup from there; e.g. a tail jump)"));
+    CHECK(Contains(r.lines, "Return RVA: 0x000010E0 | Calls: 2 | Function: 0x00001000 +224 | Call: call through [register+0x18] (virtual or table call)"));
+    CHECK(Contains(r.lines, "Return RVA: 0x000010F0 | Calls: 1 | Function: 0x00001000 +240 | Call: call through a register"));
+}
+
+TEST_CASE("lookup trace recorder: null samples per index and per-thread counts")
+{
+    auto rec = std::make_unique<f4se::LookupTraceRecorder>();
+    rec->Record(0xE3000001, false, 0x1111, 5);
+    rec->Record(0xE3000002, true, 0x2222, 5);    // found: not a null sample
+    rec->Record(0xE3000003, false, 0x3333, 6);
+    auto s = rec->Take();
+    CHECK_EQ(s.nullSamples[0xE3].firstId, 0xE3000001u);
+    CHECK_EQ(s.nullSamples[0xE3].firstCaller, 0x1111u);
+    CHECK_EQ(s.nullSamples[0xE3].lastId, 0xE3000003u);
+    CHECK_EQ(s.nullSamples[0xE3].lastCaller, 0x3333u);
+    CHECK_EQ(s.nullSamples[0x00].firstId, 0u);
+    CHECK_EQ(s.threads.size(), 2u);
+    CHECK(s.threads[0].id == 5 && s.threads[0].calls == 2);
+    for (std::uint32_t t = 100; t < 100 + 2 * f4se::kTraceThreadSlots; ++t) rec->Record(1, true, 0, t);
+    s = rec->Take();
+    CHECK(s.threadOverflow > 0);
+    CHECK_EQ(s.threads.size() + s.threadOverflow, 2 + 2 * f4se::kTraceThreadSlots);
 }
 
 TEST_MAIN("f4se")

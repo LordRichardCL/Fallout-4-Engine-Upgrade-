@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 
 namespace atlas::f4se
 {
@@ -257,5 +258,70 @@ namespace atlas::f4se
             return Done(std::move(r), ProbeVerdict::Inconsistent, "the first full plugin is not Fallout4.esm");
         return Done(std::move(r), ProbeVerdict::Consistent,
                     "points to an object whose plugin lists pass every check, starting with Fallout4.esm at index 0x00");
+    }
+
+    std::optional<ContainingFunction> FindFunction(const pluginmanager::MemoryReader& memory, std::uint64_t base,
+                                                   const ImageInfo& image, std::uint64_t rva)
+    {
+        const std::uint32_t count = image.RuntimeFunctionCount();
+        if (!image.valid || count == 0) return std::nullopt;
+        const std::uint64_t pdata = base + image.exceptionRva;
+        std::uint32_t lo = 0, hi = count;
+        RuntimeFunction found{};
+        bool have = false;
+        while (lo < hi)
+        {
+            const std::uint32_t mid = lo + (hi - lo) / 2;
+            RuntimeFunction f;
+            if (!memory.Read(pdata + 12ull * mid, &f, sizeof f)) return std::nullopt;
+            if (f.begin <= rva) { found = f; have = true; lo = mid + 1; }
+            else hi = mid;
+        }
+        if (!have || rva >= found.end) return std::nullopt;
+        ContainingFunction r{ found.begin, found.end, found.begin, false };
+        // UNWIND_INFO: version|flags, prolog size, code count, frame; codes (2 bytes each, count padded to even);
+        // with UNW_FLAG_CHAININFO the parent RUNTIME_FUNCTION follows the codes.
+        RuntimeFunction cur = found;
+        for (int link = 0; link < 8; ++link)
+        {
+            std::uint8_t header[4] = {};
+            if (!memory.Read(base + cur.unwind, header, sizeof header)) break;
+            if (((header[0] >> 3) & 0x4) == 0) break;
+            const std::uint32_t codes = (header[2] + 1u) & ~1u;
+            RuntimeFunction parent;
+            if (!memory.Read(base + cur.unwind + 4 + 2ull * codes, &parent, sizeof parent)) break;
+            r.chained = true;
+            r.primary = parent.begin;
+            cur = parent;
+        }
+        return r;
+    }
+
+    std::string DescribeCallSite(const pluginmanager::MemoryReader& memory, std::uint64_t base, std::uint64_t returnRva,
+                                 std::uint64_t targetRva)
+    {
+        if (returnRva < 7) return "unreadable";
+        std::uint8_t b[7] = {};   // b[6] is the byte just before the return address
+        if (!memory.Read(base + returnRva - 7, b, sizeof b)) return "unreadable";
+        auto rel32 = [&](int at) {
+            std::int32_t v = 0;
+            std::memcpy(&v, b + at, 4);
+            return v;
+        };
+        if (b[2] == 0xE8)   // call rel32
+        {
+            const auto target = static_cast<std::uint64_t>(static_cast<std::int64_t>(returnRva) + rel32(3));
+            if (target == targetRva) return "direct call";
+            return "call to RVA " + Hex(target, 8) + " (reaches the lookup from there; e.g. a tail jump)";
+        }
+        if (b[1] == 0xFF && b[2] == 0x15)   // call [rip+disp32]
+            return "indirect call through the pointer at RVA " + Hex(static_cast<std::uint64_t>(static_cast<std::int64_t>(returnRva) + rel32(3)), 8);
+        if (b[1] == 0xFF && b[2] >= 0x90 && b[2] <= 0x97 && b[2] != 0x94)   // call [reg+disp32]: vtable or table slot
+            return "call through [register+" + Hex(static_cast<std::uint32_t>(rel32(3)), 1) + "] (virtual or table call)";
+        if (b[4] == 0xFF && b[5] >= 0x50 && b[5] <= 0x57 && b[5] != 0x54)   // call [reg+disp8]
+            return "call through [register+" + Hex(b[6], 1) + "] (virtual or table call)";
+        if (b[5] == 0xFF && b[6] >= 0xD0 && b[6] <= 0xD7)   // call reg (with or without a REX prefix before it)
+            return "call through a register";
+        return "not a recognised call form";
     }
 }

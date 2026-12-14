@@ -23,6 +23,7 @@
 #include "atlas/pluginmanager/observer.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,6 +75,23 @@ namespace atlas::f4se
     /// Function entry evidence: executable section + exact, unchained .pdata begin. Logs the first `byteCount` bytes.
     [[nodiscard]] ProbeResult ProbeFunction(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
                                             const ImageInfo& image, const core::AddressEntry& entry, std::size_t byteCount = 32);
+
+    /// The function containing `rva` according to the exception directory. A chained fragment is followed back to
+    /// its primary entry (at most 8 links). nullopt if no entry covers the RVA (leaf code, or not code).
+    struct ContainingFunction
+    {
+        std::uint32_t begin = 0, end = 0;   ///< the RUNTIME_FUNCTION covering the RVA
+        std::uint32_t primary = 0;          ///< the function's real entry (== begin unless chained)
+        bool chained = false;
+    };
+    [[nodiscard]] std::optional<ContainingFunction> FindFunction(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
+                                                                 const ImageInfo& image, std::uint64_t rva);
+
+    /// Decodes the instruction that ends just before a return address (heuristic: byte patterns of the common x64
+    /// call forms). Says whether it calls `targetRva` directly, calls something else (which then reaches the
+    /// target, e.g. by a tail jump), or calls through memory or a register. Read-only.
+    [[nodiscard]] std::string DescribeCallSite(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
+                                               std::uint64_t returnRva, std::uint64_t targetRva);
 
     /// Global pointer evidence. With `gameDataReady` false only the location and current value are checked.
     /// With true, `checkDataHandler` additionally runs the loaded-file consistency checks on the pointed-to object.

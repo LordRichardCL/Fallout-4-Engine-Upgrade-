@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.2: More answers per trace run
+- **`Startup timing`** (every run, trace on or off): milliseconds from plugin load to `PostPostLoad`, to `GameDataReady`, and to the main menu. Startup does identical work each time (23.8 M lookups, RL-0017), so comparing on and off measures the hook's cost without depending on which save is loaded.
+- **Out-of-range lookups explained:** for each full plugin index above the loaded count, the summary gives the first and latest form ID looked up there and which code asked. RL-0017 counted 1,005 such lookups but not their source.
+- **Threads:** calls per thread (up to 128 threads), marking the install thread and the reporting thread.
+- **Callers:**
+  - each of the top 25 now shows the function it lies in, from the exe's exception directory, following chained entries back to the real start;
+  - each also shows how the lookup is reached: a direct call, a call to another function that then reaches it, a call through a pointer, a virtual or table call, or a register call.
+- **Hook unchanged.** The hook's recording adds work only on null results (two stores) and a per-thread counter. Still no locks, allocation, I/O or engine calls.
+
 ## 0.10.1: Lookup trace reporting, after the first in-game runs (RL-0017)
 - **Runs 1–2 (RL-0017):** the trace installed on the real game and stayed intact through about 45 minutes of play: 131.7 million lookups, 11 summaries, a normal quit. The hook is unchanged in this release.
 - **Thread fields renamed.** The thread that installs the hook (`PostPostLoad`) turned out not to be the thread that loads game data, so the summary field `Main thread` is now `Install thread`. `Reported on main thread` is replaced by `Reporting thread: <id>`.

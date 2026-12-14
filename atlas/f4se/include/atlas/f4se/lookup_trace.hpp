@@ -16,6 +16,7 @@ namespace atlas::f4se
     inline constexpr std::size_t kTraceLightIndices = 0x1000;  ///< FE xxx: 12-bit light index
     inline constexpr std::size_t kTraceCallerSlots = 0x1000;
     inline constexpr std::size_t kTraceCallerProbes = 32;      ///< beyond this, a new caller is counted as overflow
+    inline constexpr std::size_t kTraceThreadSlots = 128;      ///< distinct threads tracked; more are counted as overflow
 
     struct LookupTraceSnapshot
     {
@@ -26,6 +27,12 @@ namespace atlas::f4se
         std::uint64_t callerOverflow = 0;
         struct Caller { std::uint64_t returnAddress = 0; std::uint64_t calls = 0; };
         std::vector<Caller> callers;                   ///< every recorded caller, busiest first
+        /// First and latest null lookup per full index: which form ID, from where (0 = none yet).
+        struct NullSample { std::uint32_t firstId = 0, lastId = 0; std::uint64_t firstCaller = 0, lastCaller = 0; };
+        std::array<NullSample, kTraceFullIndices> nullSamples{};
+        struct Thread { std::uint32_t id = 0; std::uint64_t calls = 0; };
+        std::vector<Thread> threads;                   ///< every recorded thread, busiest first
+        std::uint64_t threadOverflow = 0;
 
         [[nodiscard]] std::uint64_t Calls() const noexcept { return mainThread + otherThreads; }
         [[nodiscard]] std::uint64_t FullCalls() const noexcept;
@@ -56,5 +63,14 @@ namespace atlas::f4se
         std::atomic<std::uint32_t> m_mainThread{ 0 };
         struct Slot { std::atomic<std::uint64_t> key{ 0 }; std::atomic<std::uint64_t> calls{ 0 }; };
         std::array<Slot, kTraceCallerSlots> m_callers{};
+        struct NullSlot
+        {
+            std::atomic<std::uint32_t> firstId{ 0 }, lastId{ 0 };
+            std::atomic<std::uint64_t> firstCaller{ 0 }, lastCaller{ 0 };
+        };
+        std::array<NullSlot, kTraceFullIndices> m_nullSamples{};
+        struct ThreadSlot { std::atomic<std::uint32_t> id{ 0 }; std::atomic<std::uint64_t> calls{ 0 }; };
+        std::array<ThreadSlot, kTraceThreadSlots> m_threads{};
+        std::atomic<std::uint64_t> m_threadOverflow{ 0 };
     };
 }
