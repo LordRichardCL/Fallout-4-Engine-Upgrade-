@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1: Lookup trace reporting, after the first in-game runs (RL-0017)
+- **Runs 1–2 (RL-0017):** the trace installed on the real game and stayed intact through about 45 minutes of play: 131.7 million lookups, 11 summaries, a normal quit. The hook is unchanged in this release.
+- **Thread fields renamed.** The thread that installs the hook (`PostPostLoad`) turned out not to be the thread that loads game data, so the summary field `Main thread` is now `Install thread`. `Reported on main thread` is replaced by `Reporting thread: <id>`.
+- **Every caller outside `Fallout4.exe` is now listed** (`Lookup trace outside caller`), however rarely it calls. Previously only the 25 busiest callers were logged, and all of those were in the game's exe.
+- **TESTING §4.4:** Run 4 must load the same save as Run 3, so the load times can be compared.
+
 ## 0.10.0: Lookup trace (milestone A3, opt-in)
 - **`bTraceLookup=1`** (off by default) installs the first Atlas hook: a read-only trace on `TESForm::LookupByID` (Steam 1.10.163). Each lookup goes to the original function, and the result comes back unchanged. On the way, Atlas counts:
   - the index space: full per index, light `FE` per light index, runtime `FF`;

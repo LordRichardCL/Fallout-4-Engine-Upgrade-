@@ -865,9 +865,9 @@ TEST_CASE("lookup trace: installs once, patches exactly the planned word, report
     CHECK(std::memcmp(stolen, kPrologue, 5) == 0);
     CHECK(Contains(r.lines, "Hook site database loaded | File: 1.10.163.0.tsv | Entries: 1"));
     CHECK(Contains(r.lines, "Lookup trace installed | Function: TESForm::LookupByID | RVA: 0x00002000 | Trampoline: 0x0000000150000010 | Original bytes: 48 89 5C 24 08 48 89 74 | Patched bytes: E9"));
-    CHECK(Contains(r.lines, "| Read-back: match | Main thread: 1 |"));
+    CHECK(Contains(r.lines, "| Read-back: match | Install thread: 1 |"));
 
-    CHECK(Contains(r.lines, "Lookup trace summary | Trigger: GameLoaded | Calls: 7 | Main thread: 6 | Other threads: 1 | Distinct callers: 2 | Caller overflow: 0 | Entry intact: yes | Reported on main thread: yes"));
+    CHECK(Contains(r.lines, "Lookup trace summary | Trigger: GameLoaded | Calls: 7 | Install thread: 6 | Other threads: 1 | Distinct callers: 2 | Caller overflow: 0 | Entry intact: yes | Reporting thread: 1 (install thread)"));
     CHECK(Contains(r.lines, "Lookup trace summary | Trigger: PostLoadGame"));
     CHECK(Contains(r.lines, "Lookup trace summary | Trigger: PreSaveGame"));
     CHECK(Contains(r.lines, "Lookup trace space | Space: full (00-FD) | Calls: 5 | Null: 2"));
@@ -880,6 +880,22 @@ TEST_CASE("lookup trace: installs once, patches exactly the planned word, report
     CHECK(Contains(r.lines, "Lookup trace caller | Rank: 1 | Module: Fallout4.exe | Return RVA: 0x00001234 | Calls: 5"));
     CHECK(Contains(r.lines, "Lookup trace caller | Rank: 2 | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 2"));
     CHECK(Contains(r.lines, "Save load time | Milliseconds: 500 | Lookup trace: on"));
+    CHECK(Contains(r.lines, "Lookup trace callers outside the exe | Count: 1"));
+    CHECK(Contains(r.lines, "Lookup trace outside caller | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 2"));
+}
+
+TEST_CASE("lookup trace: a rare caller in another DLL is listed even when it is not in the top 25")
+{
+    auto r = RunTrace(TraceSetup{}, [](FakeTraceHost& h) {
+        for (std::uint64_t c = 0; c < 30; ++c)
+            for (int i = 0; i < 10; ++i) h.recorder.Record(0x00000007, true, kBase + 0x1000 + c * 16, 1);
+        h.recorder.Record(0x00000007, true, kCallerElsewhere, 2);   // one call from another module
+        h.thread = 9;                                               // reports come from another thread
+    });
+    CHECK(!Contains(r.lines, "Lookup trace caller | Rank: 26"));
+    CHECK(!Contains(r.lines, "Lookup trace caller | Rank: 25 | Module: OtherMod.dll"));
+    CHECK(Contains(r.lines, "Lookup trace outside caller | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 1"));
+    CHECK(Contains(r.lines, "| Reporting thread: 9 (another thread)"));
 }
 
 TEST_CASE("lookup trace: an entry overwritten after install is reported, and the lookup test steps aside")

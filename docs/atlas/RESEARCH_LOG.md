@@ -311,3 +311,48 @@ Entries are never edited after the fact; corrections go in new entries.
   - The sequence was `PreLoadGame` → `PostLoadGame | Data: true` → `PreLoadGame`, all on the same `Exitsave0`. The first load succeeded and the crash came during a second load of the same save.
   - **What the plugin did at that point (from the code):** it only writes a log line and copies the save name F4SE passes. On save-load messages it does no engine read, no call and no write (`DiagnosticsPlugin::OnMessage`). The lookup calls had finished, without a fault, before the main menu.
   - **Assessment:** the plugin is very unlikely to be involved, but not proven uninvolved. The cause is unknown and outside Atlas's scope unless it recurs with AtlasDiagnostics as the only change.
+
+## 2026-12-14 · RL-0017 · Lookup trace (A3) Runs 1–3: hook stable for 132 million lookups; first caller and thread data
+
+- **Setup:**
+  - AtlasDiagnostics 0.10.0, original Steam install (SHA-256 `55F57947…9C36`), the user's full mod list (218 full + 733 light plugins, 123 F4SE DLLs; list recorded by the user).
+  - Runs 1–2 with `bTraceLookup=1`, Run 3 with `bTraceLookup=0`.
+  - Run 4 is outstanding.
+- **Run 1** (main menu, quit):
+  - Installed at `PostPostLoad`: original `48 89 5C 24 08 48 89 74`, patched `E9 6B D3 C7 FF 48 89 74`, read-back match.
+  - `GameLoaded` summary: **23,806,536** lookups before the main menu, entry intact. The log ends normally.
+- **Run 2** (loaded `Autosave2_…_Vault111Cryo_000039`, then played about 45 minutes):
+  - Same patch bytes, so the image base differs but the trampoline offset is the same.
+  - **11 summaries, `Entry intact: yes` in every one.** The last one counted **131,721,621** lookups.
+  - The game made quicksaves, autosaves and `Save2_…_Commonwealth_000049`, then quit normally with an exit save (log ends at `PostSaveGame`).
+  - **No crash with the hook in place.**
+- **Run 3** (hook off, loaded `Save2_…_000049`):
+  - `Save load time 127,445 ms | Lookup trace: off`.
+  - **The game crashed at 22:28:34**, about 15 minutes in (Buffout 4: `EXCEPTION_ACCESS_VIOLATION` at `Fallout4.exe+1CC447C`).
+  - In the rendering path: `BSShaderResourceManager`, a `BSMultiStreamInstanceTriShape` "Forest001", cells from `Dummy_Plugin_18.esp`, and a `FusionFramework.dll` frame in the stack.
+  - **The hook was not installed in that session**, and no Atlas frame is on the stack.
+  - The user reports known crashes, being resolved separately. Not an Atlas finding.
+- **Load phase is deterministic:**
+  - Run 1 and Run 2 counted 23,806,536 and 23,806,264 lookups before the menu, with the same top callers and counts within 0.01 %.
+  - Exactly **1,005** lookups used a full index ≥ the loaded count (`0xDA`), **all null**, all before the main menu, in both runs.
+  - The acceptance criterion "every lookup above the loaded count returns null" holds.
+- **Index spaces (end of Run 2):**
+  - full: 62,019,062 (94.5 %, 7.5 % null);
+  - light `FE`: 3,204,530 (4.9 %);
+  - runtime `FF`: 371,099 (0.6 %, 34 % null).
+  - **Light and runtime-created IDs go through the same function** (bottleneck B3: all three spaces share one lookup).
+- **Threads** (an assumption of mine corrected):
+  - The proposal called the `PostPostLoad` thread the "main thread". **It made none of the 23.8 M load-phase lookups**, and `GameLoaded` was reported on another thread.
+  - After a save loads, the `PostPostLoad` thread makes about 40 % of lookups, and every `PreSaveGame` summary ran on it. That fits it being the game-loop thread, with data loading on other threads. This is a strong hypothesis, not confirmed.
+  - **Confirmed:** the lookup is called on several threads at once, during load and in play. Any future translation in this path must be thread-safe.
+  - Fixed in 0.10.1: the field is now `Install thread`, and summaries log the reporting thread's ID.
+- **Callers:**
+  - 540 distinct before the menu, 902 by the end of Run 2, no caller-table overflow.
+  - All of the top 25 are in `Fallout4.exe`. The busiest: return RVA `0x00152C6D` (17 M calls; just before the lookup at `0x00152C90`, so probably a wrapper), `0x012E2925` (9.7 M, grows during play), and `0x001188FA`/`0x00118D2D` (3.8 M and 3.6 M, load phase only).
+  - Callers in other DLLs, if any, were below the top 25 and not logged. Fixed in 0.10.1: every caller outside the exe is listed.
+- **Not yet answered:**
+  - **Overhead:** Run 2 (176,690 ms) and Run 3 (127,445 ms) loaded **different** saves, so they cannot be compared. Run 4 must load the same save as Run 3.
+  - **The 1,005 out-of-range lookups:** which callers make them. Candidates (hypotheses): plugins referencing masters that are not loaded, or IDs looked up before load-time translation (B6). This is a lead for the translation research.
+- **Status changes:**
+  - A3: hook stable across one 45-minute session with 131.7 M lookups; Run 4 pending.
+  - FN-0001: first caller data recorded (RVAs only; identities unknown).

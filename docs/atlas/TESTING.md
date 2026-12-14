@@ -118,7 +118,7 @@ Design and risks: `PROPOSAL_A3_LOOKUP_TRACING.md` (approved 2026-12-13). Decisio
    - summaries at `PostLoadGame` and `PreSaveGame`, with `Entry intact: yes`;
    - no crash.
 5. **Run 3:** Run 2 with `bTraceLookup=0`. **Expected:** no `Lookup trace` lines except `Save load time | … | Lookup trace: off`. This gives the load time without the hook.
-6. **Run 4:** Run 2 again with `bTraceLookup=1`. The counts and busiest callers should be of the same shape as Run 2's.
+6. **Run 4:** with `bTraceLookup=1`, load **the same save Run 3 loaded**, then play and quit as in Run 2. The counts and busiest callers should be of the same shape as Run 2's. Comparing its `Save load time` with Run 3's gives the overhead. RL-0017: Runs 2 and 3 loaded different saves, so they cannot be compared. Load times also vary with disk caching, so a second pair (Run 3 again, then Run 4 again) makes the comparison firmer.
 7. **Afterwards:** set `bTraceLookup=0` and send all four logs.
 8. **Outcomes:**
    - **`Lookup trace refused`** names the gate. Nothing was written. Record it.

@@ -621,7 +621,7 @@ namespace atlas::f4se
                                                                  { "Original bytes", WordBytes(plan.originalWord) },
                                                                  { "Patched bytes", readOk ? WordBytes(readBack) : "unreadable" },
                                                                  { "Read-back", readOk && readBack == plan.patchedWord ? "match" : "MISMATCH" },
-                                                                 { "Main thread", std::to_string(host.Recorder().MainThread()) },
+                                                                 { "Install thread", std::to_string(host.Recorder().MainThread()) },
                                                                  { "Note", "arguments and results pass through unchanged; set bTraceLookup=0 and restart to remove" } });
     }
 
@@ -634,12 +634,15 @@ namespace atlas::f4se
         const bool intact = m_host.memory && m_host.memory->Read(m_traceEntry, &word, sizeof word) && word == m_tracePatchedWord;
         const auto n = [](std::uint64_t v) { return std::to_string(v); };
 
+        // "Install thread" = the thread that ran PostPostLoad. RL-0017: it is NOT the thread that loads game data, so the
+        // name "main thread" is not used; the reporting thread's ID is logged so the two can be told apart.
         m_log->Emit(Channel::Runtime, "Lookup trace summary", { { "Trigger", trigger }, { "Calls", n(snap.Calls()) },
-                                                               { "Main thread", n(snap.mainThread) }, { "Other threads", n(snap.otherThreads) },
+                                                               { "Install thread", n(snap.mainThread) }, { "Other threads", n(snap.otherThreads) },
                                                                { "Distinct callers", n(snap.callers.size()) },
                                                                { "Caller overflow", n(snap.callerOverflow) },
                                                                { "Entry intact", intact ? "yes" : "NO: overwritten since install; later counts are incomplete" },
-                                                               { "Reported on main thread", host.CurrentThreadId() == host.Recorder().MainThread() ? "yes" : "no" } });
+                                                               { "Reporting thread", std::to_string(host.CurrentThreadId()) +
+                                                                                         (host.CurrentThreadId() == host.Recorder().MainThread() ? " (install thread)" : " (another thread)") } });
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full (00-FD)" }, { "Calls", n(snap.FullCalls()) }, { "Null", n(snap.FullNull()) } });
         if (m_observedFullCount)
             m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full, index >= loaded count " + diagnostics::Hex2(*m_observedFullCount) },
@@ -661,11 +664,11 @@ namespace atlas::f4se
 
         const auto slash = m_host.executablePath.find_last_of("\\/");   // either separator, on any build OS
         const std::string exeName = slash == std::string::npos ? m_host.executablePath : m_host.executablePath.substr(slash + 1);
+        const auto inImage = [&](std::uint64_t a) { return m_imageSize && a >= m_host.imageBase && a < m_host.imageBase + m_imageSize; };
         for (std::size_t k = 0; k < 25 && k < snap.callers.size(); ++k)
         {
             const auto& c = snap.callers[k];
-            const bool inImage = m_imageSize && c.returnAddress >= m_host.imageBase && c.returnAddress < m_host.imageBase + m_imageSize;
-            if (inImage)
+            if (inImage(c.returnAddress))
                 m_log->Emit(Channel::Runtime, "Lookup trace caller", { { "Rank", n(k + 1) }, { "Module", exeName.empty() ? "game exe" : exeName },
                                                                       { "Return RVA", diagnostics::Hex8(static_cast<std::uint32_t>(c.returnAddress - m_host.imageBase)) },
                                                                       { "Calls", n(c.calls) } });
@@ -675,6 +678,22 @@ namespace atlas::f4se
                 m_log->Emit(Channel::Runtime, "Lookup trace caller", { { "Rank", n(k + 1) }, { "Module", module.empty() ? "unknown" : module },
                                                                       { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
             }
+        }
+
+        // Every caller outside the game's exe, however rarely it calls (bottleneck E5: other DLLs looking up forms).
+        // The top-25 list above hides them when the engine's own callers dominate (RL-0017).
+        std::size_t outside = 0;
+        for (const auto& c : snap.callers)
+            if (!inImage(c.returnAddress)) ++outside;
+        m_log->Emit(Channel::Runtime, "Lookup trace callers outside the exe", { { "Count", n(outside) } });
+        std::size_t listed = 0;
+        for (const auto& c : snap.callers)
+        {
+            if (inImage(c.returnAddress)) continue;
+            if (++listed > 200) break;
+            const auto module = host.ModuleOf(c.returnAddress);
+            m_log->Emit(Channel::Runtime, "Lookup trace outside caller", { { "Module", module.empty() ? "unknown" : module },
+                                                                          { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
         }
     }
 }
