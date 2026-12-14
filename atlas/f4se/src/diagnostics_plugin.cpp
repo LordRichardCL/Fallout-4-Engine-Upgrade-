@@ -548,6 +548,7 @@ namespace atlas::f4se
         if (observed.Complete())
         {
             m_observedFullCount = static_cast<std::uint32_t>(observed.full.size());
+            m_observedLightCount = static_cast<std::uint32_t>(observed.light.size());
             m_fullNames.assign(observed.full.size(), std::string());
             for (const auto& f : observed.full)
                 if (f.compileIndex < m_fullNames.size()) m_fullNames[f.compileIndex] = f.name;
@@ -679,6 +680,28 @@ namespace atlas::f4se
                                                                                   { "Latest", sample.lastId ? diagnostics::Hex8(sample.lastId) + " from " + CallerText(sample.lastCaller) : "-" } });
             }
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "light (FE)" }, { "Calls", n(snap.LightCalls()) }, { "Null", n(snap.LightNull()) } });
+        if (m_observedLightCount && *m_observedLightCount <= kTraceLightIndices)
+        {
+            // Light IDs whose 12-bit light index no loaded light plugin has (bottleneck B7), from the existing counters.
+            std::uint64_t calls = 0, nulls = 0, indices = 0;
+            for (std::size_t i = *m_observedLightCount; i < kTraceLightIndices; ++i)
+                if (snap.light[i]) { calls += snap.light[i]; nulls += snap.lightNull[i]; ++indices; }
+            char count[16];
+            std::snprintf(count, sizeof count, "FE:%03X", *m_observedLightCount);
+            m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", std::string("light, index >= loaded count ") + count },
+                                                                 { "Calls", n(calls) }, { "Null", n(nulls) }, { "Indices", n(indices) } });
+            std::vector<std::size_t> busiest;
+            for (std::size_t i = *m_observedLightCount; i < kTraceLightIndices; ++i)
+                if (snap.light[i]) busiest.push_back(i);
+            std::stable_sort(busiest.begin(), busiest.end(), [&](std::size_t a, std::size_t b) { return snap.light[a] > snap.light[b]; });
+            for (std::size_t k = 0; k < 10 && k < busiest.size(); ++k)
+            {
+                char slot[16];
+                std::snprintf(slot, sizeof slot, "FE:%03X", static_cast<unsigned>(busiest[k]));
+                m_log->Emit(Channel::Runtime, "Lookup trace out-of-range light index", { { "Index", slot }, { "Calls", n(snap.light[busiest[k]]) },
+                                                                                        { "Null", n(snap.lightNull[busiest[k]]) } });
+            }
+        }
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "runtime-created (FF)" }, { "Calls", n(snap.runtime) }, { "Null", n(snap.runtimeNull) } });
 
         m_log->Emit(Channel::Runtime, "Lookup trace threads", { { "Distinct", n(snap.threads.size()) }, { "Overflow", n(snap.threadOverflow) } });

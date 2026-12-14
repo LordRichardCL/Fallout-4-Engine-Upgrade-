@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.3: Light lookups checked against the loaded light count
+- The trace summaries now also show light (`FE`) lookups whose 12-bit light index is past the last loaded light plugin: a total, plus the 10 busiest such indices. These come from the existing counters, so the hook itself is unchanged. This adds light-plugin evidence for bottleneck B7.
+
 ## 0.10.2: More answers per trace run
 - **`Startup timing`** (every run, trace on or off): milliseconds from plugin load to `PostPostLoad`, to `GameDataReady`, and to the main menu. Startup does identical work each time (23.8 M lookups, RL-0017), so comparing on and off measures the hook's cost without depending on which save is loaded.
 - **Out-of-range lookups explained:** for each full plugin index above the loaded count, the summary gives the first and latest form ID looked up there and which code asked. RL-0017 counted 1,005 such lookups but not their source.

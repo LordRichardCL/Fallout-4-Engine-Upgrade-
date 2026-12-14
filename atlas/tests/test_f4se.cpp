@@ -1005,4 +1005,17 @@ TEST_CASE("lookup trace recorder: null samples per index and per-thread counts")
     CHECK_EQ(s.threads.size() + s.threadOverflow, 2 + 2 * f4se::kTraceThreadSlots);
 }
 
+TEST_CASE("lookup trace: light IDs above the loaded light count are counted per index")
+{
+    auto r = RunTrace(TraceSetup{}, [](FakeTraceHost& h) {
+        h.recorder.Record(0xFE000123, true, kCallerInExe, 1);   // FE:000, Light.esp: loaded
+        for (int i = 0; i < 3; ++i) h.recorder.Record(0xFE005001, false, kCallerInExe, 1);
+        h.recorder.Record(0xFEFFF001, false, kCallerInExe, 1);
+    });
+    CHECK(Contains(r.lines, "Lookup trace space | Space: light, index >= loaded count FE:001 | Calls: 4 | Null: 4 | Indices: 2"));
+    CHECK(Contains(r.lines, "Lookup trace out-of-range light index | Index: FE:005 | Calls: 3 | Null: 3"));
+    CHECK(Contains(r.lines, "Lookup trace out-of-range light index | Index: FE:FFF | Calls: 1 | Null: 1"));
+    CHECK(!Contains(r.lines, "Lookup trace out-of-range light index | Index: FE:000"));
+}
+
 TEST_MAIN("f4se")

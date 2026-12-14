@@ -123,6 +123,7 @@ Design and risks: `PROPOSAL_A3_LOOKUP_TRACING.md` (approved 2026-12-13). Decisio
 8. **New in the summaries (0.10.2), for review:**
    - `Lookup trace out-of-range index`: each full index above the loaded count, with the first and latest form ID looked up and the caller;
    - `Lookup trace threads` / `thread`: calls per thread;
+   - `light, index >= loaded count` and `out-of-range light index` (0.10.3): light lookups past the last loaded light plugin;
    - `Function` and `Call` on each top caller: the containing function (from the exception directory) and how it calls (direct, through another function, or through memory or a register).
 9. **Afterwards:** set `bTraceLookup=0` and send the logs.
 10. **Outcomes:**

@@ -178,6 +178,7 @@ namespace atlas::f4se
         bool m_probedGameData = false;
         std::vector<ProbeResult> m_probeResults;
         std::optional<std::uint32_t> m_observedFullCount;   ///< from a complete loaded-file observation
+        std::optional<std::uint32_t> m_observedLightCount;  ///< likewise, light plugins
         bool m_lookupTested = false;
         std::vector<LookupCallResult> m_lookupResults;
 
