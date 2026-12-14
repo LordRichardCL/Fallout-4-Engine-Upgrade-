@@ -356,3 +356,60 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Status changes:**
   - A3: hook stable across one 45-minute session with 131.7 M lookups; Run 4 pending.
   - FN-0001: first caller data recorded (RVAs only; identities unknown).
+
+## 2026-12-14 · RL-0018 · Lookup trace (A3) Run 3 again and Run 4: startup overhead small; save load slower with the hook on, not yet explained
+
+- **Setup:**
+  - AtlasDiagnostics 0.10.3, original Steam install, the same mod list as RL-0017.
+  - Run 3 again with `bTraceLookup=0`, then Run 4 with `bTraceLookup=1`. Both loaded `Save2_…_Commonwealth_000049`, played, and quit normally with an exit save.
+  - Papyrus logs from both runs were supplied, which split the save load into phases.
+- **Timings (Atlas log):**
+
+  | Measure | Run 3 again (off) | Run 4 (on) | Difference |
+  |---|---|---|---|
+  | Plugin load → `PostPostLoad` | 3,771 ms | 2,825 ms | −25 % (before the hook exists; disk caching) |
+  | `PostPostLoad` → `GameDataReady` | 273,819 ms | 277,737 ms | **+1.4 %** |
+  | `GameDataReady` → `GameLoaded` | 49,808 ms | 54,837 ms | +10 % |
+  | Save load (`PreLoadGame` → `PostLoadGame`) | 95,579 ms | 214,481 ms | **+124 %** |
+
+  - The first Run 3 (off, RL-0017, same save) took 127,445 ms to load the save, so two hook-off loads of this save differ by a third.
+- **Save-load phases (Papyrus log):**
+
+  | Run | "VM is freezing" → "Loading game..." | "Loading game..." → "VM is thawing" |
+  |---|---|---|
+  | First Run 3 (off) | 121 s | 18 s |
+  | Run 3 again (off) | 90 s | 16 s |
+  | Run 4 (on) | **209 s** | 17 s |
+
+  - **All the extra time is in the phase before Papyrus reads its save data.** The Papyrus part itself is unchanged.
+- **Why per-lookup cost does not explain it (confirmed arithmetic):**
+  - The save load made about **6.2 M lookups** (23.8 M at `GameLoaded`, 30.0 M at `PostLoadGame`), mostly on one thread (21828, which reported `PostLoadGame`).
+  - Startup gives an upper bound on the hook's cost: about 4 s extra over 23.8 M lookups, roughly 165 ns each. At that rate the save load would gain about 1 s, not 119 s.
+  - Even at 1 µs per lookup (heavy contention on the shared counters across threads), it would be about 6 s.
+- **Status of the slowdown:** **unexplained.** Candidates, none confirmed:
+  1. **Variance:** hook-off loads of the same save already ranged 90–121 s in this phase. One pair can't separate the hook from disk caching, background work or what the game was streaming.
+  2. **An interaction not yet understood:** for example, the trace's writes to shared memory slowing the loader's threads in a way the call counts don't show.
+  3. **Something outside Atlas** that happened only in Run 4.
+  - Per the acceptance rule (TESTING §4.4: more than +10 % must be explained before any further hook), **no further hook is proposed until this is resolved.**
+- **Stability (confirmed):**
+  - 7 summaries, `Entry intact: yes` in every one; the last counted **68,832,176** lookups. Normal quit.
+  - Together with RL-0017: two in-play sessions with the hook on, no crash, the entry never changed.
+- **Out-of-range lookups (the 0.10.2 samples answer RL-0017's open question):**
+  - The 1,005 lookups above the loaded count (`0xDA`) are **two indices only**, all null:
+    - `0xF0`: 2 lookups, ID `0xF00048A8`, from `Fallout4.exe+0x481F36`;
+    - `0xF6`: 1,003 lookups, IDs `0xF6000F85` … `0xF6039391`, first from `Fallout4.exe+0x119DA2`, latest from `+0x481F36`.
+  - No light lookup went above the loaded light count (`FE:2DD`).
+  - **Hypothesis:** `0xF0`/`0xF6` are not real load-order indices. They look like IDs whose top byte was never translated, or that use a reserved range (B6). The two callers are the place to look. Unverified.
+- **Threads (confirmed):** 7 threads called the lookup during data load, 24 over the whole session. The busiest load thread (33896, about 12 M lookups) reported `GameLoaded`. Every `PreSaveGame` summary ran on the install thread, as in RL-0017.
+- **Callers:**
+  - **Inside the exe**, the top callers are direct calls, and their containing functions now resolve through `.pdata`:
+    - `0x152C6D` in `0x152C60` (+13): a thin wrapper just before the lookup, 24.3 M calls;
+    - `0x12E2925` in `0x12E28C0`, 13.4 M (grows during play);
+    - `0x1188FA` in `0x118750` and `0x118D2D` in `0x118C50`, load phase only;
+    - `0x776463` reaches the lookup through `0x76C940` (a tail jump);
+    - `0x3ECB13` in `0x3EC620`.
+  - **Outside the exe:** 37 call sites in 14 DLLs call the lookup directly. By call sites: PRKF (8), f4ee (7), f4pm (4), XDI (4), RustyFaceFix (3), MagicSystemFixes, ClassicHolsteredWeapons, BulletCountedReload, AtmosphereP0, AmmoHasWeight (2 each), SUP_F4SE, PipboyTabs, FacialExpressionAndEyeTrackingEngineFixes, CustomScaleFix (1 each).
+  - **This is the first list of mods that any change to form-ID handling would affect directly (E5).**
+- **Status changes:**
+  - A3: stable; startup overhead +1.4 % on data load. The save-load slowdown is open, and more off/on pairs are needed.
+  - B6: two concrete callers for the out-of-range IDs.
