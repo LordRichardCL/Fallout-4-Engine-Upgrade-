@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.4: The trace measures its own cost (RL-0018)
+- **Why:** in RL-0018 the save load took 214 s with the trace on against 96 s with it off, all before Papyrus reads its save data. The estimated hook cost (about 1 s for 6.2 M lookups) does not explain the gap, and two hook-off loads of the same save already differed by a third. So the trace now measures its cost directly instead of leaving it to inference.
+- **The detour reads the CPU time-stamp counter** before and after the original lookup and after the recording. Each thread adds the cycles to its own slot with a plain load and store: no locked instruction and no counter shared between threads. The arguments and the result are still unchanged.
+- **New log lines:**
+  - `Lookup trace cost` in every summary: time inside the original lookup, time spent recording, recording time per lookup in ns, and the measured clock rate;
+  - `Lookup trace save-load cost` after each save load: the lookups made during the load, time in the lookup and in recording, and recording as a percentage of the load;
+  - `Lookup ms` and `Recording ms` on each `Lookup trace thread` line.
+- Times are summed over threads, so they can exceed wall-clock time when threads overlap. They are calibrated against the Windows performance counter between install and each report, which assumes an invariant time-stamp counter.
+- **Reading the result:** if the recording time during the save load is small, the trace's own work is not the cause of the slower loads. A large time inside the lookup would mean the save load spends a lot of time in form lookups, with or without the hook.
+
 ## 0.10.3: Light lookups checked against the loaded light count
 - The trace summaries now also show light (`FE`) lookups whose 12-bit light index is past the last loaded light plugin: a total, plus the 10 busiest such indices. These come from the existing counters, so the hook itself is unchanged. This adds light-plugin evidence for bottleneck B7.
 

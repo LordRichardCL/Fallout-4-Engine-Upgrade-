@@ -8,6 +8,7 @@
   - `LookupTraceRecorder` holds the counters.
   - `win_trace_host.cpp` does the near allocation, the atomic swap and the detour.
 - **Decisions (§7):** approved as written; use a copy of a save; keep the other F4SE plugins enabled and record them.
+- **Amendment (0.10.4, RL-0018):** the detour reads the time-stamp counter three times per call (before and after the original, after recording) and adds the two differences to the calling thread's own slot with a plain load and store. Still no locks, allocation, I/O or engine calls, and no state shared between threads. Reporting adds `Lookup trace cost` and `Lookup trace save-load cost`.
 - **Amendment (0.10.2):** the hot path also keeps the first and latest null lookup per full index (only on the null path: two relaxed stores and one compare-exchange) and a 128-slot per-thread table (same claim-once scheme as the callers). It still takes no locks and does no allocation, I/O or engine calls. Reporting adds startup timing, each caller's containing function from `.pdata`, and a decoded call form (read-only).
 - **Correction (RL-0017):** the thread captured at `PostPostLoad` is **not** the data-loading thread, so "main thread" below is a wrong label. Since 0.10.1 the log calls it `Install thread` and records which thread each summary runs on.
 

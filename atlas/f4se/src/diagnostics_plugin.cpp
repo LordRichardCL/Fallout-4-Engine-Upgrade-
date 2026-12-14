@@ -13,6 +13,16 @@ namespace atlas::f4se
 {
     namespace
     {
+        std::string FormatMs(double ms)
+        {
+            char text[32];
+            std::snprintf(text, sizeof text, "%.1f", ms);
+            return text;
+        }
+    }
+
+    namespace
+    {
         using diagnostics::Channel;
 
         std::string Lower(std::string s)
@@ -315,12 +325,33 @@ namespace atlas::f4se
         }
 
         // Save-load timing (logged with the trace on or off, for the overhead comparison).
-        if (message->type == F4SEMessagingInterface::kMessage_PreLoadGame && m_host.ticks) m_loadStart = m_host.ticks();
+        if (message->type == F4SEMessagingInterface::kMessage_PreLoadGame && m_host.ticks)
+        {
+            m_loadStart = m_host.ticks();
+            if (m_traceInstalled && m_host.trace) m_loadTotals = m_host.trace->Recorder().Totals();
+        }
         if (message->type == F4SEMessagingInterface::kMessage_PostLoadGame && m_loadStart && m_host.ticks && m_host.tickFrequency)
         {
             const auto ms = Milliseconds(m_loadStart, m_host.ticks());
             m_log->Emit(Channel::Runtime, "Save load time", { { "Milliseconds", std::to_string(ms) },
                                                              { "Lookup trace", m_traceInstalled ? "on" : "off" } });
+            // RL-0018: how much of the save load the lookup and the trace's recording account for, measured.
+            if (m_traceInstalled && m_host.trace && m_loadTotals)
+            {
+                const auto now = m_host.trace->Recorder().Totals();
+                const auto lookupMs = CyclesToMs(now.lookupTicks - m_loadTotals->lookupTicks);
+                const auto recordMs = CyclesToMs(now.recordTicks - m_loadTotals->recordTicks);
+                const auto calls = now.calls - m_loadTotals->calls;
+                char share[32] = "-";
+                if (recordMs && ms) std::snprintf(share, sizeof share, "%.2f", *recordMs * 100.0 / static_cast<double>(ms));
+                m_log->Emit(Channel::Runtime, "Lookup trace save-load cost",
+                            { { "Lookups", std::to_string(calls) },
+                              { "In the lookup ms (summed over threads)", lookupMs ? FormatMs(*lookupMs) : "uncalibrated" },
+                              { "Recording ms (summed over threads)", recordMs ? FormatMs(*recordMs) : "uncalibrated" },
+                              { "Recording as % of save load", share },
+                              { "Save load ms", std::to_string(ms) } });
+            }
+            m_loadTotals.reset();
             m_loadStart = 0;
         }
         if (message->type == F4SEMessagingInterface::kMessage_GameLoaded) ReportLookupTrace("GameLoaded");
@@ -630,6 +661,8 @@ namespace atlas::f4se
             return refuse("the entry changed or could not be made writable; nothing was written");
 
         m_traceInstalled = true;
+        if (m_host.ticks) m_ticksAtInstall = m_host.ticks();
+        m_cyclesAtInstall = host.Cycles();   // after the tick reading, as CyclesToMs reads them
         m_traceEntry = entry;
         m_traceRva = *resolved.rva;
         m_tracePatchedWord = plan.patchedWord;
@@ -663,6 +696,22 @@ namespace atlas::f4se
                                                                { "Entry intact", intact ? "yes" : "NO: overwritten since install; later counts are incomplete" },
                                                                { "Reporting thread", std::to_string(host.CurrentThreadId()) +
                                                                                          (host.CurrentThreadId() == host.Recorder().MainThread() ? " (install thread)" : " (another thread)") } });
+        {
+            // RL-0018: the measured time inside the original lookup and inside the recording, from the detour's own
+            // time stamps. Summed over threads, so it can exceed wall-clock time when threads overlap.
+            const auto lookupMs = CyclesToMs(snap.LookupTicks());
+            const auto recordMs = CyclesToMs(snap.RecordTicks());
+            const auto timed = snap.TimedCalls();
+            std::string perCall = "-";
+            if (recordMs && timed) perCall = n(static_cast<std::uint64_t>(*recordMs * 1e6 / static_cast<double>(timed) + 0.5));
+            std::string clock = "uncalibrated";
+            if (const auto oneSecond = CyclesToMs(1'000'000'000))
+                if (*oneSecond > 0) clock = n(static_cast<std::uint64_t>(1e9 / *oneSecond / 1000.0 + 0.5));   // cycles per ms / 1000 = MHz
+            m_log->Emit(Channel::Runtime, "Lookup trace cost", { { "In the lookup ms (summed over threads)", lookupMs ? FormatMs(*lookupMs) : n(snap.LookupTicks()) + " cycles" },
+                                                                { "Recording ms (summed over threads)", recordMs ? FormatMs(*recordMs) : n(snap.RecordTicks()) + " cycles" },
+                                                                { "Recording per lookup ns", perCall },
+                                                                { "Timed calls", n(timed) }, { "Clock MHz", clock } });
+        }
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full (00-FD)" }, { "Calls", n(snap.FullCalls()) }, { "Null", n(snap.FullNull()) } });
         if (m_observedFullCount)
             m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "full, index >= loaded count " + diagnostics::Hex2(*m_observedFullCount) },
@@ -710,7 +759,11 @@ namespace atlas::f4se
             const auto& t = snap.threads[k];
             const char* role = t.id == host.Recorder().MainThread() ? "install thread"
                              : t.id == host.CurrentThreadId()     ? "reporting thread" : "-";
-            m_log->Emit(Channel::Runtime, "Lookup trace thread", { { "Thread", std::to_string(t.id) }, { "Calls", n(t.calls) }, { "Role", role } });
+            const auto lookupMs = CyclesToMs(t.lookupTicks);
+            const auto recordMs = CyclesToMs(t.recordTicks);
+            m_log->Emit(Channel::Runtime, "Lookup trace thread", { { "Thread", std::to_string(t.id) }, { "Calls", n(t.calls) }, { "Role", role },
+                                                                  { "Lookup ms", lookupMs ? FormatMs(*lookupMs) : "-" },
+                                                                  { "Recording ms", recordMs ? FormatMs(*recordMs) : "-" } });
         }
 
         std::vector<std::size_t> order(kTraceFullIndices);
@@ -767,6 +820,20 @@ namespace atlas::f4se
             m_log->Emit(Channel::Runtime, "Lookup trace outside caller", { { "Module", module.empty() ? "unknown" : module },
                                                                           { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
         }
+    }
+
+    std::optional<double> DiagnosticsPlugin::CyclesToMs(std::uint64_t cycles) const
+    {
+        // Calibration: cycles and host ticks that elapsed between install and now give cycles per second. Assumes an
+        // invariant time-stamp counter (constant rate on all cores), which every x64 CPU that runs this game has.
+        if (!m_host.trace || !m_host.ticks || !m_host.tickFrequency || !m_ticksAtInstall) return std::nullopt;
+        const auto ticksNow = m_host.ticks();
+        const auto cyclesNow = m_host.trace->Cycles();
+        if (ticksNow <= m_ticksAtInstall || cyclesNow <= m_cyclesAtInstall) return std::nullopt;
+        const double cyclesPerSecond = static_cast<double>(cyclesNow - m_cyclesAtInstall) * static_cast<double>(m_host.tickFrequency) /
+                                       static_cast<double>(ticksNow - m_ticksAtInstall);
+        if (cyclesPerSecond <= 0) return std::nullopt;
+        return static_cast<double>(cycles) * 1000.0 / cyclesPerSecond;
     }
 
     std::uint64_t DiagnosticsPlugin::Milliseconds(std::uint64_t from, std::uint64_t to) const

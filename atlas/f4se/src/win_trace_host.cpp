@@ -18,6 +18,7 @@
 #define ATLAS_RETURN_ADDRESS() reinterpret_cast<std::uintptr_t>(_ReturnAddress())
 #define ATLAS_NOINLINE __declspec(noinline)
 #else
+#include <x86intrin.h>
 #define ATLAS_RETURN_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_return_address(0))
 #define ATLAS_NOINLINE __attribute__((noinline))
 #endif
@@ -35,8 +36,13 @@ namespace atlas::f4se::win
 
         ATLAS_NOINLINE std::uint64_t LookupDetour(std::uint64_t rcx, std::uint64_t rdx, std::uint64_t r8, std::uint64_t r9)
         {
+            // 0.10.4 (RL-0018): time stamps around the original and around the recording, added to this thread's own
+            // slot, so the save-load cost of the trace can be measured rather than inferred.
+            const std::uint64_t t0 = __rdtsc();
             const std::uint64_t result = g_original.load(std::memory_order_acquire)(rcx, rdx, r8, r9);
-            g_recorder.Record(static_cast<std::uint32_t>(rcx), result != 0, ATLAS_RETURN_ADDRESS(), GetCurrentThreadId());
+            const std::uint64_t t1 = __rdtsc();
+            const std::size_t slot = g_recorder.Record(static_cast<std::uint32_t>(rcx), result != 0, ATLAS_RETURN_ADDRESS(), GetCurrentThreadId());
+            g_recorder.AddTicks(slot, t1 - t0, __rdtsc() - t1);
             return result;   // unchanged
         }
 
@@ -112,6 +118,7 @@ namespace atlas::f4se::win
 
             LookupTraceRecorder& Recorder() override { return g_recorder; }
             std::uint32_t CurrentThreadId() const override { return GetCurrentThreadId(); }
+            std::uint64_t Cycles() const override { return __rdtsc(); }
 
             std::string ModuleOf(std::uint64_t address) const override
             {

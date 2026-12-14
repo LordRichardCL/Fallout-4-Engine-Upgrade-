@@ -667,6 +667,12 @@ namespace
     constexpr std::uint64_t kCallerInExe = kBase + 0x1234;
     constexpr std::uint64_t kCallerElsewhere = 0x7FF0AAAA0000;
 
+    std::uint64_t g_fakeTick = 0;
+    std::uint64_t FakeTicks()
+    {
+        return g_fakeTick += 500;   // 500 ms per reading at 1,000 ticks per second
+    }
+    constexpr std::uint64_t kFakeCyclesPerMs = 3'000'000;   // a 3 GHz time-stamp counter
     class FakeTraceHost final : public f4se::TraceHost
     {
     public:
@@ -686,6 +692,7 @@ namespace
         f4se::LookupTraceRecorder& Recorder() override { return recorder; }
         std::uint32_t CurrentThreadId() const override { return thread; }
         std::string ModuleOf(std::uint64_t) const override { return "OtherMod.dll"; }
+        std::uint64_t Cycles() const override { return g_fakeTick * kFakeCyclesPerMs; }
 
         FakeMemory& memory;
         std::uint64_t stub = 0x150000000;
@@ -694,12 +701,6 @@ namespace
         int allocations = 0, patchAttempts = 0;
         f4se::LookupTraceRecorder recorder;
     };
-
-    std::uint64_t FakeTicks()
-    {
-        static std::uint64_t t = 0;
-        return t += 500;   // 500 ms per reading at 1,000 ticks per second
-    }
 
     struct TraceSetup
     {
@@ -724,7 +725,8 @@ namespace
     };
 
     TraceRun RunTrace(const TraceSetup& setup, const std::function<void(FakeTraceHost&)>& during = {},
-                      const std::function<void(FakeMemory&)>& beforeSave = {})
+                      const std::function<void(FakeMemory&)>& beforeSave = {},
+                      const std::function<void(FakeTraceHost&)>& duringLoad = {})
     {
         TraceRun run;
         run.memory = std::make_unique<FakeMemory>(SampleEngine());
@@ -776,6 +778,7 @@ namespace
         Send(M::kMessage_GameLoaded);
         char save[] = "Test";
         Send(M::kMessage_PreLoadGame, save, 4);
+        if (duringLoad) duringLoad(*run.host);
         Send(M::kMessage_PostLoadGame, reinterpret_cast<void*>(std::uintptr_t{ 1 }), 1);
         if (beforeSave) beforeSave(m);
         Send(M::kMessage_PreSaveGame, save, 4);
@@ -880,7 +883,8 @@ TEST_CASE("lookup trace: installs once, patches exactly the planned word, report
     CHECK(Contains(r.lines, "Lookup trace caller | Rank: 1 | Module: Fallout4.exe | Return RVA: 0x00001234 | Calls: 5"));
     CHECK(Contains(r.lines, "Lookup trace caller | Rank: 2 | Module: OtherMod.dll | Return address: 0x00007FF0AAAA0000 | Calls: 2"));
     CHECK(Contains(r.lines, "Save load time | Milliseconds: 500 | Lookup trace: on"));
-    CHECK(Contains(r.lines, "Startup timing | Plugin load to PostPostLoad ms: 500 | PostPostLoad to GameDataReady ms: 500 | GameDataReady to GameLoaded ms: 500 | Lookup trace: on"));
+    // 1000: the install reads the clock once (trace calibration) before the PostPostLoad reading.
+    CHECK(Contains(r.lines, "Startup timing | Plugin load to PostPostLoad ms: 1000 | PostPostLoad to GameDataReady ms: 500 | GameDataReady to GameLoaded ms: 500 | Lookup trace: on"));
     CHECK(Contains(r.lines, "Lookup trace out-of-range index | Index: 0x05 | Calls: 1 | Null: 1 | First: 0x05000001 from OtherMod.dll at 0x00007FF0AAAA0000 | Latest: 0x05000001 from OtherMod.dll at 0x00007FF0AAAA0000"));
     CHECK(!Contains(r.lines, "Lookup trace out-of-range index | Index: 0x01"));   // A.esp is loaded
     CHECK(Contains(r.lines, "Lookup trace threads | Distinct: 2 | Overflow: 0"));
@@ -1016,6 +1020,45 @@ TEST_CASE("lookup trace: light IDs above the loaded light count are counted per 
     CHECK(Contains(r.lines, "Lookup trace out-of-range light index | Index: FE:005 | Calls: 3 | Null: 3"));
     CHECK(Contains(r.lines, "Lookup trace out-of-range light index | Index: FE:FFF | Calls: 1 | Null: 1"));
     CHECK(!Contains(r.lines, "Lookup trace out-of-range light index | Index: FE:000"));
+}
+
+TEST_CASE("lookup trace: measured time in the lookup and in the recording, overall and during the save load")
+{
+    auto timed = [](FakeTraceHost& h, int calls, std::uint32_t thread) {
+        for (int i = 0; i < calls; ++i)
+        {
+            const auto slot = h.recorder.Record(7, true, kCallerInExe, thread);
+            h.recorder.AddTicks(slot, kFakeCyclesPerMs, 300);   // 1 ms in the lookup, 100 ns recording
+        }
+    };
+    auto r = RunTrace(TraceSetup{}, [&](FakeTraceHost& h) { timed(h, 10, 1); }, {}, [&](FakeTraceHost& h) { timed(h, 4, 2); });
+    CHECK(Contains(r.lines, "Lookup trace cost | In the lookup ms (summed over threads): 10.0 | Recording ms (summed over threads): 0.0 | "
+                            "Recording per lookup ns: 100 | Timed calls: 10 | Clock MHz: 3000"));
+    CHECK(Contains(r.lines, "Lookup trace save-load cost | Lookups: 4 | In the lookup ms (summed over threads): 4.0 | "
+                            "Recording ms (summed over threads): 0.0 | Recording as % of save load: 0.00 | Save load ms: 500"));
+    CHECK(Contains(r.lines, "Lookup trace thread | Thread: 1 | Calls: 10 | Role: install thread | Lookup ms: 10.0 | Recording ms: 0.0"));
+    CHECK(Contains(r.lines, "Lookup trace thread | Thread: 2 | Calls: 4 | Role: - | Lookup ms: 4.0"));
+
+    // Totals and snapshot agree; a call on an untracked thread is counted but not timed.
+    f4se::LookupTraceRecorder rec;
+    const auto a = rec.Record(1, true, 0, 9);
+    rec.AddTicks(a, 50, 5);
+    rec.AddTicks(a, 50, 5);
+    rec.AddTicks(f4se::kTraceNoThreadSlot, 1000, 1000);   // ignored
+    CHECK_EQ(rec.Record(1, true, 0, 0), f4se::kTraceNoThreadSlot);
+    const auto totals = rec.Totals();
+    CHECK(totals.calls == 1 && totals.lookupTicks == 100 && totals.recordTicks == 10);
+    const auto snap = rec.Take();
+    CHECK(snap.LookupTicks() == 100 && snap.RecordTicks() == 10 && snap.TimedCalls() == 1 && snap.Calls() == 2);
+}
+
+TEST_CASE("lookup trace: no save-load cost line with the trace off")
+{
+    TraceSetup setup;
+    setup.trace = false;
+    auto r = RunTrace(setup);
+    CHECK(!Contains(r.lines, "Lookup trace save-load cost"));
+    CHECK(!Contains(r.lines, "Lookup trace cost"));
 }
 
 TEST_MAIN("f4se")

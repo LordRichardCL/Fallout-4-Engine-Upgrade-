@@ -63,6 +63,9 @@ namespace atlas::f4se
         virtual void SetTrampoline(std::uint64_t address) = 0;
         [[nodiscard]] virtual LookupTraceRecorder& Recorder() = 0;
         [[nodiscard]] virtual std::uint32_t CurrentThreadId() const = 0;
+        /// The clock the detour times with (the CPU time-stamp counter on Windows). Converted to milliseconds by
+        /// calibrating against HostServices::ticks between install and each report.
+        [[nodiscard]] virtual std::uint64_t Cycles() const = 0;
         /// File name of the module containing `address`, or "" if none.
         [[nodiscard]] virtual std::string ModuleOf(std::uint64_t address) const = 0;
     };
@@ -193,6 +196,10 @@ namespace atlas::f4se
         std::uint64_t m_ticksLoad = 0, m_ticksPostPostLoad = 0, m_ticksDataReady = 0;   ///< startup timing
         bool m_startupTimed = false;
         std::uint64_t m_traceRva = 0;            ///< RVA of the traced function (call-site decoding)
+        std::uint64_t m_cyclesAtInstall = 0, m_ticksAtInstall = 0;   ///< calibrates the detour's cycles to milliseconds
+        std::optional<LookupTraceTotals> m_loadTotals;               ///< trace totals at PreLoadGame
+        /// Detour cycles as milliseconds, calibrated against the host clock since install; nullopt if not calibratable.
+        [[nodiscard]] std::optional<double> CyclesToMs(std::uint64_t cycles) const;
         [[nodiscard]] std::string CallerText(std::uint64_t address) const;
         [[nodiscard]] std::uint64_t Milliseconds(std::uint64_t from, std::uint64_t to) const;
     };

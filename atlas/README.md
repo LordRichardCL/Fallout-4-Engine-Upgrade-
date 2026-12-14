@@ -68,7 +68,8 @@ made inside an exception guard. See `docs/atlas/TESTING.md` §4.3.
 **Lookup trace (opt-in, `bTraceLookup=1`, milestone A3).** The only place Atlas patches game code. When plugins finish
 loading, it replaces the first instruction of `TESForm::LookupByID` with a jump to a detour that calls the original and
 counts the lookup: index space (full, light `FE`, runtime `FF`), null results, thread, and the caller's return address.
-Arguments and results pass through unchanged. Summaries go to the log at the main menu, after a save loads, and on save.
+Arguments and results pass through unchanged. Since 0.10.4 it also times the original call and its own recording per
+thread (`Lookup trace cost`, `Lookup trace save-load cost`). Summaries go to the log at the main menu, after a save loads, and on save.
 It installs only if the address is `verified`, the exe is approved, the bytes match the signature (so it refuses if
 another mod hooked the function first) and the reviewed hook site in `data/hooksites` matches; the entry is swapped in
 one atomic 8-byte write. Restart with `bTraceLookup=0` to remove it. See `docs/atlas/PROPOSAL_A3_LOOKUP_TRACING.md` and
