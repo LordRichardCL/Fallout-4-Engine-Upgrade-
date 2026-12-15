@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5: Wall-clock times on F4SE messages
+- Every `F4SE message` line now ends with `Clock: MM/DD/YYYY - HH:MM:SS.mmm` (local time, the style of `Papyrus.0.log`). In RL-0018 the extra save-load time fell between Papyrus's "VM is freezing" and "Loading game...", but the Atlas log had no times, so it could not show where `PreLoadGame` and `PostLoadGame` fall in that window. Now the two logs can be lined up.
+- Logging only; the hook and its recording are unchanged from 0.10.4.
+
 ## 0.10.4: The trace measures its own cost (RL-0018)
 - **Why:** in RL-0018 the save load took 214 s with the trace on against 96 s with it off, all before Papyrus reads its save data. The estimated hook cost (about 1 s for 6.2 M lookups) does not explain the gap, and two hook-off loads of the same save already differed by a third. So the trace now measures its cost directly instead of leaving it to inference.
 - **The detour reads the CPU time-stamp counter** before and after the original lookup and after the recording. Each thread adds the cycles to its own slot with a plain load and store: no locked instruction and no counter shared between threads. The arguments and the result are still unchanged.

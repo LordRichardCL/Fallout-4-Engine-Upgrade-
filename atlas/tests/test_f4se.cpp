@@ -1052,6 +1052,28 @@ TEST_CASE("lookup trace: measured time in the lookup and in the recording, overa
     CHECK(snap.LookupTicks() == 100 && snap.RecordTicks() == 10 && snap.TimedCalls() == 1 && snap.Calls() == 2);
 }
 
+TEST_CASE("F4SE message lines carry the wall-clock time when the host provides it")
+{
+    g_callbacks.clear();
+    auto sink = std::make_shared<diagnostics::MemorySink>();
+    f4se::DiagnosticsPlugin plugin({ sink });
+    g_current = &plugin;
+    f4se::F4SEInterface iface{ f4se::MakeExeVersion(0, 6, 23), f4se::kRuntime_1_10_163, 0, 0, &FakeQuery, &FakeHandle, nullptr };
+    f4se::PluginInfo info{};
+    CHECK(plugin.Query(&iface, &info));
+    f4se::PluginSettings settings;
+    settings.probeAddresses = false;
+    f4se::HostServices host;
+    host.clock = [] { return std::string("12/15/2026 - 10:00:00.250"); };
+    CHECK(plugin.Load(&iface, settings, host, &Forward));
+    char save[] = "Test";
+    Send(f4se::F4SEMessagingInterface::kMessage_PreLoadGame, save, 4);
+    Send(f4se::F4SEMessagingInterface::kMessage_PostLoad);
+    g_current = nullptr;
+    CHECK(Contains(sink->Lines(), "F4SE message PreLoadGame | Data: Test | Clock: 12/15/2026 - 10:00:00.250"));
+    CHECK(Contains(sink->Lines(), "F4SE message PostLoad | Clock: 12/15/2026 - 10:00:00.250"));
+}
+
 TEST_CASE("lookup trace: no save-load cost line with the trace off")
 {
     TraceSetup setup;

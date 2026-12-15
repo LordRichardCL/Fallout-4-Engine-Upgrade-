@@ -114,6 +114,9 @@ namespace atlas::f4se
         TraceHost* trace = nullptr;                             ///< nullptr = this build cannot install the lookup trace
         std::uint64_t (*ticks)() = nullptr;                     ///< monotonic clock for the save-load timing; optional
         std::uint64_t tickFrequency = 0;                        ///< ticks per second
+        /// Local wall-clock time as "MM/DD/YYYY - HH:MM:SS.mmm" (Papyrus log style), for lining the F4SE messages up
+        /// with Papyrus.0.log (RL-0018); optional.
+        std::string (*clock)() = nullptr;
     };
 
     [[nodiscard]] core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept;

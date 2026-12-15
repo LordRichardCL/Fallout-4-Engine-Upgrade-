@@ -150,6 +150,16 @@ namespace
         return static_cast<std::uint64_t>(t.QuadPart);
     }
 
+    std::string Clock()
+    {
+        SYSTEMTIME t{};
+        GetLocalTime(&t);
+        char text[40];
+        std::snprintf(text, sizeof text, "%02u/%02u/%04u - %02u:%02u:%02u.%03u", t.wMonth, t.wDay, t.wYear, t.wHour, t.wMinute,
+                      t.wSecond, t.wMilliseconds);
+        return text;
+    }
+
     std::unique_ptr<f4se::DiagnosticsPlugin> g_plugin;
     ProcessMemoryReader g_memory;
 
@@ -217,6 +227,7 @@ extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const atlas::f4se::F4SEInt
         LARGE_INTEGER frequency{};
         QueryPerformanceFrequency(&frequency);
         host.ticks = &Ticks;
+        host.clock = &Clock;
         host.tickFrequency = static_cast<std::uint64_t>(frequency.QuadPart);
         auto& plugin = Plugin();
         const bool ok = plugin.Load(f4se, std::move(settings), host, &OnF4seMessage);

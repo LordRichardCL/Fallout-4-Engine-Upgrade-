@@ -299,8 +299,11 @@ namespace atlas::f4se
             break;
         }
         const std::string text = std::string("F4SE message ") + MessageName(message->type);
-        if (detail.empty()) m_log->Emit(Channel::Runtime, text);
-        else m_log->Emit(Channel::Runtime, text, { { "Data", detail } });
+        const std::string clock = m_host.clock ? m_host.clock() : std::string();
+        if (detail.empty() && clock.empty()) m_log->Emit(Channel::Runtime, text);
+        else if (clock.empty()) m_log->Emit(Channel::Runtime, text, { { "Data", detail } });
+        else if (detail.empty()) m_log->Emit(Channel::Runtime, text, { { "Clock", clock } });
+        else m_log->Emit(Channel::Runtime, text, { { "Data", detail }, { "Clock", clock } });
 
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_probedStartup)
             ProbeAddresses("PostPostLoad", false);
