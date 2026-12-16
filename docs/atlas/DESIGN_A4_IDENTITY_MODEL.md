@@ -65,6 +65,15 @@ Widening would change the size or meaning of a field the whole executable and ec
 
 **Assessment: not feasible** under the Atlas rules, which forbid modifying structures on guessed layouts and require verified hooks. **Rejected.** The rejection rests on CONFIRMED facts, not on difficulty alone.
 
+### 3.1 Where a 64-bit identity fits (added after the user's question)
+
+The aim of a 64-bit form identity is not dropped. The question is where it lives:
+
+- **In the engine (W):** every form's `+0x14` field, the form map, the save format, Papyrus handles and every F4SE/CommonLibF4 DLL would change together. This would mean patching each instruction that reads or writes a form ID, in code that is encrypted on disk (RL-0011) and not located. No such site list exists yet.
+- **In Atlas (T1):** the 64-bit identity is `(plugin, 24-bit local ID)`. It is real and persistent (Atlas's co-save, the Atlas DLL API, diagnostics), and Atlas maps it to the 32-bit runtime ID the engine already understands. The capacity gain is the same: plugins beyond 254 get distinct identities. The engine's view stays 32-bit.
+
+**What would reopen W:** evidence that the number of engine sites that read or write a form ID is small enough to patch and verify one by one. That is measurable: a FERS analysis of decrypted in-memory code would count the uses of the `+0x14` field and the form-map keys. Until then W stays out of the design, as a reasoned position, not a ruling against the goal.
+
 ### Option T — Translation layer: keep the engine's 32-bit IDs, change what an index means
 
 The engine keeps seeing 32-bit IDs. Atlas owns a mapping between:
@@ -155,6 +164,6 @@ The user accepted all three. The document is still a draft: the gates in §6 sta
 
 | Question | Decision |
 |---|---|
-| Reject W and T2/T3, take T1 as the candidate, with Option X as the fallback outcome? | **Accepted** |
+| Reject W and T2/T3, take T1 as the candidate, with Option X as the fallback outcome? | Accepted, then **reopened by the user** (2026-12-16): the project's aim is a 64-bit identity. See §3.1. |
 | DLLs computing `index << 24 \| local` will be wrong for plugins beyond 254 under T1, unless they adopt an Atlas API? | **Accepted** |
 | Saves made with more than 254 full plugins will need Atlas, with the same load order, to load correctly? | **Accepted** |
