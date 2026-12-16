@@ -413,3 +413,36 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Status changes:**
   - A3: stable; startup overhead +1.4 % on data load. The save-load slowdown is open, and more off/on pairs are needed.
   - B6: two concrete callers for the out-of-range IDs.
+
+## 2026-12-16 · RL-0019 · Lookup trace (A3) Runs 5–8: the trace's cost is measured at 0.03 % of a save load; RL-0018's slowdown was load-time variance
+
+- **Setup:**
+  - AtlasDiagnostics 0.10.5 (times its own work; `Clock:` on F4SE message lines), original Steam install, the same mod list.
+  - Order chosen so disk caching favours neither side: Run 5 hook on, Run 6 off, Run 7 off, Run 8 on.
+  - Each run was a fresh launch that loaded `Save2_…_Commonwealth_000049` and then quit.
+- **Timings:**
+
+  | Run | Hook | Data load (`PostPostLoad` → `GameDataReady`) | Menu (`GameDataReady` → `GameLoaded`) | Save load |
+  |---|---|---|---|---|
+  | 5 | on | 228,890 ms | 45,065 ms | 160,550 ms |
+  | 6 | off | 212,915 ms | 44,052 ms | 111,303 ms |
+  | 7 | off | 211,686 ms | 42,921 ms | 161,680 ms |
+  | 8 | on | 212,879 ms | 44,557 ms | 163,032 ms |
+
+  - Run 5 was the session's first launch: plugin load to `PostPostLoad` took 4,375 ms against about 2,170 ms in Runs 6–8, which fits a cold disk cache. Runs 6–8 have equal data-load times with the hook on or off.
+  - **Two hook-off loads of the same save, back to back, took 111 s and 162 s.** Across RL-0017 to RL-0019 the hook-off save loads range from 96 s to 162 s, and the hook-on loads from 161 s to 214 s.
+- **Measured cost of the trace (confirmed, from the detour's own time stamps; clock calibrated at 4,691 MHz):**
+  - **During the save load** (Run 5 / Run 8): 5.47 M / 5.48 M lookups, **149 ms** in total inside the original lookup and **55 ms** recording, summed over all threads. Recording is **0.03 %** of the save load.
+  - **Over startup:** 23.8 M lookups, 889 ms inside the lookup, 319 ms recording, about **13 ns of recording per lookup**.
+  - So the save load does not spend its time in form lookups (0.15 s of 160 s), and the trace adds a fraction of a second at most. My RL-0018 estimate (about 165 ns per lookup, from the difference in startup times) was too high: that difference was variance too.
+- **Lining up with Papyrus (0.10.5 clock):**
+  - `PreLoadGame` arrives in the same second as Papyrus's "VM is freezing".
+  - `PostLoadGame` arrives about 4 s after "Loading game..." and before "VM is thawing".
+  - So `Save load time` covers the long pre-Papyrus phase, and that phase is where the variance lies, with the hook on or off (Run 6: 107 s, Run 7: 157 s).
+- **Stability:** entry intact in every summary (Run 5: 2 of 2, Run 8: 3 of 3). Normal quits.
+- **Conclusion for RL-0018:**
+  - The +124 % in Run 4 was not caused by the trace. The direct cost is measured at 0.03 %, and a hook-off run (Run 7) was as slow as the hook-on runs.
+  - The rule "more than +10 % must be explained before any further hook" is met: explained as variance in the engine's pre-Papyrus load phase, with the trace's own share measured.
+  - **Open, not an Atlas matter:** what makes that phase vary between 96 s and 162 s on this setup. Unknown.
+- **Status changes:**
+  - A3: acceptance met. The hook installed and was stable in every hook-on run (RL-0017 to RL-0019). Its cost is measured, and it is about 13 ns of recording per lookup.
