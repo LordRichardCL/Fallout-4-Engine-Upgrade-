@@ -164,6 +164,6 @@ The user accepted all three. The document is still a draft: the gates in §6 sta
 
 | Question | Decision |
 |---|---|
-| Reject W and T2/T3, take T1 as the candidate, with Option X as the fallback outcome? | Accepted, then **reopened by the user** (2026-12-16): the project's aim is a 64-bit identity. See §3.1. |
+| Reject W and T2/T3, take T1 as the candidate, with Option X as the fallback outcome? | Accepted, then **reopened by the user** (2026-12-16): the project's aim is a 64-bit identity. See §3.1. The user then chose the Atlas-owned 64-bit identity (T1) **for now**; W can be reopened on the evidence named in §3.1. |
 | DLLs computing `index << 24 \| local` will be wrong for plugins beyond 254 under T1, unless they adopt an Atlas API? | **Accepted** |
 | Saves made with more than 254 full plugins will need Atlas, with the same load order, to load correctly? | **Accepted** |
