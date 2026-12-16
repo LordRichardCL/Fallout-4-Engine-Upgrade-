@@ -87,6 +87,13 @@ namespace atlas::f4se
     [[nodiscard]] std::optional<ContainingFunction> FindFunction(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
                                                                  const ImageInfo& image, std::uint64_t rva);
 
+    /// Direct references to `targetRva` from executable sections: `E8 rel32` (call) and `E9 rel32` (jmp) whose target
+    /// is exactly `targetRva`. Byte-pattern scan, so a match inside another instruction's bytes is possible (rare);
+    /// each result is the RVA of the E8/E9 byte. At most `limit` results. Read-only; reads the image in chunks.
+    struct DirectReference { std::uint32_t rva = 0; bool jump = false; };
+    [[nodiscard]] std::vector<DirectReference> FindDirectReferences(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
+                                                                    const ImageInfo& image, std::uint32_t targetRva, std::size_t limit = 64);
+
     /// Decodes the instruction that ends just before a return address (heuristic: byte patterns of the common x64
     /// call forms). Says whether it calls `targetRva` directly, calls something else (which then reaches the
     /// target, e.g. by a tail jump), or calls through memory or a register. Read-only.

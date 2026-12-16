@@ -17,6 +17,7 @@ namespace atlas::f4se
     inline constexpr std::size_t kTraceCallerSlots = 0x1000;
     inline constexpr std::size_t kTraceCallerProbes = 32;      ///< beyond this, a new caller is counted as overflow
     inline constexpr std::size_t kTraceThreadSlots = 128;      ///< distinct threads tracked; more are counted as overflow
+    inline constexpr std::size_t kTraceNullCallers = 4;        ///< distinct callers kept per full index, null path only
 
     struct LookupTraceSnapshot
     {
@@ -28,7 +29,15 @@ namespace atlas::f4se
         struct Caller { std::uint64_t returnAddress = 0; std::uint64_t calls = 0; };
         std::vector<Caller> callers;                   ///< every recorded caller, busiest first
         /// First and latest null lookup per full index: which form ID, from where (0 = none yet).
-        struct NullSample { std::uint32_t firstId = 0, lastId = 0; std::uint64_t firstCaller = 0, lastCaller = 0; };
+        /// callers: up to kTraceNullCallers distinct callers of null lookups on this index, with counts (0.10.6);
+        /// otherCallers: null lookups from callers beyond those.
+        struct NullSample
+        {
+            std::uint32_t firstId = 0, lastId = 0;
+            std::uint64_t firstCaller = 0, lastCaller = 0;
+            std::array<Caller, kTraceNullCallers> callers{};
+            std::uint64_t otherCallers = 0;
+        };
         std::array<NullSample, kTraceFullIndices> nullSamples{};
         /// lookupTicks/recordTicks: CPU time-stamp-counter cycles this thread spent inside the original lookup and
         /// inside Record() (0.10.4; RL-0018). Threads beyond kTraceThreadSlots are counted but not timed.
@@ -88,6 +97,8 @@ namespace atlas::f4se
         {
             std::atomic<std::uint32_t> firstId{ 0 }, lastId{ 0 };
             std::atomic<std::uint64_t> firstCaller{ 0 }, lastCaller{ 0 };
+            std::array<Slot, kTraceNullCallers> callers{};
+            std::atomic<std::uint64_t> otherCallers{ 0 };
         };
         std::array<NullSlot, kTraceFullIndices> m_nullSamples{};
         struct ThreadSlot

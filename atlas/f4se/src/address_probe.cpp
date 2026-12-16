@@ -297,6 +297,37 @@ namespace atlas::f4se
         return r;
     }
 
+    std::vector<DirectReference> FindDirectReferences(const pluginmanager::MemoryReader& memory, std::uint64_t base,
+                                                      const ImageInfo& image, std::uint32_t targetRva, std::size_t limit)
+    {
+        std::vector<DirectReference> found;
+        constexpr std::size_t kChunk = 0x10000;
+        std::vector<std::uint8_t> buffer(kChunk + 4);
+        for (const auto& section : image.sections)
+        {
+            if (!section.Executable() || section.virtualSize < 5) continue;
+            const std::uint64_t end = static_cast<std::uint64_t>(section.rva) + section.virtualSize;
+            for (std::uint64_t at = section.rva; at + 5 <= end && found.size() < limit; at += kChunk)
+            {
+                // Each chunk also reads the 4 bytes after it, so an instruction straddling the boundary is seen once.
+                const std::size_t size = static_cast<std::size_t>(std::min<std::uint64_t>(kChunk + 4, end - at));
+                if (!memory.Read(base + at, buffer.data(), size)) continue;   // unreadable page: skip, never fault
+                const std::size_t starts = std::min<std::size_t>(kChunk, size - 4);
+                for (std::size_t i = 0; i < starts && found.size() < limit; ++i)
+                {
+                    const auto op = buffer[i];
+                    if (op != 0xE8 && op != 0xE9) continue;
+                    std::int32_t rel = 0;
+                    std::memcpy(&rel, &buffer[i + 1], 4);
+                    const std::int64_t target = static_cast<std::int64_t>(at + i + 5) + rel;
+                    if (target == static_cast<std::int64_t>(targetRva))
+                        found.push_back({ static_cast<std::uint32_t>(at + i), op == 0xE9 });
+                }
+            }
+        }
+        return found;
+    }
+
     std::string DescribeCallSite(const pluginmanager::MemoryReader& memory, std::uint64_t base, std::uint64_t returnRva,
                                  std::uint64_t targetRva)
     {

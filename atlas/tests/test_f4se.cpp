@@ -1074,6 +1074,53 @@ TEST_CASE("F4SE message lines carry the wall-clock time when the host provides i
     CHECK(Contains(sink->Lines(), "F4SE message PostLoad | Clock: 12/15/2026 - 10:00:00.250"));
 }
 
+TEST_CASE("lookup trace recorder: up to four distinct callers per index on the null path")
+{
+    auto rec = std::make_unique<f4se::LookupTraceRecorder>();
+    for (std::uint64_t c = 1; c <= 6; ++c)
+        for (std::uint64_t k = 0; k < c; ++k) rec->Record(0xF6000001, false, 0x1000 * c, 1);
+    rec->Record(0xF6000002, true, 0x9000, 1);   // found: not a null caller
+    const auto s = rec->Take();
+    const auto& n = s.nullSamples[0xF6];
+    CHECK(n.callers[0].returnAddress == 0x1000 && n.callers[0].calls == 1);
+    CHECK(n.callers[3].returnAddress == 0x4000 && n.callers[3].calls == 4);
+    CHECK_EQ(n.otherCallers, 11u);   // callers 5 and 6
+}
+
+TEST_CASE("lookup trace: the code of a caller that looks up IDs above the loaded count is logged once, with its references")
+{
+    auto r = RunTrace(TraceSetup{}, [](FakeTraceHost& h) {
+        auto& m = h.memory;
+        // Make the whole .text readable (the reference scan reads it in chunks), keeping the entry and its code.
+        std::vector<std::uint8_t> zeros(0x40000, 0x00);
+        m.PutBytes(kBase + 0x1000, zeros.data(), 0x1000);
+        m.PutBytes(kBase + 0x2020, zeros.data(), 0x41000 - 0x2020);
+        // 0x1080 (function 0x1000-0x1100): call rel32 to the lookup at 0x2000.
+        const std::int32_t rel = 0x2000 - 0x1080;
+        m.Put(kBase + 0x107B, std::uint8_t{ 0xE8 });
+        m.PutBytes(kBase + 0x107C, &rel, 4);
+        // Two references to the caller's function 0x1000: a call at 0x2500 (no .pdata entry) and a jmp at 0x3010.
+        const std::int32_t toCall = 0x1000 - (0x2500 + 5), toJump = 0x1000 - (0x3010 + 5);
+        m.Put(kBase + 0x2500, std::uint8_t{ 0xE8 });
+        m.PutBytes(kBase + 0x2501, &toCall, 4);
+        m.Put(kBase + 0x3010, std::uint8_t{ 0xE9 });
+        m.PutBytes(kBase + 0x3011, &toJump, 4);
+        for (int i = 0; i < 3; ++i) h.recorder.Record(0x05000010 + static_cast<std::uint32_t>(i), false, kBase + 0x1080, 1);
+    });
+    CHECK(Contains(r.lines, "Lookup trace out-of-range index | Index: 0x05 | Calls: 3 | Null: 3"));
+    CHECK(Contains(r.lines, "Null callers: Fallout4.exe+0x00001080 (3)"));
+    CHECK(Contains(r.lines, "Lookup caller | Caller: Fallout4.exe+0x00001080 | Out-of-range null lookups: 3 | Function: 0x00001000 | Fragment: 0x00001000-0x00001100 | Call: direct call"));
+    CHECK(Contains(r.lines, "Lookup caller code | Caller: 0x00001080 | Part: fragment with the call | RVA: 0x00001060 | Bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 80 0F 00 00"));
+    CHECK(Contains(r.lines, "Lookup caller references | Function: 0x00001000 | Direct references: 2"));
+    CHECK(Contains(r.lines, "Lookup caller reference | Function: 0x00001000 | Site: 0x00002500 | Kind: call | In function: -"));
+    CHECK(Contains(r.lines, "Lookup caller reference | Function: 0x00001000 | Site: 0x00003010 | Kind: jmp | In function: 0x00003000"));   // chain parent not written here
+    // Logged once per session: three summaries (GameLoaded, PostLoadGame, PreSaveGame), one dump.
+    std::size_t dumps = 0;
+    for (const auto& line : r.lines)
+        if (line.find("Lookup caller | Caller:") != std::string::npos) ++dumps;
+    CHECK_EQ(dumps, 1u);
+}
+
 TEST_CASE("lookup trace: no save-load cost line with the trace off")
 {
     TraceSetup setup;

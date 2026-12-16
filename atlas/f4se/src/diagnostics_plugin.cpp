@@ -726,11 +726,31 @@ namespace atlas::f4se
             {
                 if (snap.full[i] == 0) continue;
                 const auto& sample = snap.nullSamples[i];
+                std::string callers;
+                for (const auto& c : sample.callers)
+                    if (c.returnAddress) callers += (callers.empty() ? "" : ", ") + CallerText(c.returnAddress) + " (" + n(c.calls) + ")";
+                if (sample.otherCallers) callers += (callers.empty() ? "" : ", ") + std::string("others (") + n(sample.otherCallers) + ")";
                 m_log->Emit(Channel::Runtime, "Lookup trace out-of-range index", { { "Index", diagnostics::Hex2(static_cast<std::uint32_t>(i)) },
                                                                                   { "Calls", n(snap.full[i]) }, { "Null", n(snap.fullNull[i]) },
                                                                                   { "First", sample.firstId ? diagnostics::Hex8(sample.firstId) + " from " + CallerText(sample.firstCaller) : "-" },
-                                                                                  { "Latest", sample.lastId ? diagnostics::Hex8(sample.lastId) + " from " + CallerText(sample.lastCaller) : "-" } });
+                                                                                  { "Latest", sample.lastId ? diagnostics::Hex8(sample.lastId) + " from " + CallerText(sample.lastCaller) : "-" },
+                                                                                  { "Null callers", callers.empty() ? "-" : callers } });
             }
+        if (m_observedFullCount)
+        {
+            // RL-0019 next step: the code of each caller that looks up IDs above the loaded count, logged once, so it
+            // can be disassembled offline (the exe is encrypted on disk, RL-0011; this is the decrypted in-memory code).
+            std::vector<std::pair<std::uint64_t, std::uint64_t>> outOfRange;   // return address, null calls
+            for (std::size_t i = *m_observedFullCount; i < kTraceFullIndices; ++i)
+                for (const auto& c : snap.nullSamples[i].callers)
+                {
+                    if (!c.returnAddress) continue;
+                    auto it = std::find_if(outOfRange.begin(), outOfRange.end(), [&](const auto& p) { return p.first == c.returnAddress; });
+                    if (it == outOfRange.end()) outOfRange.emplace_back(c.returnAddress, c.calls);
+                    else it->second += c.calls;
+                }
+            for (const auto& [ra, calls] : outOfRange) DumpOutOfRangeCaller(ra, calls);
+        }
         m_log->Emit(Channel::Runtime, "Lookup trace space", { { "Space", "light (FE)" }, { "Calls", n(snap.LightCalls()) }, { "Null", n(snap.LightNull()) } });
         if (m_observedLightCount && *m_observedLightCount <= kTraceLightIndices)
         {
@@ -822,6 +842,75 @@ namespace atlas::f4se
             const auto module = host.ModuleOf(c.returnAddress);
             m_log->Emit(Channel::Runtime, "Lookup trace outside caller", { { "Module", module.empty() ? "unknown" : module },
                                                                           { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
+        }
+    }
+
+    void DiagnosticsPlugin::DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls)
+    {
+        if (!m_host.memory || std::find(m_dumpedCallers.begin(), m_dumpedCallers.end(), returnAddress) != m_dumpedCallers.end()) return;
+        if (m_dumpedCallers.size() >= 8) return;   // bound the log: at most 8 callers per session
+        m_dumpedCallers.push_back(returnAddress);
+        const auto image = ReadImage(*m_host.memory, m_host.imageBase);
+        if (!image.valid || returnAddress < m_host.imageBase || returnAddress >= m_host.imageBase + image.sizeOfImage)
+        {
+            m_log->Emit(Channel::Runtime, "Lookup caller", { { "Caller", CallerText(returnAddress) }, { "Code", "not in the game's exe; not dumped" } });
+            return;
+        }
+        const std::uint64_t rva = returnAddress - m_host.imageBase;
+        const auto f = FindFunction(*m_host.memory, m_host.imageBase, image, rva);
+        m_log->Emit(Channel::Runtime, "Lookup caller", { { "Caller", CallerText(returnAddress) }, { "Out-of-range null lookups", std::to_string(outOfRangeCalls) },
+                                                        { "Function", f ? diagnostics::Hex8(f->primary) : "no exception-directory entry" },
+                                                        { "Fragment", f ? diagnostics::Hex8(f->begin) + "-" + diagnostics::Hex8(f->end) : "-" },
+                                                        { "Call", DescribeCallSite(*m_host.memory, m_host.imageBase, rva, m_traceRva) } });
+
+        // Raw bytes, 32 per line, for offline disassembly. A range is capped at 4 KB (centred on the call if larger).
+        auto dump = [&](const char* part, std::uint64_t begin, std::uint64_t end) {
+            constexpr std::uint64_t kMax = 0x1000;
+            if (end <= begin) return;
+            if (end - begin > kMax)
+            {
+                const std::uint64_t centre = std::clamp<std::uint64_t>(rva, begin, end);
+                begin = std::max<std::uint64_t>(begin, (centre > kMax / 2 ? centre - kMax / 2 : 0) & ~0xFull);
+                end = std::min(end, begin + kMax);
+            }
+            for (std::uint64_t at = begin; at < end; at += 32)
+            {
+                std::uint8_t bytes[32];
+                const std::size_t size = static_cast<std::size_t>(std::min<std::uint64_t>(32, end - at));
+                std::string text;
+                if (m_host.memory->Read(m_host.imageBase + at, bytes, size))
+                    for (std::size_t k = 0; k < size; ++k)
+                    {
+                        char hex[4];
+                        std::snprintf(hex, sizeof hex, k ? " %02X" : "%02X", bytes[k]);
+                        text += hex;
+                    }
+                else
+                    text = "unreadable";
+                m_log->Emit(Channel::Runtime, "Lookup caller code", { { "Caller", diagnostics::Hex8(static_cast<std::uint32_t>(rva)) }, { "Part", part },
+                                                                     { "RVA", diagnostics::Hex8(static_cast<std::uint32_t>(at)) }, { "Bytes", text } });
+            }
+        };
+        if (!f)
+        {
+            dump("around the call", rva >= 0x100 ? rva - 0x100 : 0, rva + 0x100);
+            return;
+        }
+        dump("fragment with the call", f->begin, f->end);
+        if (f->chained)
+            if (const auto primary = FindFunction(*m_host.memory, m_host.imageBase, image, f->primary); primary && primary->begin != f->begin)
+                dump("function entry", primary->begin, primary->end);
+
+        // Who calls this function directly (call or jump to its entry), with each site's own function.
+        const auto refs = FindDirectReferences(*m_host.memory, m_host.imageBase, image, f->primary, 32);
+        m_log->Emit(Channel::Runtime, "Lookup caller references", { { "Function", diagnostics::Hex8(f->primary) }, { "Direct references", std::to_string(refs.size()) },
+                                                                   { "Note", "E8/E9 byte-pattern scan of executable sections; capped at 32" } });
+        for (const auto& r : refs)
+        {
+            const auto rf = FindFunction(*m_host.memory, m_host.imageBase, image, r.rva);
+            m_log->Emit(Channel::Runtime, "Lookup caller reference", { { "Function", diagnostics::Hex8(f->primary) },
+                                                                      { "Site", diagnostics::Hex8(r.rva) }, { "Kind", r.jump ? "jmp" : "call" },
+                                                                      { "In function", rf ? diagnostics::Hex8(rf->primary) : "-" } });
         }
     }
 

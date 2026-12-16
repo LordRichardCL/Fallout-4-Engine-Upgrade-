@@ -199,6 +199,8 @@ namespace atlas::f4se
         std::uint64_t m_ticksLoad = 0, m_ticksPostPostLoad = 0, m_ticksDataReady = 0;   ///< startup timing
         bool m_startupTimed = false;
         std::uint64_t m_traceRva = 0;            ///< RVA of the traced function (call-site decoding)
+        std::vector<std::uint64_t> m_dumpedCallers;   ///< out-of-range callers whose code was already logged
+        void DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls);
         std::uint64_t m_cyclesAtInstall = 0, m_ticksAtInstall = 0;   ///< calibrates the detour's cycles to milliseconds
         std::optional<LookupTraceTotals> m_loadTotals;               ///< trace totals at PreLoadGame
         /// Detour cycles as milliseconds, calibrated against the host clock since install; nullopt if not calibratable.

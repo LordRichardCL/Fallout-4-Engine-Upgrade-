@@ -74,6 +74,16 @@ namespace atlas::f4se
                     s.firstCaller.store(returnAddress, std::memory_order_relaxed);
                 s.lastId.store(formId, std::memory_order_relaxed);
                 s.lastCaller.store(returnAddress, std::memory_order_relaxed);
+                // Distinct callers of null lookups on this index (claim-once, like the caller table).
+                bool kept = false;
+                for (auto& slot : s.callers)
+                {
+                    std::uint64_t key = slot.key.load(std::memory_order_relaxed);
+                    if (key == 0 && returnAddress != 0 && slot.key.compare_exchange_strong(key, returnAddress, std::memory_order_relaxed))
+                        key = returnAddress;
+                    if (key == returnAddress && key != 0) { Bump(slot.calls); kept = true; break; }
+                }
+                if (!kept) Bump(s.otherCallers);
             }
         }
         else if (index == 0xFE)
@@ -149,6 +159,10 @@ namespace atlas::f4se
             n.firstCaller = m_nullSamples[i].firstCaller.load(std::memory_order_relaxed);
             n.lastId = m_nullSamples[i].lastId.load(std::memory_order_relaxed);
             n.lastCaller = m_nullSamples[i].lastCaller.load(std::memory_order_relaxed);
+            for (std::size_t k = 0; k < kTraceNullCallers; ++k)
+                n.callers[k] = { m_nullSamples[i].callers[k].key.load(std::memory_order_relaxed),
+                                 m_nullSamples[i].callers[k].calls.load(std::memory_order_relaxed) };
+            n.otherCallers = m_nullSamples[i].otherCallers.load(std::memory_order_relaxed);
         }
         for (const auto& t : m_threads)
             if (const auto id = t.id.load(std::memory_order_relaxed); id != 0)

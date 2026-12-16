@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.6: Out-of-range lookup callers, with their code
+- **Why:** RL-0018 found that all 1,005 lookups above the loaded plugin count use indices `F0`/`F6`, and come from two places in `Fallout4.exe`. The exe is encrypted on disk (SteamStub, RL-0011), so those functions can't be read from the file. The decrypted copy in memory can.
+- **Every caller is now captured.** For each full plugin index, the trace keeps up to 4 distinct callers of null lookups, with counts. Before, only the first and the latest caller were kept. This adds a few claim-once slots on the null path only (about 7 % of lookups). Each out-of-range index line now ends with `Null callers`.
+- **Their code is logged once per session.** For each game-exe caller that looked up an ID above the loaded count, logged at most 8 times, the trace logs:
+  - `Lookup caller`: the function it lies in, from `.pdata`, and how it calls the lookup;
+  - `Lookup caller code`: the raw bytes of the code fragment that holds the call, and of the function's entry if the fragment is chained. 32 bytes per line, capped at 4 KB per part;
+  - `Lookup caller references` / `Lookup caller reference`: the direct `call`/`jmp` sites in the exe that lead to that function, and the function each site is in.
+- All of this is read-only and runs at reporting time, not in the hook.
+- **`atlas/tools/caller-dump/disasm.py`:** turns the `Lookup caller code` lines into disassembly with `objdump`, for offline analysis.
+
 ## 0.10.5: Wall-clock times on F4SE messages
 - Every `F4SE message` line now ends with `Clock: MM/DD/YYYY - HH:MM:SS.mmm` (local time, the style of `Papyrus.0.log`). In RL-0018 the extra save-load time fell between Papyrus's "VM is freezing" and "Loading game...", but the Atlas log had no times, so it could not show where `PreLoadGame` and `PostLoadGame` fall in that window. Now the two logs can be lined up.
 - Logging only; the hook and its recording are unchanged from 0.10.4.
