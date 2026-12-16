@@ -1,5 +1,6 @@
 #include "atlas/research/load_order.hpp"
 #include "atlas/research/plugin_file.hpp"
+#include "atlas/research/save_scan.hpp"
 #include "atlas_test.hpp"
 
 #include <cstring>
@@ -222,6 +223,43 @@ TEST_CASE("projection reports plugins beyond the documented 254 full-plugin capa
     CHECK_EQ(p.fullOverCapacity, 3u);   // 257 full plugins, 254 slots (0x00-0xFD)
     CHECK(p.plugins[253].slot.has_value() && p.plugins[253].slot->index == 0xFD);
     CHECK(!p.plugins[254].slot.has_value());
+}
+
+namespace
+{
+    void AddName(std::vector<std::uint8_t>& b, const std::string& n)
+    {
+        b.push_back(static_cast<std::uint8_t>(n.size() & 0xFF));
+        b.push_back(static_cast<std::uint8_t>(n.size() >> 8));
+        b.insert(b.end(), n.begin(), n.end());
+    }
+}
+
+TEST_CASE("save scan: finds runs of plugin names and reports the bytes before them, assuming no layout")
+{
+    std::vector<std::uint8_t> b = { 'F', 'O', '4', '_', 'S', 'A', 'V', 'E', 0x11, 0x22, 0x03 };   // ... u8 count 3
+    AddName(b, "Fallout4.esm");
+    AddName(b, "DLCRobot.esm");
+    AddName(b, "Mod.esp");
+    b.push_back(0x02); b.push_back(0x00);                                                        // u16 count 2
+    AddName(b, "Light.esl");
+    AddName(b, "Other.ESP");                                                                     // case-insensitive
+    b.push_back(0xAB);
+    AddName(b, "notaplugin.txt");                                                                // ignored
+    const auto s = atlas::research::ScanSave(b);
+    CHECK_EQ(s.names, 5u);
+    CHECK_EQ(s.runs.size(), 2u);
+    CHECK_EQ(s.runs[0].offset, 11u);
+    CHECK(s.runs[0].names.size() == 3 && s.runs[0].names[2] == "Mod.esp");
+    CHECK(s.runs[0].byteBeforeIsCount);
+    CHECK(!s.runs[0].u16BeforeIsCount);
+    CHECK(s.runs[1].u16BeforeIsCount);
+    CHECK(s.runs[1].byteBeforeIsCount == false);   // the byte before is 0x00 (high byte of the u16)
+    CHECK_EQ(s.head.size(), 64u);
+    CHECK(s.afterLastRun.size() > 0 && s.afterLastRun[0] == 0xAB);
+
+    const auto empty = atlas::research::ScanSave({ 1, 2, 3 });
+    CHECK(empty.runs.empty() && empty.names == 0);
 }
 
 TEST_MAIN("Atlas.Research")

@@ -146,11 +146,15 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 
 1. **Out-of-range callers** (TESTING §4.4 step 9a, AtlasDiagnostics 0.10.7, now running): what the code reaching `F0`/`F6` IDs does. It may be the B6 path, or code that deliberately probes unused indices.
 2. **B6 search from the loader side:** with the 0.10.6 reference scan, walk up from those callers to the plugin-loading code. Cross-check by tracing lookups while a single test plugin with a known master list loads.
-3. **Save reader (B8):** a read-only parser of `.fos` plugin tables on copies of saves (new `atlas` tool).
+3. **Save reader (B8):** first step done in 0.10.8: `atlas-inspect savescan`, a layout-free scan for the plugin-name lists in a copy of a save. The documented format page (UESP) could not be fetched from this environment, so no field layout is assumed. The scan output decides the next step.
 4. **Papyrus (B9):** locate `GetFormFromFile` through its registered native name (string reference in the in-memory image).
 
-## 8. Decisions needed from the user (at review)
+## 8. Decisions (recorded 2026-12-16)
 
-- Accept rejecting W and T2/T3, and taking T1 as the candidate, with Option X as the fallback outcome?
-- Accept that DLLs computing `index << 24 | local` will be wrong for plugins beyond 254 under T1, unless they adopt an Atlas API?
-- Accept that saves made with more than 254 full plugins will need Atlas, with the same load order, to load correctly?
+The user accepted all three. The document is still a draft: the gates in §6 stay open.
+
+| Question | Decision |
+|---|---|
+| Reject W and T2/T3, take T1 as the candidate, with Option X as the fallback outcome? | **Accepted** |
+| DLLs computing `index << 24 \| local` will be wrong for plugins beyond 254 under T1, unless they adopt an Atlas API? | **Accepted** |
+| Saves made with more than 254 full plugins will need Atlas, with the same load order, to load correctly? | **Accepted** |

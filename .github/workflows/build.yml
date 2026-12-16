@@ -37,6 +37,9 @@ jobs:
           Copy-Item -Recurse atlas/data/addresses "$p/AtlasDiagnostics/addresses"
           Copy-Item -Recurse atlas/data/signatures "$p/AtlasDiagnostics/signatures"
           Copy-Item -Recurse atlas/data/hooksites "$p/AtlasDiagnostics/hooksites"
+          # Offline research CLI (read-only; e.g. "atlas-inspect savescan <copy of a save>"). Outside Data on purpose.
+          New-Item -ItemType Directory -Force "publish/AtlasDiagnostics/Tools" | Out-Null
+          Copy-Item atlas/build/Release/atlas-inspect.exe "publish/AtlasDiagnostics/Tools"
       - uses: actions/upload-artifact@v4
         with:
           name: AtlasDiagnostics-F4SE

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.8: Save scan (B8 research) and the A4 decisions recorded
+- **`atlas-inspect savescan <copy of a .fos save>`** finds where plugin names sit in a save file without assuming any layout. It looks for names stored as a 16-bit length followed by the text, ending in `.esm`/`.esp`/`.esl`, and reports:
+  - each run of consecutive names, with its offset;
+  - the 8 bytes in front of each run, and whether the byte or 16-bit value just before it equals the run's length (a candidate count field);
+  - the bytes after the last run.
+  - It only reads the file it is given. Run it on a copy.
+- **`atlas-inspect.exe`** is now in the release zip under `Tools/`, outside `Data`, so it isn't installed into the game.
+- **A4:** the user's three decisions are recorded in `DESIGN_A4_IDENTITY_MODEL.md` §8. The save-format gate (§6.2) now has its first tool.
+
 ## 0.10.7: The out-of-range form IDs themselves
 - For each full plugin index, the trace keeps the first 16 form IDs whose lookup found nothing. This is on the null path only, and it stops once 16 are stored. A new `Lookup trace out-of-range IDs` line lists them for each index above the loaded count.
 - RL-0018 showed only the first and latest `F6` IDs (`0xF6000F85` … `0xF6039391`). With 16, the low 24 bits show whether the IDs follow a pattern, for example one plugin's local IDs carrying the wrong top byte. That pattern is a hypothesis to check; nothing about it is confirmed.

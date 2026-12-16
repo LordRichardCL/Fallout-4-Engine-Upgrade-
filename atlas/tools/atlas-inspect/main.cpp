@@ -7,6 +7,7 @@
 //   atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]
 //                                                       show what the address policy allows
 //   atlas-inspect version <Fallout4.exe>                read the runtime version from the executable
+//   atlas-inspect savescan <copy of a .fos save>        where plugin names sit in a save (B8; no layout assumed)
 //
 // Nothing here touches a running game, writes to the Data folder, or modifies any file.
 
@@ -17,6 +18,7 @@
 #include "atlas/formid/formid.hpp"
 #include "atlas/research/load_order.hpp"
 #include "atlas/research/plugin_file.hpp"
+#include "atlas/research/save_scan.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +35,7 @@ namespace
                   "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
                   "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]\n"
                   "  atlas-inspect version <Fallout4.exe>\n"
+                  "  atlas-inspect savescan <copy of a .fos save>\n"
                   "  atlas-inspect signature <Fallout4.exe> <signatures.tsv> <id> [runtime]\n"
                   "  atlas-inspect hookgate <Fallout4.exe> <addresses.tsv> <signatures.tsv> <id> [runtime]");
         return 2;
@@ -178,6 +181,49 @@ namespace
     }
 }
 
+namespace
+{
+    std::string Hex(const std::vector<std::uint8_t>& b)
+    {
+        std::string s;
+        char h[4];
+        for (std::size_t i = 0; i < b.size(); ++i) { std::snprintf(h, sizeof h, i ? " %02X" : "%02X", b[i]); s += h; }
+        return s;
+    }
+
+    std::string Ascii(const std::vector<std::uint8_t>& b)
+    {
+        std::string s;
+        for (const auto c : b) s += (c >= 0x20 && c <= 0x7E) ? static_cast<char>(c) : '.';
+        return s;
+    }
+
+    int CmdSaveScan(const char* path)
+    {
+        std::string problem;
+        const auto scan = atlas::research::ScanSaveFile(path, &problem);
+        if (!scan) { std::printf("PROBLEM: %s\n", problem.c_str()); return 1; }
+        std::printf("file        %s\nsize        %llu bytes\nhead hex    %s\nhead ascii  %s\n", path,
+                    static_cast<unsigned long long>(scan->size), Hex(scan->head).c_str(), Ascii(scan->head).c_str());
+        std::printf("names       %zu plugin names in %zu runs (uint16 length + ASCII ending .esm/.esp/.esl)\n", scan->names, scan->runs.size());
+        if (scan->runs.empty())
+            std::puts("note        no plugin names found: the list may be compressed or stored another way");
+        for (std::size_t i = 0; i < scan->runs.size() && i < 40; ++i)
+        {
+            const auto& r = scan->runs[i];
+            std::printf("run %-3zu     offset 0x%llX..0x%llX  names %zu  first %s  last %s\n", i + 1,
+                        static_cast<unsigned long long>(r.offset), static_cast<unsigned long long>(r.end), r.names.size(),
+                        r.names.front().c_str(), r.names.back().c_str());
+            std::printf("            8 bytes before: %s  byte before = count: %s  uint16 before = count: %s\n", Hex(r.before).c_str(),
+                        r.byteBeforeIsCount ? "yes" : "no", r.u16BeforeIsCount ? "yes" : "no");
+        }
+        if (scan->runs.size() > 40) std::printf("...         %zu more runs not shown\n", scan->runs.size() - 40);
+        if (!scan->afterLastRun.empty()) std::printf("after last  %s\n", Hex(scan->afterLastRun).c_str());
+        std::puts("model       layout-free scan; candidates only (B8 is UNKNOWN until reviewed)");
+        return 0;
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 3) return Usage();
@@ -185,6 +231,7 @@ int main(int argc, char** argv)
     if (cmd == "formid") return CmdFormId(argv[2]);
     if (cmd == "plugin") return CmdPlugin(argv[2]);
     if (cmd == "version") return CmdVersion(argv[2]);
+    if (cmd == "savescan") return CmdSaveScan(argv[2]);
     if (cmd == "loadorder" && argc >= 4) return CmdLoadOrder(argv[2], argv[3], argc >= 5 && std::string(argv[4]) == "--all-active");
     if (cmd == "hookgate" && argc >= 6) return CmdHookGate(argv[2], argv[3], argv[4], argv[5], argc >= 7 ? argv[6] : nullptr);
     if (cmd == "signature" && argc >= 5) return CmdSignature(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
