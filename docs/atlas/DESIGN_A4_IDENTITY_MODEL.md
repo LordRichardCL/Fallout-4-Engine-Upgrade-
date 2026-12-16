@@ -1,0 +1,156 @@
+# Project Atlas — A4 Identity Model (design document)
+
+**Status: DRAFT, not reviewed, not approved.** Nothing in this document is implemented, and nothing may be implemented from it until it is approved (ROADMAP A4 exit gate: "design reviewed with evidence for every boundary").
+It is written under the Atlas rules:
+- no invented addresses or layouts;
+- confirmed facts, strong hypotheses, unverified assumptions and unknowns are labelled as such;
+- no save file is ever modified silently.
+
+Evidence labels used below:
+
+| Label | Meaning |
+|---|---|
+| **CONFIRMED** | observed in the running 1.10.163 game by Atlas, or read in primary source (F4SE/CommonLibF4 code) |
+| **STRONG** | two or more independent secondary sources agree, not yet observed |
+| **UNVERIFIED** | one source or an inference |
+| **UNKNOWN** | no evidence yet |
+
+## 1. Problem and target
+
+- **Goal:** more than 254 full plugins: 257 as the first target, i.e. 3 beyond the documented limit (ROADMAP A5).
+- **Documented model** (FID-001..003, corroborated):
+  - a full plugin's runtime FormID is `index:8 | local:24`, with index `0x00`–`0xFD`;
+  - `0xFE` marks light plugins (`0xFE | lightIndex:12 | local:12`);
+  - `0xFF` marks forms created at runtime.
+- **So the limit comes from the encoding, not from a counter:** a 255th full plugin has no high byte left to receive.
+- **What the user's own setup shows (RL-0015):** 218 full and 733 light plugins load and are indexed exactly as the load-order model predicts, so the model is right up to 218. Nothing has been observed above 254: no load order that large has been tested.
+
+## 2. What the evidence says so far
+
+### 2.1 Confirmed in the running game
+
+| Fact | Evidence |
+|---|---|
+| `TESForm::LookupByID` (RVA `0x00152C90`) takes a 32-bit ID and returns the form or null | RL-0015/RL-0016 (verified), RL-0017–RL-0019 (traced) |
+| `TESForm +0x14` holds the form's own 32-bit ID; `+0x1A` its form type | RL-0015/RL-0016 (read back from returned objects) |
+| `TESFile +0x370` (`compileIndex`) equals the plugin's position in the full array, and `+0x372` (`smallFileCompileIndex`) its position in the light array, for all 951 plugins | RL-0014/RL-0015 |
+| **Light and runtime-created IDs go through the same lookup function as full IDs** | RL-0017: 94.5 % full, 4.9 % light, 0.6 % `FF`, all in the same function |
+| The lookup is called from **many threads at once**, during load and in play | RL-0017–RL-0019: 7 threads during data load, 24 in a session |
+| **14 other DLLs call the lookup directly** (PRKF, f4ee, f4pm, XDI, RustyFaceFix and 9 more), at 37 call sites | RL-0018 |
+| About 23.8 M lookups happen before the main menu, and about 5.5 M during a save load; the average lookup takes about 37 ns | RL-0017, RL-0019 (889 ms over 23.8 M) |
+| Lookups above the loaded full count happen (1,005 per start, all null), using indices `F0` and `F6` only, from two engine call sites | RL-0018 (callers and code under study: TESTING §4.4 step 9a) |
+
+### 2.2 Strong or unverified, not yet observed
+
+- **B2:** `compileIndex` is 8 bits wide. STRONG (F4SE, CommonLibF4).
+- **B4:** the global form map is keyed by a 32-bit ID. UNVERIFIED (CommonLibF4 only).
+- **B9:** Papyrus handles are 64-bit, with the FormID in the low 32 bits. STRONG for the width; the upper 32 bits are UNKNOWN.
+- **E1:** the F4SE co-save stores an 8-bit mod count and remaps 8-bit or `0xFE000 | light` indices. CONFIRMED in F4SE 0.6.23 source.
+- **E2/E3:** the F4SE and CommonLibF4 APIs expose `uint8` indices. CONFIRMED in source.
+
+### 2.3 Unknown, and decisive for any design
+
+- **B6:** where the engine translates a plugin's file-local FormIDs (master index → runtime index) while loading. UNKNOWN: no function located yet.
+- **B8:** how saves store FormIDs and the plugin table. UNKNOWN for this build.
+- **B10:** the width of the runtime (`FF`) ID allocator and whether IDs are reused. UNKNOWN.
+- **B11:** other caches keyed by FormID, besides the global map. UNKNOWN.
+
+## 3. Options
+
+### Option W — Widen the identity (e.g. a 16-bit plugin index, 64-bit FormIDs)
+
+Every form stores its ID as 32 bits (CONFIRMED at `+0x14`). The form map is keyed by 32 bits (UNVERIFIED). Saves (B8), Papyrus (B9), the F4SE co-save (E1) and every F4SE and CommonLibF4 plugin (E2/E3) are built on 32-bit IDs and 8-bit indices.
+
+Widening would change the size or meaning of a field the whole executable and ecosystem compile against. It would need patches at every read and write of these fields, none of which are located, and it would break every existing DLL.
+
+**Assessment: not feasible** under the Atlas rules, which forbid modifying structures on guessed layouts and require verified hooks. **Rejected.** The rejection rests on CONFIRMED facts, not on difficulty alone.
+
+### Option T — Translation layer: keep the engine's 32-bit IDs, change what an index means
+
+The engine keeps seeing 32-bit IDs. Atlas owns a mapping between:
+- a **persistent identity**, `(plugin name, local ID)`, which never changes;
+- the **runtime FormID** the engine uses.
+
+The 32-bit space has no free full index, so room for plugin 255+ must come from sharing. Three ways were considered:
+
+| Variant | Idea | Verdict |
+|---|---|---|
+| **T1: index sharing** ("virtual plugins") | Two or more plugins share one runtime index. Atlas gives each a disjoint range of the 24-bit local space, and remaps their file-local IDs into it at load. | **Candidate.** It fits while the combined new-record count of the sharing plugins is below 2^24 (16.7 M). It needs B6 located and translated. Each sharing plugin's records stop living at `index << 24 \| original local`, and that is exactly what E5 code (and the 14 DLLs above) assumes. |
+| T2: put full plugins in the light space | Load a full plugin's records under `FE` | Only for plugins with 4,096 records or fewer, which is what converting to ESL already does offline. **Adds nothing** over the existing tooling. |
+| T3: use the `FF` space | Put plugin records in the runtime-created space | `FF` belongs to the engine's runtime allocator (B10, UNKNOWN). 34 % of `FF` lookups return null (RL-0017), so the space is live. **Rejected** while B10 is unknown: a collision would be silent. |
+
+### Option X — No engine change (baseline)
+
+Offline tooling (converting to ESL, merging plugins) already reaches the goal for many load orders. The user's own 218 + 733 setup is below the limit.
+
+Any engine-side design has to beat this baseline on risk. It is kept here deliberately, as a valid outcome of A4.
+
+## 4. Proposed direction (for review, not a decision)
+
+**T1 (index sharing), gated on research that is not done yet.** If the gates in §6 can't be met, the outcome of A4 is Option X, documented as such.
+
+### 4.1 Identity
+
+```
+PersistentIdentity = (plugin file name, file-local ID resolved to that plugin)   ; never changes
+RuntimeFormID      = 32-bit engine value                                         ; unchanged in width
+Mapping            = per sharing plugin: (runtime index, local offset, local range)
+```
+
+- Only plugins beyond the 254th share an index. Plugins 0–253 keep their documented runtime IDs, so mods that compute `index << 24 | local` for them keep working.
+- The assignment must be **deterministic** from the load order, so the same load order always gives the same runtime IDs. A save made with the same load order then refers to the same forms.
+
+### 4.2 Boundaries (each must translate; every row is an open requirement)
+
+| Boundary | What crosses it | Evidence | Needed before approval |
+|---|---|---|---|
+| **Plugin load (B6, FID-004)** | file-local ID → runtime ID for each record and each reference inside records | UNKNOWN location | locate the translation function(s); the `F0`/`F6` out-of-range lookups (RL-0018, step 9a) are the current lead |
+| **Form lookup (B4, FN-0001)** | runtime ID → form | CONFIRMED function; 14 DLLs and the engine call it on many threads | none for the lookup itself; a translation must be lock-free and well under the measured 37 ns average |
+| **Save write/read (B8)** | runtime IDs of every changed form | UNKNOWN format | a save reader on controlled saves; **no save is modified**: Atlas keeps its mapping in its own co-save, and the `.fos` is never rewritten |
+| **F4SE co-save (E1)** | `numSavedMods` (8-bit), `ResolveFormId`, `ResolveHandle` | CONFIRMED from source | a compatibility shim at F4SE's resolve functions, or a documented incompatibility for DLLs that persist FormIDs |
+| **Papyrus (B9)** | handles carrying 32-bit IDs; `Game.GetFormFromFile(local, name)` | STRONG width; upper bits UNKNOWN | locate `GetFormFromFile`'s native; it must map `(name, local)` through Atlas for sharing plugins |
+| **F4SE / CommonLibF4 APIs (E2/E3)** | `GetLoadedModIndex` returns `uint8`; DLLs compute `index << 24 \| local` | CONFIRMED from source | for sharing plugins this gives the wrong form. Needs an Atlas API for DLLs plus a documented list of affected DLLs (start: the 14 from RL-0018) |
+| **Runtime IDs (B10)** | `FF` allocator | UNKNOWN | must be shown not to interact with T1 (T1 never uses `FF`) |
+| **Caches (B11)** | other maps keyed by FormID | UNKNOWN | FERS/runtime search for other users of the form map |
+| **Console / UI** | displayed IDs | UNVERIFIED | display only; documented, not translated |
+| **Tools (E4)** | xEdit, LOOT, mod managers, Creation Kit | UNVERIFIED | the COMPATIBILITY.md tests; tools only ever see real plugin files, which T1 doesn't change |
+
+### 4.3 Properties the design must keep
+
+- **No plugin file and no save file is modified.** The mapping lives in memory and in Atlas's own co-save.
+- **Fail closed:**
+  - If any gate check fails at startup (exe, addresses, signatures, hook sites), Atlas loads nothing past 254 and logs why. The game behaves as without Atlas.
+  - A save made with sharing active is detected when loaded without Atlas, or with a different mapping, and the user is warned. Atlas never "repairs" it silently.
+- **Thread safety:** the mapping is read on many threads (CONFIRMED). It is built once before any game data loads and is immutable afterwards.
+- **Cost budget:** the average lookup is about 37 ns, and the trace's own recording, at 13 ns, was invisible in load times (RL-0019). A translation added to a hot path needs a comparable measured cost.
+
+## 5. Risks
+
+| Risk | Why | Mitigation |
+|---|---|---|
+| E5 DLLs and scripts that build FormIDs by arithmetic | they bypass any name-based mapping | T1 leaves plugins 0–253 unchanged; affected mods are listed per load order (the trace already lists direct lookup callers) |
+| Unlocated translation sites (B6, B11) | one missed site gives wrong forms silently | research gates (§6); diagnostics that compare lookups against the mapping (as the A3 trace counts out-of-range lookups now) |
+| Save portability | saves with sharing active depend on Atlas and on the mapping | deterministic mapping; detection and a warning; no save rewriting |
+| Ecosystem tools assume 254 (E4) | mod managers may refuse or truncate | COMPATIBILITY.md tests; out of Atlas's control |
+
+## 6. Gates before A4 can be approved
+
+1. **B6 located:** the function(s) that translate file-local IDs at load are found in the in-memory code and documented with evidence.
+2. **B8 understood:** the save format's plugin table and FormID storage, from a read-only save reader on controlled saves.
+3. **B9:** the `GetFormFromFile` native located.
+4. **E1:** the F4SE co-save path reviewed for a shim, or the incompatibility accepted and documented.
+5. **B10/B11:** shown not to interact with T1, or located.
+6. **Each boundary in §4.2** has evidence at least `located`, and a proposed hook site with a test plan in the format of the A3 proposal.
+
+## 7. Next research steps (in order)
+
+1. **Out-of-range callers** (TESTING §4.4 step 9a, AtlasDiagnostics 0.10.7, now running): what the code reaching `F0`/`F6` IDs does. It may be the B6 path, or code that deliberately probes unused indices.
+2. **B6 search from the loader side:** with the 0.10.6 reference scan, walk up from those callers to the plugin-loading code. Cross-check by tracing lookups while a single test plugin with a known master list loads.
+3. **Save reader (B8):** a read-only parser of `.fos` plugin tables on copies of saves (new `atlas` tool).
+4. **Papyrus (B9):** locate `GetFormFromFile` through its registered native name (string reference in the in-memory image).
+
+## 8. Decisions needed from the user (at review)
+
+- Accept rejecting W and T2/T3, and taking T1 as the candidate, with Option X as the fallback outcome?
+- Accept that DLLs computing `index << 24 | local` will be wrong for plugins beyond 254 under T1, unless they adopt an Atlas API?
+- Accept that saves made with more than 254 full plugins will need Atlas, with the same load order, to load correctly?
