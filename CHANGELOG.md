@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.7: The out-of-range form IDs themselves
+- For each full plugin index, the trace keeps the first 16 form IDs whose lookup found nothing. This is on the null path only, and it stops once 16 are stored. A new `Lookup trace out-of-range IDs` line lists them for each index above the loaded count.
+- RL-0018 showed only the first and latest `F6` IDs (`0xF6000F85` … `0xF6039391`). With 16, the low 24 bits show whether the IDs follow a pattern, for example one plugin's local IDs carrying the wrong top byte. That pattern is a hypothesis to check; nothing about it is confirmed.
+
 ## 0.10.6: Out-of-range lookup callers, with their code
 - **Why:** RL-0018 found that all 1,005 lookups above the loaded plugin count use indices `F0`/`F6`, and come from two places in `Fallout4.exe`. The exe is encrypted on disk (SteamStub, RL-0011), so those functions can't be read from the file. The decrypted copy in memory can.
 - **Every caller is now captured.** For each full plugin index, the trace keeps up to 4 distinct callers of null lookups, with counts. Before, only the first and the latest caller were kept. This adds a few claim-once slots on the null path only (about 7 % of lookups). Each out-of-range index line now ends with `Null callers`.

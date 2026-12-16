@@ -735,6 +735,13 @@ namespace atlas::f4se
                                                                                   { "First", sample.firstId ? diagnostics::Hex8(sample.firstId) + " from " + CallerText(sample.firstCaller) : "-" },
                                                                                   { "Latest", sample.lastId ? diagnostics::Hex8(sample.lastId) + " from " + CallerText(sample.lastCaller) : "-" },
                                                                                   { "Null callers", callers.empty() ? "-" : callers } });
+                if (!sample.ids.empty())
+                {
+                    std::string ids;
+                    for (const auto id : sample.ids) ids += (ids.empty() ? "" : " ") + diagnostics::Hex8(id);
+                    m_log->Emit(Channel::Runtime, "Lookup trace out-of-range IDs", { { "Index", diagnostics::Hex2(static_cast<std::uint32_t>(i)) },
+                                                                                    { "First null IDs", ids } });
+                }
             }
         if (m_observedFullCount)
         {

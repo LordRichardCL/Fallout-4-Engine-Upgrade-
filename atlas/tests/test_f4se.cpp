@@ -1085,6 +1085,8 @@ TEST_CASE("lookup trace recorder: up to four distinct callers per index on the n
     CHECK(n.callers[0].returnAddress == 0x1000 && n.callers[0].calls == 1);
     CHECK(n.callers[3].returnAddress == 0x4000 && n.callers[3].calls == 4);
     CHECK_EQ(n.otherCallers, 11u);   // callers 5 and 6
+    CHECK_EQ(n.ids.size(), f4se::kTraceNullIds);   // 21 null lookups; the first 16 kept
+    CHECK(n.ids[0] == 0xF6000001 && n.ids[15] == 0xF6000001);
 }
 
 TEST_CASE("lookup trace: the code of a caller that looks up IDs above the loaded count is logged once, with its references")
@@ -1109,6 +1111,7 @@ TEST_CASE("lookup trace: the code of a caller that looks up IDs above the loaded
     });
     CHECK(Contains(r.lines, "Lookup trace out-of-range index | Index: 0x05 | Calls: 3 | Null: 3"));
     CHECK(Contains(r.lines, "Null callers: Fallout4.exe+0x00001080 (3)"));
+    CHECK(Contains(r.lines, "Lookup trace out-of-range IDs | Index: 0x05 | First null IDs: 0x05000010 0x05000011 0x05000012"));
     CHECK(Contains(r.lines, "Lookup caller | Caller: Fallout4.exe+0x00001080 | Out-of-range null lookups: 3 | Function: 0x00001000 | Fragment: 0x00001000-0x00001100 | Call: direct call"));
     CHECK(Contains(r.lines, "Lookup caller code | Caller: 0x00001080 | Part: fragment with the call | RVA: 0x00001060 | Bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 80 0F 00 00"));
     CHECK(Contains(r.lines, "Lookup caller references | Function: 0x00001000 | Direct references: 2"));

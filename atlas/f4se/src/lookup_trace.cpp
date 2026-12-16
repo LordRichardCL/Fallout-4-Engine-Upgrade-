@@ -84,6 +84,10 @@ namespace atlas::f4se
                     if (key == returnAddress && key != 0) { Bump(slot.calls); kept = true; break; }
                 }
                 if (!kept) Bump(s.otherCallers);
+                // The first null IDs on this index: a reserved position, then one store. Stops once full.
+                if (s.idCount.load(std::memory_order_relaxed) < kTraceNullIds)
+                    if (const auto at = s.idCount.fetch_add(1, std::memory_order_relaxed); at < kTraceNullIds)
+                        s.ids[at].store(formId, std::memory_order_relaxed);
             }
         }
         else if (index == 0xFE)
@@ -163,6 +167,9 @@ namespace atlas::f4se
                 n.callers[k] = { m_nullSamples[i].callers[k].key.load(std::memory_order_relaxed),
                                  m_nullSamples[i].callers[k].calls.load(std::memory_order_relaxed) };
             n.otherCallers = m_nullSamples[i].otherCallers.load(std::memory_order_relaxed);
+            const auto idCount = std::min<std::size_t>(m_nullSamples[i].idCount.load(std::memory_order_relaxed), kTraceNullIds);
+            for (std::size_t k = 0; k < idCount; ++k)
+                if (const auto id = m_nullSamples[i].ids[k].load(std::memory_order_relaxed); id != 0) n.ids.push_back(id);
         }
         for (const auto& t : m_threads)
             if (const auto id = t.id.load(std::memory_order_relaxed); id != 0)

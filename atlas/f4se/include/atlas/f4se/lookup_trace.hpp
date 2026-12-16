@@ -18,6 +18,7 @@ namespace atlas::f4se
     inline constexpr std::size_t kTraceCallerProbes = 32;      ///< beyond this, a new caller is counted as overflow
     inline constexpr std::size_t kTraceThreadSlots = 128;      ///< distinct threads tracked; more are counted as overflow
     inline constexpr std::size_t kTraceNullCallers = 4;        ///< distinct callers kept per full index, null path only
+    inline constexpr std::size_t kTraceNullIds = 16;           ///< first null form IDs kept per full index (0.10.7)
 
     struct LookupTraceSnapshot
     {
@@ -37,6 +38,7 @@ namespace atlas::f4se
             std::uint64_t firstCaller = 0, lastCaller = 0;
             std::array<Caller, kTraceNullCallers> callers{};
             std::uint64_t otherCallers = 0;
+            std::vector<std::uint32_t> ids;   ///< the first (up to kTraceNullIds) null form IDs, in arrival order
         };
         std::array<NullSample, kTraceFullIndices> nullSamples{};
         /// lookupTicks/recordTicks: CPU time-stamp-counter cycles this thread spent inside the original lookup and
@@ -99,6 +101,8 @@ namespace atlas::f4se
             std::atomic<std::uint64_t> firstCaller{ 0 }, lastCaller{ 0 };
             std::array<Slot, kTraceNullCallers> callers{};
             std::atomic<std::uint64_t> otherCallers{ 0 };
+            std::atomic<std::uint32_t> idCount{ 0 };
+            std::array<std::atomic<std::uint32_t>, kTraceNullIds> ids{};
         };
         std::array<NullSlot, kTraceFullIndices> m_nullSamples{};
         struct ThreadSlot
