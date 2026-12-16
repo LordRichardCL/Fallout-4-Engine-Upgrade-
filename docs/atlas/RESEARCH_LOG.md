@@ -446,3 +446,23 @@ Entries are never edited after the fact; corrections go in new entries.
   - **Open, not an Atlas matter:** what makes that phase vary between 96 s and 162 s on this setup. Unknown.
 - **Status changes:**
   - A3: acceptance met. The hook installed and was stable in every hook-on run (RL-0017 to RL-0019). Its cost is measured, and it is about 13 ns of recording per lookup.
+
+## 2026-12-17 · RL-0020 · The GOG 1.10.163.0 executable is readable on disk and matches the Steam game's in-memory code at TESForm::LookupByID
+
+- **Executable:** the user's GOG Galaxy install, "Fallout 4 GOTY".
+  - `atlas-inspect version` reports `1.10.163.0 (Old Gen)`.
+  - SHA-256 `5B2A58004F1856E51235132AB304B20C1434017067703E4282E8B0D5BC539623`. This differs from the Steam exe (`55F57947…9C36`), as expected: the Steam file carries the SteamStub wrapper (RL-0011).
+- **Test:** `atlas-inspect signature` on the GOG file **on disk**, with the recorded `TESForm::LookupByID` signature. That signature is 32 bytes with 8 wildcards, taken from the Steam game's decrypted in-memory code (RL-0016).
+- **Result: match at RVA `0x00152C90`** (confirmed). So:
+  - **the GOG file's code is readable on disk** at that point (CONFIRMED). The Steam file's code there is encrypted on disk (RL-0011);
+  - **the GOG build has the same bytes at the same RVA as the running Steam game** at this function (CONFIRMED, one site).
+- **Strong hypothesis, not confirmed:** the GOG and Steam 1.10.163.0 builds share their code layout, i.e. the Steam build is the same code inside the SteamStub wrapper. One site is not enough to rely on everywhere.
+- **Checks planned before relying on GOG-derived RVAs:**
+  1. The 0.10.6 caller code dumps (decrypted Steam memory, TESTING §4.4 step 9a) are compared byte for byte with the same RVAs in the GOG file: several kilobytes at independent sites.
+  2. Every function found through the GOG file is still verified in the running Steam game (signature in memory) before any Atlas use. **Per-executable rule kept:** the GOG SHA is **not** added to `1.10.163.0.executables.tsv`. It has not been run with AtlasDiagnostics, and its addresses are not assumed to be shared.
+- **Consequence for the research plan (A1, A4 §7):** FERS static analysis is usable again, on the GOG file. This unblocks:
+  - the loader (where the 254-plugin limit is enforced);
+  - the load-time ID translation (B6);
+  - the save code (B8);
+  - `GetFormFromFile` (B9).
+  - Next step: a full FERS analysis of the GOG exe, then string searches and xrefs.

@@ -153,6 +153,8 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 
 ## 7. Next research steps (in order)
 
+**Update (RL-0020):** the GOG 1.10.163.0 exe is readable on disk and matches the Steam game's in-memory code at `LookupByID`, so FERS static analysis of the GOG file can now find the candidates for steps 2–4. Each candidate is then verified in the running Steam game.
+
 1. **Out-of-range callers** (TESTING §4.4 step 9a, AtlasDiagnostics 0.10.7, now running): what the code reaching `F0`/`F6` IDs does. It may be the B6 path, or code that deliberately probes unused indices.
 2. **B6 search from the loader side:** with the 0.10.6 reference scan, walk up from those callers to the plugin-loading code. Cross-check by tracing lookups while a single test plugin with a known master list loads.
 3. **Save reader (B8):** first step done in 0.10.8: `atlas-inspect savescan`, a layout-free scan for the plugin-name lists in a copy of a save. The documented format page (UESP) could not be fetched from this environment, so no field layout is assumed. The scan output decides the next step.
