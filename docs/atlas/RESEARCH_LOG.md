@@ -665,3 +665,39 @@ if file[+0x50] && DAT_1458D3360 && index != 0xFE:
 1. Decompile `0x140116460`: likely the index assignment and the build of the `+0xFC0`/`+0xFD8` arrays.
 2. The callers of `0x1401304E0` (the index setter): the assignment loop should be among them.
 3. Decompile `0x140131F50` (is master?), `0x140130310`, `0x140132020` (set active) and `0x14012F7E0`.
+
+## 2026-12-17 · RL-0026 · Master ordering, TESFile flags and the callers of the index setter (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text and the Calls tab, from the user.
+- **Status:** GOG file only. These are candidates.
+
+### TESFile fields (strong hypotheses, GOG layout)
+
+| Offset | Meaning | Evidence |
+|---|---|---|
+| `+0x070` | file name | `_stricmp` matches in `0x117D80`, `0x12F7E0` |
+| `+0x334` | flags: bit 0 = master (`0x131F50` returns it), bit 2 = active (`0x132020` sets `|4`, clears `&~0xC`), bit 9 = light (`0x131FA0`) | the decompiled getters and setters |
+| `+0x338` | list of master names (linked: value, next) | `0x130310` and `0x12F7E0` walk it |
+| `+0x358` | master count | `0x12F7E0` sizes an array from it |
+| `+0x360` | resolved master `TESFile*` array | filled by `0x12F7E0` |
+| `+0x370` / `+0x372` | full index (`uint8`) / light index (`uint16`) | `0x131FA0`, `0x1304E0` |
+
+### Functions
+
+- `0x130310`: true when every listed master is found by name (`0x115390`). It is the "masters present" check used by the load-order builder.
+- `0x12F7E0`: resolves the master names into the `+0x360` array of file pointers. A missing master leaves a null entry and returns false.
+- `0x116460`: reorders the TESDataHandler file list so that each master file's own masters come before it (a dependency sort). **It has no count check and does not assign indices.**
+
+### The index setter's callers (where indices are assigned)
+
+| Caller | Call sites into `0x1304E0` |
+|---|---|
+| `0x1401158C0` | `0x1401158FE`, `0x140115920` |
+| `0x140116C20` | `0x140116E2B`, `0x140116E7E`, `0x140116F0F`, `0x140116F29` |
+| `0x14011B8C0` | `0x14011C36C`, `0x14011C380` |
+
+- All three also scored in the pattern scan for tesfile-index plus datahandler-files (RL-0024).
+- **Strong hypothesis:** `0x116C20` is the main assignment pass (four set-index sites) that also builds the `+0xFC0`/`+0xFD8` arrays. If the engine has an explicit 254/255 check, it is most likely there.
+
+### Next
+- Decompile `0x140116C20`, `0x1401158C0` and `0x14011B8C0`.
