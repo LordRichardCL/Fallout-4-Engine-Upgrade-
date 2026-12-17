@@ -253,6 +253,53 @@ TEST_CASE("observer reports, never guesses, on bad memory")
     CHECK(!w.Complete());          // ...with the inconsistency flagged
 }
 
+TEST_CASE("limit check: within limits, and files past the full and light limits")
+{
+    const auto ok = pluginmanager::CheckLimits(pluginmanager::ReadLoadedFiles(SampleEngine(), kHandler));
+    CHECK_EQ(ok.fullCount, 2u);
+    CHECK_EQ(ok.lightCount, 1u);
+    CHECK(!ok.fullOver);
+    CHECK(!ok.lightOver);
+    CHECK(ok.overLimit.empty());
+
+    pluginmanager::ObservedState s;
+    for (std::uint32_t i = 0; i < 257; ++i)
+    {
+        pluginmanager::ObservedFile f;
+        f.name = i == 0 ? "Fallout4.esm" : "P" + std::to_string(i) + ".esp";
+        f.position = i;
+        f.compileIndex = static_cast<std::uint8_t>(i);
+        s.full.push_back(f);
+    }
+    for (std::uint32_t i = 0; i < 4097; ++i)
+    {
+        pluginmanager::ObservedFile f;
+        f.name = "L" + std::to_string(i) + ".esl";
+        f.position = i;
+        f.light = true;
+        s.light.push_back(f);
+    }
+    const auto over = pluginmanager::CheckLimits(s);
+    CHECK_EQ(over.fullCount, 257u);
+    CHECK_EQ(over.lightCount, 4097u);
+    CHECK(over.fullOver);
+    CHECK(over.lightOver);
+    CHECK_EQ(over.overLimit.size(), 4u);   // full positions 0xFE, 0xFF, 0x100 and light 0x1000
+    CHECK_EQ(over.overLimit[0].slot, std::string("0xFE"));
+    CHECK(over.overLimit[0].collidesWith.find("light-plugin prefix") != std::string::npos);
+    CHECK(over.overLimit[1].collidesWith.find("runtime prefix") != std::string::npos);
+    CHECK_EQ(over.overLimit[2].name, std::string("P256.esp"));
+    CHECK_EQ(over.overLimit[2].slot, std::string("0x00"));
+    CHECK_EQ(over.overLimit[2].collidesWith, std::string("Fallout4.esm"));
+    CHECK(over.overLimit[3].light);
+    CHECK_EQ(over.overLimit[3].slot, std::string("FE:000"));
+    CHECK_EQ(over.overLimit[3].collidesWith, std::string("L0.esl"));
+
+    pluginmanager::ObservedState exact;   // 254 full plugins: the last usable slot is 0xFD
+    for (std::uint32_t i = 0; i < 254; ++i) { pluginmanager::ObservedFile f; f.name = "X"; f.position = i; exact.full.push_back(f); }
+    CHECK(!pluginmanager::CheckLimits(exact).fullOver);
+}
+
 TEST_CASE("comparison of predicted and observed slots")
 {
     research::Projection p;
@@ -381,6 +428,8 @@ TEST_CASE("plugin: located address -> loaded files observed once")
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Observed loaded files | Trigger: GameDataReady | Full: 2 | Light: 1 | Problems: 0"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: A.esp | Assigned index: 0x01"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: Light.esp | Assigned index: FE:000"));
+    CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin limits | Full: 2 of 254 | Light: 1 of 4096"));
+    CHECK(!Contains(r.lines, "WARNING: over"));
 }
 
 TEST_CASE("plugin: probe collects evidence for documented addresses but never enables engine reads")

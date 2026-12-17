@@ -600,6 +600,24 @@ namespace atlas::f4se
         for (const auto& p : observed.problems)
             m_log->Emit(Channel::PluginIndexing, "Observation problem", { { "Detail", p } });
 
+        // RL-0027: the engine hands out slots without a count check, so files past the limit silently share form IDs.
+        const auto limits = pluginmanager::CheckLimits(observed);
+        m_log->Emit(Channel::PluginIndexing, "Plugin limits", {
+            { "Full", std::to_string(limits.fullCount) + " of " + std::to_string(pluginmanager::kMaxFullPlugins) },
+            { "Light", std::to_string(limits.lightCount) + " of " + std::to_string(pluginmanager::kMaxLightPlugins) } });
+        if (limits.fullOver)
+            m_log->Emit(Channel::PluginIndexing, "WARNING: over the full-plugin limit", {
+                { "Loaded", std::to_string(limits.fullCount) }, { "Limit", std::to_string(pluginmanager::kMaxFullPlugins) },
+                { "Effect", "the game does not stop this; the plugins below share form IDs with others, so their records "
+                            "and saves are corrupted. Disable or merge plugins, or convert some to light (ESL)" } });
+        if (limits.lightOver)
+            m_log->Emit(Channel::PluginIndexing, "WARNING: over the light-plugin limit", {
+                { "Loaded", std::to_string(limits.lightCount) }, { "Limit", std::to_string(pluginmanager::kMaxLightPlugins) },
+                { "Effect", "the game does not stop this; the plugins below share form IDs with others" } });
+        for (const auto& f : limits.overLimit)
+            m_log->Emit(Channel::PluginIndexing, "Over limit: " + f.name, {
+                { "Position", std::to_string(f.position) }, { "Form ID slot", f.slot }, { "Collides with", f.collidesWith } });
+
         if (m_settings.loadOrderFile.empty()) return;
         std::ifstream in(m_settings.loadOrderFile);
         if (!in)

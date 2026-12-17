@@ -58,6 +58,34 @@ namespace atlas::pluginmanager
     /// Reads both file arrays of the TESDataHandler at `dataHandler`.
     [[nodiscard]] ObservedState ReadLoadedFiles(const MemoryReader& memory, std::uint64_t dataHandler, const EngineLayout& layout = {});
 
+    /// Usable full-plugin slots: 0x00..0xFD. 0xFE marks light plugins and 0xFF forms created in game (RL-0027).
+    inline constexpr std::uint32_t kMaxFullPlugins = 0xFE;
+    /// Light plugins: 12 bits of the form ID hold the light index (0x131FA0, RL-0025).
+    inline constexpr std::uint32_t kMaxLightPlugins = 0x1000;
+
+    /// A loaded file whose array position does not fit its form ID slot. The engine does not check this: the slot
+    /// is the position truncated (RL-0027), so the file's form IDs collide with another file or a reserved prefix.
+    struct LimitFinding
+    {
+        std::string name;
+        bool light = false;
+        std::uint32_t position = 0;   ///< index in the engine's array
+        std::string slot;             ///< the slot its form IDs actually get ("0x00", "FE:000")
+        std::string collidesWith;     ///< what else uses that slot
+    };
+
+    struct LimitCheck
+    {
+        std::uint32_t fullCount = 0;
+        std::uint32_t lightCount = 0;
+        bool fullOver = false;
+        bool lightOver = false;
+        std::vector<LimitFinding> overLimit;   ///< every file past a limit, in array order (full first)
+    };
+
+    /// Read-only: compares the observed array sizes with the slot limits. Never changes anything.
+    [[nodiscard]] LimitCheck CheckLimits(const ObservedState& observed);
+
     struct ComparisonLine
     {
         std::string name;

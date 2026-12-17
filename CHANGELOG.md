@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.9: Over-the-plugin-limit warning (RL-0027)
+- **Why:** the GOG decompile of the engine's data loader (RL-0027) shows it gives each full plugin its array position cut to one byte, with no count check. Past 254 full plugins nothing stops the load:
+  - the 255th gets `FE` (the light-plugin marker);
+  - the 256th gets `FF` (forms created in game);
+  - the 257th wraps to `00` and shares form IDs with `Fallout4.esm`.
+
+  Light plugins wrap the same way after 4,096.
+- **New, read-only, on the PluginIndexing channel** (on by default), after the loaded files are observed:
+  - `Plugin limits | Full: N of 254 | Light: N of 4096`, every session;
+  - `WARNING: over the full-plugin limit` (and the same for light plugins), with what it means and what to do;
+  - one `Over limit: <plugin>` line per affected plugin, with its position, the form ID slot it actually gets, and what it collides with.
+- It uses the same engine read as the existing loaded-file observation (gated by the address database), so nothing new is read and nothing is changed.
+- The existing check that flags an index differing from its position caught wrap-around only from the 257th plugin. Positions `FE` and `FF` were missed; they are covered now.
+
 ## 0.10.8: Save scan (B8 research) and the A4 decisions recorded
 - **`atlas-inspect savescan <copy of a .fos save>`** finds where plugin names sit in a save file without assuming any layout. It looks for names stored as a 16-bit length followed by the text, ending in `.esm`/`.esp`/`.esl`, and reports:
   - each run of consecutive names, with its offset;

@@ -96,6 +96,43 @@ namespace atlas::pluginmanager
         return state;
     }
 
+    LimitCheck CheckLimits(const ObservedState& observed)
+    {
+        LimitCheck check;
+        auto countOf = [](const std::vector<ObservedFile>& files) {
+            std::uint32_t n = static_cast<std::uint32_t>(files.size());
+            for (const auto& f : files) n = std::max(n, f.position + 1);   // an unreadable entry still takes a position
+            return n;
+        };
+        auto nameAt = [](const std::vector<ObservedFile>& files, std::uint32_t position) -> std::string {
+            for (const auto& f : files)
+                if (f.position == position) return f.name;
+            return "the file at position " + std::to_string(position);
+        };
+        check.fullCount = countOf(observed.full);
+        check.lightCount = countOf(observed.light);
+        check.fullOver = check.fullCount > kMaxFullPlugins;
+        check.lightOver = check.lightCount > kMaxLightPlugins;
+
+        for (const auto& f : observed.full)
+        {
+            if (f.position < kMaxFullPlugins) continue;
+            LimitFinding finding{ f.name, false, f.position, SlotText(false, f.position & 0xFF), {} };
+            const auto slot = f.position & 0xFF;
+            if (slot == 0xFE) finding.collidesWith = "the light-plugin prefix FE (its forms would be read as light-plugin forms)";
+            else if (slot == 0xFF) finding.collidesWith = "the runtime prefix FF (its forms would be read as forms created in game)";
+            else finding.collidesWith = nameAt(observed.full, slot);
+            check.overLimit.push_back(std::move(finding));
+        }
+        for (const auto& f : observed.light)
+        {
+            if (f.position < kMaxLightPlugins) continue;
+            const auto slot = f.position & 0xFFF;
+            check.overLimit.push_back({ f.name, true, f.position, SlotText(true, slot), nameAt(observed.light, slot) });
+        }
+        return check;
+    }
+
     std::string SlotText(bool light, std::uint32_t index)
     {
         char buf[16];
