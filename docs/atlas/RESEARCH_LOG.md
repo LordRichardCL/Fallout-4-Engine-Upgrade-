@@ -1016,3 +1016,27 @@ void Convert(uint* id, TESFile* file):
 ### Next
 - Decompile `0x14012F980`; show the callers of `0x1401549F0`.
 - **Update (RL-0033 signature constants):** FERS Cross References for `0x1436D7038` show 6 **reads** in 5 functions (`0x130F70`, `0x131110`, `0x132740`, `0x177E50`, `0x5DE450` ×2) and **no writes**. The value is written indirectly (e.g. a startup initialiser copying a table), which static xrefs do not show. Still UNKNOWN; it can be read from the running game once its address is verified in Steam. Parked.
+
+## 2026-12-17 · RL-0034 · Master lookup `0x12F980`; the reference converter has 647 call sites (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x14012F980` and the Calls tab of `0x1401549F0`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam.
+
+### `0x12F980`: master by number (CONFIRMED in this code)
+
+```
+TESFile* MasterByNumber(TESFile* file, uint n):
+    if n <= masterCount(+0x358):
+        if n == 0: return file
+        if masters(+0x360): return masters[n - 1]
+    return null
+```
+
+- The converters call it with `masterByte + 1`, so master byte `b < masterCount` gives `masters[b]`, and any larger byte gives null, which the callers turn into "this file". This is the same rule as `0x132740` (RL-0031). **CONFIRMED:** both conversion shapes treat an unknown master byte as the file's own records.
+
+### `0x1549F0`: 647 call sites in 312 functions
+- It calls only `0x12F980` and `0x131FA0`. **Strong hypothesis:** it is the engine's general "convert a form ID read from plugin data" helper, called by form loading code for reference fields. The first callers sit at `0x47620` onward.
+
+### B6 status
+- **Located in GOG:** every file-local → load-order conversion seen so far ends in `0x131FA0`, reached from 11 direct sites: `0x132740` (record headers), `0x1549F0` (references, 647 sites), and inlined copies in `0x118C50` (TES4 `ONAM`/`TNAM`) and `0x1558D0` (form lists), plus `0x112FB0`, `0x113520`, `0x30C030`, `0xCDE410`, `0x153500`, `0x13C10A0`.
+- **Not yet:** Steam verification of these addresses; confirmation that no other code composes `index << 24` itself (the RL-0024 pattern scan is the check for that); and the purpose of `0x112FB0`, `0x113520`, `0x30C030` and `0xCDE410`.

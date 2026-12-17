@@ -50,7 +50,7 @@ Evidence labels used below:
 
 ### 2.3 Unknown, and decisive for any design
 
-- **B6:** where the engine translates a plugin's file-local FormIDs (master index → runtime index) while loading. **Record headers: located (GOG, RL-0031)** in `0x132740`, which picks the owner from the resolved master array and calls `0x131FA0`. References inside records: UNKNOWN (other callers of `0x131FA0` are the lead). Steam check pending.
+- **B6:** where the engine translates a plugin's file-local FormIDs (master index → runtime index) while loading. **Record headers: located (GOG, RL-0031)** in `0x132740`, which picks the owner from the resolved master array and calls `0x131FA0`. References inside records: **located (GOG, RL-0033/0034)** in `0x1549F0` (647 call sites) plus inlined copies; every path ends in `0x131FA0` (11 direct callers). Steam check pending.
 - **B8:** how saves store FormIDs and the plugin table. UNKNOWN for this build.
 - **B10:** the width of the runtime (`FF`) ID allocator and whether IDs are reused. UNKNOWN.
 - **B11:** other caches keyed by FormID, besides the global map. UNKNOWN.
@@ -113,7 +113,7 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 
 | Boundary | What crosses it | Evidence | Needed before approval |
 |---|---|---|---|
-| **Plugin load (B6, FID-004)** | file-local ID → runtime ID for each record and each reference inside records | record headers: `0x132740` → `0x131FA0` (GOG, RL-0031); references: UNKNOWN | verify in Steam; locate the reference-level callers of `0x131FA0` |
+| **Plugin load (B6, FID-004)** | file-local ID → runtime ID for each record and each reference inside records | record headers: `0x132740`; references: `0x1549F0` and inlined copies; all end in `0x131FA0` (GOG, RL-0031 to RL-0034) | verify in Steam; identify `0x112FB0`, `0x113520`, `0x30C030`, `0xCDE410` |
 | **Form lookup (B4, FN-0001)** | runtime ID → form | CONFIRMED function; 14 DLLs and the engine call it on many threads | none for the lookup itself; a translation must be lock-free and well under the measured 37 ns average |
 | **Save write/read (B8)** | runtime IDs of every changed form | UNKNOWN format | a save reader on controlled saves; **no save is modified**: Atlas keeps its mapping in its own co-save, and the `.fos` is never rewritten |
 | **F4SE co-save (E1)** | `numSavedMods` (8-bit), `ResolveFormId`, `ResolveHandle` | CONFIRMED from source | a compatibility shim at F4SE's resolve functions, or a documented incompatibility for DLLs that persist FormIDs |
