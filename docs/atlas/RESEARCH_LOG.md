@@ -813,3 +813,51 @@ bool fn(?, TESFile* file /*rdx*/, Record* r /*r8*/)
 - **Next:**
   1. Decompile in FERS (GOG): `0x140118750`, `0x140481C80` and `0x14008BEF0`.
   2. Compare FERS's bytes at `0x140119D70` with the Steam dump above. The dump starts `40 53 48 83 EC 20 B3 01 4D 85 C0 0F 84 80 00 00 00`.
+
+## 2026-12-17 · RL-0029 · First byte-for-byte GOG/Steam match of a whole function; the record loop; the second out-of-range caller
+
+- **Source:** FERS (GOG 1.10.163.0): an Assembly view and control-flow graph of `0x140119D70`, plus decompiler text of `0x140118750`, `0x140481C80` and `0x14008BEF0`. Compared with the Steam memory dump in RL-0028.
+
+### `0x119D70`: identical in both builds (CONFIRMED for this function)
+
+- The GOG file's 154 bytes at RVA `0x119D70` equal the Steam process dump from RL-0028 instruction by instruction, from `40 53 48 83 EC 20 B3 01 4D 85 C0 0F 84 80 00 00 00` to the final `C3`.
+- That includes both relative calls: `E8 EE 8E 03 00` (to `0x152C90`) and `E8 60 81 01 00` (to `0x131F50`).
+- Equal `rel32` bytes mean the caller **and** both callees sit at the same RVAs in both builds.
+- **Status:**
+  - CONFIRMED: `0x119D70`, `0x152C90` and `0x131F50` are the same in GOG and Steam 1.10.163.0.
+  - Strong hypothesis, now with stronger support: the two builds share the whole code layout.
+  - Each address is still checked in the Steam process before Atlas uses it.
+
+### `0x118750`: per-file record loop (GOG)
+
+```
+open(file); ...
+do:
+    kind = FUN_1401312A0(file)                       // the current record's kind
+    if kind == 2:  ok = FUN_140119D70(dataHandler, file, record)   // RL-0028 caller 1
+    elif kind == 0x59: ... (file[+0x2A8] == -1 / -2 / continuation data)
+    else:
+        if FUN_140118C50(dataHandler, file, ...):    // load the record into a form
+            form = LookupByID(file[+0x2A8])          // the record's form ID, already in load-order form
+            if form && type not 0x2D and not 0x40..0x49: register its editor ID (vfunc +0x1D0)
+    next = FUN_140130F70(file, 1)                    // advance to the next record
+while next
+close(file)
+```
+
+- **Strong hypothesis:** `TESFile +0x2A8` holds the current record's form ID, which `LookupByID` receives directly. So the file-local → load-order translation (B6) happens when the record header is read, before this loop body runs.
+- **Prime B6 candidates:**
+  - `0x130F70` (advance and read the next record);
+  - `0x132B60`, which scored 7 in RL-0024 for tesfile-index, light-compare, index-compose and local-mask, the shape a master-index translation would have.
+
+### `0x481C80`: follows a chain of references (GOG)
+
+- It starts from an object, reads an ID from its extra data (`+0x100`) through `0x08BEF0`, resolves that to the next object, and repeats. A hash set of visited objects stops loops.
+- `0x08BEF0`: takes the value of extra data type `0x36` (`+0x1C`). If that is unset, it falls back to extra data type `0xB3`: it looks up the form at `+0x30`, calls vfunc `+0x198`, gets a handle through `0x411410`, and caches the result in the `0x36` entry.
+- With object flag bit 3 clear, the stored value is a **form ID** looked up with `LookupByID`. That is the out-of-range call in RL-0028.
+- **Reading:** the `F0`/`F6` IDs are stored in reference extra data and name a plugin index nobody holds. The lookup returns null and the walk ends.
+- The extra data type names (`0x36`, `0xB3`) are not identified; no names are assumed.
+- **T1 note:** this is the second engine path that would turn a stale ID into a real form under slot sharing. It goes in the T1 test plan, as in RL-0028.
+
+### Next
+- Decompile `0x140130F70`, `0x140132B60` and `0x1401312A0`. Find where `+0x2A8` is written and how the master byte is remapped (B6, gate §6.1).
