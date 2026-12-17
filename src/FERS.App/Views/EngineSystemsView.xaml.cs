@@ -3,7 +3,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using FERS.Core.Data;
+using FERS.Core.Export;
 using FERS.Core.Systems;
+using Microsoft.Win32;
 
 namespace FERS.App.Views;
 
@@ -158,6 +160,37 @@ public partial class EngineSystemsView : UserControl
         {
             _running = false;
             RunButton.IsEnabled = true;
+        }
+    }
+
+    private async void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var db = Db;
+        var profile = _state.CurrentProfile;
+        if (db is null || profile is null || SubsystemList.ItemsSource is not IEnumerable<SubsystemRow> rows) return;
+        var dialog = new SaveFileDialog { Filter = "Markdown (*.md)|*.md", FileName = $"engine-systems_{profile.Name}.md" };
+        if (dialog.ShowDialog() != true) return;
+
+        var primaryOnly = PrimaryOnlyCheck.IsChecked == true;
+        var inferred = InferredCheck.IsChecked == true;
+        var list = rows.ToList();
+        var path = dialog.FileName;
+        StatusBar.Text = "Exporting engine systems…";
+        try
+        {
+            await Task.Run(() =>
+            {
+                var counts = db.GetSubsystemCounts().ToDictionary(c => c.SubsystemId);
+                var sections = list.Select(r => new SubsystemSection(r.Id, r.Name, r.Description, counts.GetValueOrDefault(r.Id),
+                    db.GetSubsystemMembers(r.Id, primaryOnly, inferred, EngineSystemsReport.DefaultMembersPerSubsystem))).ToList();
+                File.WriteAllText(path, EngineSystemsReport.ToMarkdown(profile.Label, sections, primaryOnly, inferred,
+                    EngineSystemsReport.DefaultMembersPerSubsystem, db.GetMeta("classified_utc")));
+            });
+            StatusBar.Text = $"Saved {path}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusBar.Text = "Export failed: " + ex.Message;
         }
     }
 

@@ -15,6 +15,7 @@ public partial class App : Application
     {
         DispatcherUnhandledException += OnUnhandledException;
         RegisterHighlighting();
+        ListExport.Register();
         base.OnStartup(e);
     }
 

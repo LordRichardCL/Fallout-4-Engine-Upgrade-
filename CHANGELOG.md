@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.10: Export from FERS
+- **Every list and table in FERS** now has a right-click menu:
+  - **Copy all rows (Markdown)** pastes as a readable table, in chat or in notes;
+  - **Copy all rows (TSV, for spreadsheets)**;
+  - **Copy selected rows (Markdown)**;
+  - **Export all rows…** saves a `.md`, `.tsv` or `.csv` file.
+
+  Rows are exported in the order shown, with the text shown. Lists over 20,000 rows ask before exporting.
+- **Engine Systems → Export…** saves the whole view as one Markdown file:
+  - a summary table of every subsystem;
+  - for each subsystem, up to 200 functions (highest score first, under the current filters), with entry, RVA, level, score and evidence.
+- The formatting lives in `FERS.Core/Export` and has unit tests.
+
 ## 0.10.9: Over-the-plugin-limit warning (RL-0027)
 - **Why:** the GOG decompile of the engine's data loader (RL-0027) shows it gives each full plugin its array position cut to one byte, with no count check. Past 254 full plugins nothing stops the load:
   - the 255th gets `FE` (the light-plugin marker);

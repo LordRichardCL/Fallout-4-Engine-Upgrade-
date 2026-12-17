@@ -19,6 +19,8 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="RunButton" Content="Re-run classification" Click="Run_Click" Style="{StaticResource SmallButton}"
                             ToolTip="Re-applies the rules, including your latest notes and tags"/>
+                    <Button Content="Export…" Click="Export_Click" Style="{StaticResource SmallButton}"
+                            ToolTip="Saves every subsystem (summary, then its functions with evidence, under the current filters) as one Markdown file. Right-click any list to copy or export just that list."/>
                     <Button Content="Edit rules…" Click="EditRules_Click" Style="{StaticResource SmallButton}" Margin="0"
                             ToolTip="Opens subsystem-rules.json from the workspace (created from the defaults on first use)"/>
                 </StackPanel>
