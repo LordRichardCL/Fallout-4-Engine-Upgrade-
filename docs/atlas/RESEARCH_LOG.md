@@ -896,3 +896,45 @@ close(file)
 
 ### Next
 - Decompile `0x140132830` and `0x140132740`, and `0x140131110` if small.
+
+## 2026-12-17 · RL-0031 · B6 located for record headers: `0x132740` translates each record's form ID (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140132740`, `0x140132830` and `0x140131110`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research; nothing in Atlas uses these addresses.
+
+### `0x132740`: read a record header and translate its form ID (B6, record level)
+
+```
+read 0x18 bytes from the stream (+0x50, vfunc +0x28) into +0x29C..+0x2B3
+if short read: clear header, return 0
+if signature != SIG_A (DAT_1436D6810) and != SIG_B (DAT_1436D7038):
+    m = byte at +0x2AB                         // top byte of the file-local form ID = master index
+    owner = (m < masterCount(+0x358) && masters(+0x360)) ? masters[m] : this file
+    if !FUN_1401541F0(formID):                 // some IDs are exempt
+        FUN_140131FA0(owner, &formID(+0x2A8))  // local -> runtime, using the owner's index (RL-0025)
+return 1
+```
+
+- **CONFIRMED (in this code):** the record's master byte selects a file from the **resolved master array** (`+0x360`); an index past the master count means "this file". The ID is then rewritten in place by `0x131FA0` with that file's full or light index.
+- **Strong hypothesis:** `SIG_A`/`SIG_B` are `GRUP` and `TES4` (the two record kinds with no form ID to translate; `0x131110` also skips only the header for them). The constants' values are not read yet.
+- **Unknown:** which IDs `0x1541F0` exempts (likely hardcoded engine forms, e.g. low IDs).
+- **This is B6 for record headers.** Every record's form ID passes through here before the loader (RL-0029) calls `LookupByID`.
+- **Consequence for the F6 lookups (RL-0028):** a stale master byte cannot reach `LookupByID` through a record header, because out-of-range bytes become "this file". The `F0`/`F6` IDs must come from **subrecord data** (references inside records), which is translated elsewhere. That second site is still to be located.
+
+### `0x132830`: read a subrecord header (not B6)
+
+- Reads 6 bytes (4-byte type, 2-byte size) into `+0x2B4`/`+0x2B8`, from the stream or, for compressed records (`+0x2A4` flag `0x40000`), from the decompressed buffer at `+0x398` (length `+0x3A0`, cursor `+0x2C4`; `0x132500` decompresses on demand).
+- `XXXX` (`0x58585858`) carries a 4-byte size for the next subrecord.
+
+### `0x131110`: step to the next record
+
+- Offset `+0x2C0` advances by `0x18` for the two header-only signatures, otherwise by `size + 0x18`. Stops at the file size (`+0x2BC`, decompiled as `700`). Seeks, clears the header, then calls `0x132740` and `0x132830`.
+
+### What this means for A4 (T1 index sharing)
+
+- `0x131FA0` uses the owner file's index directly. Under T1, a plugin sharing a host's slot gets the host's byte, so its records land at `host << 24 | local` and **collide with the host's own records unless the local ranges are made disjoint.** That remap (local → assigned range) would have to happen at this site, after the owner is chosen. This is now a concrete hook candidate for the A4 proposal, not a guess; it still needs Steam verification and a test plan before any change.
+- Subrecord references go through a different path; T1 needs that one too.
+
+### Next
+- Show the callers of `0x140131FA0` (FERS "Calls"/xrefs list). Those besides `0x132740` are the subrecord-reference translation sites (B6, reference level).
+- Decompile `0x1401541F0`, and read the 4-byte values at `0x1436D6810` and `0x1436D7038`.
