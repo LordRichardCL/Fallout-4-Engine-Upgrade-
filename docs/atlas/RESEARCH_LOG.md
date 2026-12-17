@@ -969,3 +969,4 @@ return 1
 ### Next
 - Decompile `0x1401549F0`, `0x1401558D0`, `0x140153500` and `0x140118C50`.
 - Read the signature constants at `0x1436D6810` and `0x1436D7038` from the GOG file (PE section mapping) or note that they are set at runtime.
+- **Update:** both constants are `00 00 00 00` in the GOG file's `.data` (read by the user with a PE section mapping). **CONFIRMED:** they are filled in at runtime, so their values are still UNKNOWN. Next: find the writer through FERS Xrefs, or search for the immediates `0x50555247` (`GRUP`) and `0x34534554` (`TES4`).
