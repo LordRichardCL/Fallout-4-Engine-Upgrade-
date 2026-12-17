@@ -533,3 +533,69 @@ Entries are never edited after the fact; corrections go in new entries.
   1. Decompile `0x1413C10A0` (GetFormFromFile native). It should turn a plugin name plus local ID into a form ID: `index << 24` for full plugins, `0xFE << 24 | light index << 12` for light ones. This is the B9 site.
   2. Decompile `0x1413C1B10` (IsPluginInstalled). It should call the engine's lookup-plugin-by-name function.
   3. In Function Explorer, list the callers of `0x140046610` (the reader). The caller is the load-order builder, where the slot index should be assigned.
+
+## 2026-12-17 · RL-0024 · The GetFormFromFile chain, the Plugins.txt callers and the plugin-index pattern scan (GOG 1.10.163.0)
+
+- **Source:** FERS on the GOG exe: decompiled natives, the Calls tab, Address verification and the "FormID / plugin-index patterns" scan (423 functions scoring at least 3, out of 209,369). Screenshots and text from the user.
+- **Status:** GOG file only. These are candidates. Nothing here is added to an address database or used by Atlas until it is checked in the running Steam game.
+
+### The GetFormFromFile native (`0x1413C10A0`) and IsPluginInstalled (`0x1413C1B10`)
+
+```
+name = string(arg)
+file = FUN_140115390(DAT_1458CF080, name)   // both natives
+if file && FUN_140130540(file):             // both natives
+    FUN_140131FA0(file, &id)                // GetFormFromFile only: local ID -> runtime ID
+    return FUN_140152C90(id)                // TESForm::LookupByID (verified RVA 0x152C90)
+return none
+```
+
+- `DAT_1458CF080`, RVA `0x058CF080`, is the location FERS's Address verification reports for **TESDataHandler::Singleton**. It is used here as the first argument of a lookup by name.
+- **Strong hypotheses:**
+  - `0x115390` is **lookup plugin by name**.
+  - `0x130540` is **is the plugin loaded/active**.
+  - `0x131FA0` turns **a file plus a local ID into a runtime form ID**.
+- **Independent support for `0x131FA0`:** it scores 9 in the pattern scan: the light prefix `0xFE000000`, the TESFile index fields `+0x370`/`+0x372`, index-compose (`SHL 0x18`), the light-index shift (`0xC`) and the `0xFFF` mask. This is the B9 site, and the natural place for the T1 "index sharing" translation.
+- The chain ends in the already verified LookupByID. That is a second, independent cue that the GOG and Steam layouts match at `0x152C90`.
+
+### Who reads Plugins.txt (callers of `0x140046610`)
+
+| Caller | Call sites |
+|---|---|
+| `0x140117D80` | `0x140117DEE`, `0x140117E33` (twice) |
+| `0x140B5F510` | `0x140B5F851` |
+| `0x140B74050` | `0x140B7408A` |
+| `0x140D41CB0` | `0x140D41D0E` |
+| `0x140D41F30` | `0x140D41F8E` |
+
+- `0x117D80` sits in the same address cluster as the TESDataHandler file functions found by the scan:
+  - `0x115390` (lookup by name);
+  - `0x1156A0`, `0x115740` and `0x1158C0`;
+  - `0x116C20`, `0x11AE30` and `0x11B8C0`.
+- **Strong hypothesis:** `0x117D80` builds the load order. That is where slot indices are handed out, and the likeliest site of the 254 limit.
+
+### The pattern scan: top candidates
+
+| Score | Function | Matching instructions or patterns | Reading |
+|---|---|---|---|
+| 10 | `0x14036A220` | `TEST EAX,0xFF000000`; `AND EBP,0xFFFFFF`; `SHR ECX,0x18`; `CMP ECX,0xFE`; `SHR EAX,0xC`; `AND EAX,0xFFF`; `CMP [RDX+0xFE8]` / `MOV RAX,[RDX+0xFD8]`; `CMP [RDX+0xFD0]` / `MOV RAX,[RDX+0xFC0]` | **form ID → owning file.** Light (`0xFE`) IDs index an array at `+0xFD8`, bounds-checked against a 32-bit count at `+0xFE8`. Full IDs index an array at `+0xFC0`, count at `+0xFD0`. |
+| 9 | `0x140131FA0` | light-prefix, tesfile-index, index-compose, light-index, light-local | local → runtime form ID (see above) |
+| 7 | `0x14011AE30`, `0x140179780`, `0x1406135D0` | datahandler-files, light-compare, index-extract, light-index, light-local | same shape as `0x36A220` (ID → file) |
+| 7 | `0x1401304E0`, `0x140132B60` | tesfile-index, light-compare, index-compose, local-mask | likely ID adjustment against a file's masters while loading (B6) |
+| 5 | `0x142809EE0`, `0x14280A160`, `0x14280A3C0`, `0x142809160` (score 3) | **full-limit (`CMP …,0xFD`)**, index-compose/extract, local-mask | the only functions comparing with the last full slot: candidate limit checks |
+
+- **Strong hypothesis (TESDataHandler layout, GOG):** the loaded-file collection is two arrays.
+  - Full files: data at `+0xFC0`, `uint32` count at `+0xFD0`.
+  - Light files: data at `+0xFD8`, `uint32` count at `+0xFE8`.
+  - That fits FERS's `+0xFB0..+0xFF0` "datahandler-files" range.
+- **Consequence for A4:** the counts are 32-bit. The 254 ceiling comes from the **8-bit index inside the form ID** (`SHR 0x18`, `CMP 0xFE`) and the 8-bit `TESFile +0x370` index, not from the array sizes. This is consistent with T1: Atlas can keep extra files out of the engine's arrays and translate IDs at `0x131FA0`/`0x36A220`-style sites.
+- **Address verification (FERS) on the GOG profile:**
+  - `TESForm::LookupByID` `0x152C90` was verified.
+  - `TESDataHandler::Singleton` `0x58CF080` was located.
+  - Three old rejected entries (`0x3C2F30`/`0x3C2F70`/`0x3C2F90`) stay rejected and unused.
+  - The new `0x115390` lookup-by-name candidate replaces nothing until verified.
+
+### Next
+1. Decompile `0x140117D80` (load-order builder?), `0x140131FA0` (local → runtime) and `0x14036A220` (ID → file).
+2. Decompile `0x142809EE0` (one of the `0xFD` comparisons) and `0x1401304E0` (load-time ID adjustment?).
+3. Later, on Steam: a read-only check that the bytes at these RVAs match GOG, through the existing caller-dump/signature path. No hooks.
