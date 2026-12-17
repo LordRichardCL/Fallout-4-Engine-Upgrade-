@@ -599,3 +599,69 @@ return none
 1. Decompile `0x140117D80` (load-order builder?), `0x140131FA0` (local → runtime) and `0x14036A220` (ID → file).
 2. Decompile `0x142809EE0` (one of the `0xFD` comparisons) and `0x1401304E0` (load-time ID adjustment?).
 3. Later, on Steam: a read-only check that the bytes at these RVAs match GOG, through the existing caller-dump/signature path. No hooks.
+
+## 2026-12-17 · RL-0025 · Load-order builder, the local → runtime ID function and the index setter (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of the RL-0024 candidates, from the user.
+- **Status:** GOG file only. These are candidates; nothing is used by Atlas until it is checked in the running Steam game.
+
+### `0x140131FA0`: file-local ID → runtime form ID (B9 core)
+
+```
+id.byte3 = 0
+if !(file[+0x334] & 0x200):          // not a light (ESL) file
+    id |= byte(file[+0x370]) << 24   // 8-bit full index
+else:
+    id = (id & 0xFFF) | 0xFE000000 | ushort(file[+0x372]) << 12   // 16-bit light index
+```
+
+- **Strong hypothesis (GOG layout):** the TESFile fields are:
+  - `+0x334`: flags, where bit 9 (`0x200`) is the light flag (the same value as the ESL flag in the plugin header);
+  - `+0x370`: `uint8` full index;
+  - `+0x372`: `uint16` light index.
+- This is the exact function T1 would translate around, either for files sharing a slot or after it.
+
+### `0x1401304E0`: set a file's full index
+
+```
+file[+0x330] = (file[+0x330] & 0x00FFFFFF) | index << 24
+file[+0x370] = index                 // the argument is a byte
+if file[+0x50] && DAT_1458D3360 && index != 0xFE:
+    FUN_141B55BD0(file[+0x50], DAT_1458D3360, index)
+```
+
+- The index argument is one byte. **This is where the 8-bit limit is structural.** The caller that loops over the load order and hands out indices is the next target.
+- Unknown: what `+0x330` holds (an ID base with the index in its top byte), and what `FUN_141B55BD0` registers per index.
+
+### `0x140117D80`: builds the load order
+
+1. It reads `Plugins.txt` twice: all entries, and (unless `param_2`) the `*` active entries.
+2. The TESDataHandler file list at `+0xFB0` is a singly-linked list (item at `+0xFB0`, next node at `+0xFB8`). Files are matched by name at `TESFile +0x70` with `_stricmp`.
+3. **Order built:**
+   - 7 built-in names, `FUN_14292BCA0(0..6)`: the base game plus six DLC;
+   - then a counted list, `FUN_14292BA90`/`FUN_14292BB30`: likely the Creation Club list;
+   - then Plugins.txt entries where `FUN_140131F50` is true (likely "is master"), then other such files;
+   - then Plugins.txt entries where it is false, then the rest.
+   - Built-in and Creation Club files are forced active with `FUN_140132020(file, 1)`; Plugins.txt `*` entries are set active the same way.
+4. It rebuilds the `+0xFB0` list in that order, then calls **`FUN_140116460(TESDataHandler)`**, then `FUN_14012F7E0(file, list, 0)` for each file. The latter is likely master resolution.
+- **No count check in this function.** The indices are evidently assigned later. `FUN_140116460` is the prime candidate.
+
+### `0x14036A220`: a consumer, not the limit
+
+- It builds `PreCombined\<plugin name>\%08X_%08X_OC.NIF` and `%08X_Physics.NIF` paths.
+- It takes the owning file from the form ID through the TESDataHandler arrays:
+  - light (`0xFE`): data `+0xFD8`, `uint32` count `+0xFE8`;
+  - full: data `+0xFC0`, `uint32` count `+0xFD0`;
+  - in both cases an index at or past the count skips the plugin folder.
+- **This confirms the array layout from RL-0024 (GOG).**
+- **A4 note:** precombined meshes are keyed by plugin name plus the 24-bit local ID. Under T1 a file in a shared slot must resolve to its own name here. That is a T1 boundary to test.
+
+### `0x142809EE0`: not the limit
+
+- It walks a list of form IDs. For IDs in slot 0 or `0xFD` it handles them directly. For others it **tries every index 1..`DAT_14672228A`** (skipping `0xFD`) with `local | i << 24`.
+- The subsystem is unidentified (`0x1428…`, with a per-entry flag at `+0x108`). It is a brute-force index loop, so another site that assumes indices are bytes. Low priority, but it would need review under T1.
+
+### Next
+1. Decompile `0x140116460`: likely the index assignment and the build of the `+0xFC0`/`+0xFD8` arrays.
+2. The callers of `0x1401304E0` (the index setter): the assignment loop should be among them.
+3. Decompile `0x140131F50` (is master?), `0x140130310`, `0x140132020` (set active) and `0x14012F7E0`.

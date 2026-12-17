@@ -153,6 +153,14 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 
 ## 7. Next research steps (in order)
 
+**Update (RL-0023 to RL-0025, GOG static analysis, not yet verified on Steam):**
+
+- B9 located in the GOG file: the `GetFormFromFile` native resolves the file by name, then calls the local → runtime function at `0x131FA0`, then `LookupByID`.
+- The local → runtime function uses an 8-bit full index (`TESFile +0x370`) and a 16-bit light index (`+0x372`), selected by the ESL flag (`+0x334` bit 9).
+- The 8-bit index is set by `0x1304E0`, whose index argument is a byte.
+- `Plugins.txt` is read without a count limit, and the loaded-file arrays have 32-bit counts. So the 254 ceiling is the byte-wide index, which T1 keeps.
+- Precombined meshes are named by plugin name plus the 24-bit local ID, so T1's re-packing of local ranges must not change a plugin's own local IDs. That holds: only engine-side IDs are re-packed. Precombines need a check in the T1 test plan.
+
 **Update (RL-0021):** the save's plugin table has an 8-bit full count (255 names at most) and a 16-bit light count. This fits T1: plugins beyond 254 are kept in Atlas's co-save, and the `.fos` is untouched.
 
 **Update (RL-0020):** the GOG 1.10.163.0 exe is readable on disk and matches the Steam game's in-memory code at `LookupByID`, so FERS static analysis of the GOG file can now find the candidates for steps 2–4. Each candidate is then verified in the running Steam game.
