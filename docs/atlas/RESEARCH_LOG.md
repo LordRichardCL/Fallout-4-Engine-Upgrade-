@@ -1015,3 +1015,4 @@ void Convert(uint* id, TESFile* file):
 
 ### Next
 - Decompile `0x14012F980`; show the callers of `0x1401549F0`.
+- **Update (RL-0033 signature constants):** FERS Cross References for `0x1436D7038` show 6 **reads** in 5 functions (`0x130F70`, `0x131110`, `0x132740`, `0x177E50`, `0x5DE450` ×2) and **no writes**. The value is written indirectly (e.g. a startup initialiser copying a table), which static xrefs do not show. Still UNKNOWN; it can be read from the running game once its address is verified in Steam. Parked.
