@@ -861,3 +861,38 @@ close(file)
 
 ### Next
 - Decompile `0x140130F70`, `0x140132B60` and `0x1401312A0`. Find where `+0x2A8` is written and how the master byte is remapped (B6, gate §6.1).
+
+## 2026-12-17 · RL-0030 · Record header fields in TESFile; the per-thread file copy (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140130F70`, `0x140132B60` and `0x1401312A0`, from the user.
+- **Status:** GOG file only. The code layout is shared with Steam on the strength of RL-0029, but these addresses have not yet been checked in Steam.
+
+### TESFile current-record fields (strong hypotheses)
+
+| Offset | Meaning | Evidence |
+|---|---|---|
+| `+0x29C` | record signature (4CC) | compared with two signature constants; `0` means "no header read yet" |
+| `+0x2A0` | data size | `+0x2C0 += size + 0x18` |
+| `+0x2A4` | record flags | bit `0x1000` is skipped when `param_2` is set (in Bethesda's format, `0x1000` marks an ignored record) |
+| `+0x2A8` | form ID | read by the record loop (RL-0029) |
+| `+0x2C0` | current file offset | advanced by `0x18` (the 24-byte header) plus the size |
+| `+0x2BC` | file size | the loop stops when the offset reaches it |
+| `+0x398`/`+0x3A0` | cleared per record | unknown |
+
+### `0x130F70`: next record
+
+- It calls `0x131110` (next entry). While records are flagged `0x1000` it skips them: it advances the offset, seeks the stream at `+0x50` (vfunc `+0x38`), clears the header fields, then calls **`0x132740` (read the header)** and **`0x132830` (process it)**.
+- `0x1312A0` uses the same pair when no header is cached, then maps the signature to a form type with `0x1537F0`.
+- **Prime B6 candidate:** `0x132830`, called after every header read. Translating `+0x2A8` from file-local to load-order form belongs there or in `0x132740`.
+
+### `0x132B60`: per-key copy of a TESFile (not B6)
+
+- It looks a key up in a hash map on the file. If missing, it allocates a new TESFile (`0x3C0` bytes, through `0x12D740` with the path `+0x174` and name `+0x70`).
+- It copies the master flag (`+0x334` bit 0), the **full index** (`+0x370`, with the same top-byte write to `+0x330` as `0x1304E0`, inlined), and the light index (`+0x372`).
+- It then resolves the masters, links the root file (`+0x08`), opens the copy and caches it in the map.
+- **Strong hypothesis:** a duplicate file handle for parallel reading. That inlined copy of the index is why it scored 7 in RL-0024.
+- **T1 note:** a fourth place that writes `+0x370`. It copies the parent's value, so T1 is safe here provided the parent's index is right.
+- `+0x330` again carries the index in its top byte. Its role (an ID base used during translation?) is still UNKNOWN.
+
+### Next
+- Decompile `0x140132830` and `0x140132740`, and `0x140131110` if small.
