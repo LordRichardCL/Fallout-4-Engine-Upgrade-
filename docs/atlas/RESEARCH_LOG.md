@@ -938,3 +938,34 @@ return 1
 ### Next
 - Show the callers of `0x140131FA0` (FERS "Calls"/xrefs list). Those besides `0x132740` are the subrecord-reference translation sites (B6, reference level).
 - Decompile `0x1401541F0`, and read the 4-byte values at `0x1436D6810` and `0x1436D7038`.
+
+## 2026-12-17 · RL-0032 · Callers of the local → runtime converter; the exempt-ID test (GOG 1.10.163.0)
+
+- **Source:** FERS Function Explorer "Calls" tab for `0x140131FA0` and decompiler text of `0x140131FA0` and `0x1401541F0`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam.
+
+### `0x1541F0`: exempt IDs (CONFIRMED in this code)
+- Returns `(id - 1) < 0x7FF`, i.e. true for `0x001`–`0x7FF`. Those IDs are never converted by `0x132740`. **Strong hypothesis:** these are the engine's hardcoded forms, which live in no plugin's range.
+- `0x131FA0` matches RL-0025: it clears the top byte first, then applies the owner's full index, or `FE` + light index with the local part masked to 12 bits.
+
+### 11 call sites of `0x131FA0` (all direct)
+
+| Call site | Caller | Note |
+|---|---|---|
+| `0x140113248` | `0x112FB0` | unknown |
+| `0x1401137E3` | `0x113520` | unknown |
+| `0x14011912E`, `0x1401191CE` | `0x118C50` | loads a record into a form (RL-0029): **lead for reference-level B6** |
+| `0x140132813` | `0x132740` | record headers (RL-0031) |
+| `0x140153645` | `0x153500` | near the record-type helpers: **lead** |
+| `0x140154A2B` | `0x1549F0` | **lead** |
+| `0x1401559BD` | `0x1558D0` | **lead** |
+| `0x14030C0E0` | `0x30C030` | unknown |
+| `0x140CDE45E` | `0xCDE410` | unknown |
+| `0x1413C10DF` | `0x13C10A0` | GetFormFromFile native (RL-0024), as expected |
+
+- The converter is only 11 sites, so a complete A4 audit of this path is tractable.
+- References read from subrecord data must pass through one of these, or through a separate inlined converter. The F0/F6 IDs (RL-0028) suggest at least one path does not route out-of-range master bytes to "this file".
+
+### Next
+- Decompile `0x1401549F0`, `0x1401558D0`, `0x140153500` and `0x140118C50`.
+- Read the signature constants at `0x1436D6810` and `0x1436D7038` from the GOG file (PE section mapping) or note that they are set at runtime.
