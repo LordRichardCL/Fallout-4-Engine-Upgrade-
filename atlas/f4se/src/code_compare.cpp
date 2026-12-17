@@ -152,16 +152,16 @@ namespace atlas::f4se
         void Block(std::array<std::uint32_t, 8>& h, const std::uint8_t* p)
         {
             std::uint32_t w[64];
-            for (int i = 0; i < 16; ++i)
+            for (std::size_t i = 0; i < 16; ++i)
                 w[i] = (std::uint32_t{ p[4 * i] } << 24) | (std::uint32_t{ p[4 * i + 1] } << 16) | (std::uint32_t{ p[4 * i + 2] } << 8) | p[4 * i + 3];
-            for (int i = 16; i < 64; ++i)
+            for (std::size_t i = 16; i < 64; ++i)
             {
                 const std::uint32_t s0 = Rotr(w[i - 15], 7) ^ Rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
                 const std::uint32_t s1 = Rotr(w[i - 2], 17) ^ Rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
                 w[i] = w[i - 16] + s0 + w[i - 7] + s1;
             }
             std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-            for (int i = 0; i < 64; ++i)
+            for (std::size_t i = 0; i < 64; ++i)
             {
                 const std::uint32_t t1 = hh + (Rotr(e, 6) ^ Rotr(e, 11) ^ Rotr(e, 25)) + ((e & f) ^ (~e & g)) + kK[i] + w[i];
                 const std::uint32_t t2 = (Rotr(a, 2) ^ Rotr(a, 13) ^ Rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
@@ -182,7 +182,7 @@ namespace atlas::f4se
         tail[rest] = 0x80;
         const std::size_t total = rest + 1 + 8 <= 64 ? 64 : 128;
         const std::uint64_t bits = static_cast<std::uint64_t>(data.size()) * 8;
-        for (int k = 0; k < 8; ++k) tail[total - 1 - k] = static_cast<std::uint8_t>(bits >> (8 * k));
+        for (std::size_t k = 0; k < 8; ++k) tail[total - 1 - k] = static_cast<std::uint8_t>(bits >> (8 * k));
         Block(h, tail);
         if (total == 128) Block(h, tail + 64);
         std::string out;
