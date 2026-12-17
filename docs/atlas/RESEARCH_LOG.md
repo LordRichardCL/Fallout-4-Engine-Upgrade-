@@ -513,3 +513,23 @@ Entries are never edited after the fact; corrections go in new entries.
 - **Next:**
   1. The decompiled text of these functions.
   2. FERS's Atlas Research "Plugin indexing" findings on the GOG profile: writes to `TESFile +0x370/+0x372` and `>> 24` patterns, which lead to index assignment and B6.
+
+## 2026-12-17 · RL-0023 · Decompiled text of the RL-0022 functions (GOG 1.10.163.0)
+
+- **Source:** FERS Function Explorer (Ghidra decompiler) on the GOG exe, pasted by the user.
+- **Status:** read from the GOG file only. These are candidates, not confirmed addresses for Steam. Nothing here is used by Atlas.
+
+| Function (VA) | What it does (from the decompiled text) | Limit or index logic? |
+|---|---|---|
+| `0x1400462D0` | Builds the `<user folder>Plugins.txt` path. `DAT_145EDB530` is the per-user folder prefix. | No |
+| `0x140046330` | **Writes** `Plugins.txt`. Clears the read-only bit, writes the header `# This file is used by Fallout4 to keep track of your downloaded content…`, then one line per file in a pointer array (data at `+0x00`, `uint32` count at `+0x10`). A file is written when its `+0x358` field is non-zero and a name check on `+0x70` fails. It is prefixed `*` when `FUN_140132040(file)` is true. | No count check |
+| `0x140046610` | **Reads** `Plugins.txt` with `fgets` (512-byte lines). Skips `#` lines; with `param_2` set it keeps only `*` (active) lines. It interns each name and appends it to an array if not already present. | **No count limit when reading** |
+| `0x140CE8D40` | **Writes the save header:** `FO4_SAVEGAME`, then version, save number, player name, level, location, game time, race, sex, current and needed XP, file time, and screenshot width/height, then the screenshot. | No plugin table here (it is written elsewhere) |
+| `0x1413C22C0` | Registers the Papyrus `Game` script natives. **`GetFormFromFile` → native `0x1413C10A0`**. **`IsPluginInstalled` → native `0x1413C1B10`**. Also `GetForm` → `0x1413C5850`. | Leads to the next step |
+
+- **Strong hypothesis:** the file object keeps its file name at `+0x70`. The `+0x358` field and `FUN_140132040` decide whether a file is listed and marked active. Field meanings are UNVERIFIED, so Atlas must not use these offsets.
+- **Finding:** the 254 limit is **not** in the Plugins.txt reader or writer. It must sit where the loader turns the list into slot indices (B6), or in the data structures themselves.
+- **Next:**
+  1. Decompile `0x1413C10A0` (GetFormFromFile native). It should turn a plugin name plus local ID into a form ID: `index << 24` for full plugins, `0xFE << 24 | light index << 12` for light ones. This is the B9 site.
+  2. Decompile `0x1413C1B10` (IsPluginInstalled). It should call the engine's lookup-plugin-by-name function.
+  3. In Function Explorer, list the callers of `0x140046610` (the reader). The caller is the load-order builder, where the slot index should be assigned.
