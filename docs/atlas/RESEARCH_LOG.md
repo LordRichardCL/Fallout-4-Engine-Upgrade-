@@ -493,3 +493,21 @@ Entries are never edited after the fact; corrections go in new entries.
   - Atlas must record them in its own co-save, as the design already says. The `.fos` stays untouched.
   - Open: how the engine resolves a save's form IDs against this table on load. That is the save half of B6.
 - The header before the table also matches a common string form: 16-bit length + text ("Kitt", "Commonwealth", a play-time string). Not needed now, so not analysed further.
+
+## 2026-12-17 · RL-0022 · First FERS string leads in the GOG 1.10.163.0 exe: GetFormFromFile, Plugins.txt, the save header
+
+- **Source:** FERS (Ghidra light analysis) of the GOG exe (RL-0020), Cross References → String text. Screenshots from the user.
+- Addresses are VAs at the default base `0x140000000`, so **RVA = VA − 0x140000000**.
+- **Status: located in the GOG file only.** The GOG/Steam code identity is a strong hypothesis (RL-0020), so none of these is used by Atlas until it is checked in the running Steam game.
+
+| String | String VA | Referenced from | In function (RVA) | Lead for |
+|---|---|---|---|---|
+| `GetFormFromFile` | `0x142D9DA20` | `0x1413C3073`, `0x1413C309E` | `0x013C22C0` | B9: probably the Papyrus native registration for the `Game` script; the native's own function should be passed next to the name |
+| `%sPlugins.txt` | `0x142C4BF10` | `0x1400462EC`, `0x140046356`, `0x14004662F`, `0x141B5A49F` | `0x000462D0`, `0x00046330`, `0x00046610`, `0x01B5A370` | the plugin list reader: where the load order is read, and possibly limited |
+| `Master file version too old. Must…` | `0x143079840` | 1 reference (not yet listed) | — | the TESFile master/header checks in the loader |
+| `FO4_SAVEGAME` | `0x142D37668` | `0x140CE8D5D`, `0x140CE8D76`, `0x140CE9160 +` | `0x00CE8D40`, `0x00CE9160` | B8: save header write and read; the plugin table (RL-0021) should be written next to it |
+
+- `loadorder.txt`: no match (Fallout 4 uses `Plugins.txt` only, as expected).
+- **Next:**
+  1. The decompiled text of these functions.
+  2. FERS's Atlas Research "Plugin indexing" findings on the GOG profile: writes to `TESFile +0x370/+0x372` and `>> 24` patterns, which lead to index assignment and B6.
