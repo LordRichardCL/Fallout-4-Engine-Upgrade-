@@ -1040,3 +1040,23 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 ### B6 status
 - **Located in GOG:** every file-local → load-order conversion seen so far ends in `0x131FA0`, reached from 11 direct sites: `0x132740` (record headers), `0x1549F0` (references, 647 sites), and inlined copies in `0x118C50` (TES4 `ONAM`/`TNAM`) and `0x1558D0` (form lists), plus `0x112FB0`, `0x113520`, `0x30C030`, `0xCDE410`, `0x153500`, `0x13C10A0`.
 - **Not yet:** Steam verification of these addresses; confirmation that no other code composes `index << 24` itself (the RL-0024 pattern scan is the check for that); and the purpose of `0x112FB0`, `0x113520`, `0x30C030` and `0xCDE410`.
+
+## 2026-12-17 · RL-0035 · The last four converter callers: cell search (COC) and a stored file table (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140112FB0`, `0x140113520`, `0x14030C030` and `0x140CDE410`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. With these, all 11 direct callers of `0x131FA0` (RL-0032) are decompiled.
+
+### `0x112FB0` and `0x113520`: find an exterior cell by editor ID (COC)
+- Both walk the **full** plugin array only (`+0xFC0`, count `+0xFD0`); light plugins are not searched. `0x113520` first reads `COCInfo.dat`, and otherwise lists every matching cell's editor ID through a callback; `0x112FB0` returns the worldspace and grid of one named cell (`XCLC`, `0x434C4358`, into `param_3`/`param_4`).
+- The group walk reads the record header fields as a **GRUP** header: `+0x2A4` is the group label and `+0x2A8` the group type (0 top, 1 world children, 4/5 cell blocks, 6 cell children). That is exactly the GRUP layout, so **strong hypothesis:** `DAT_1436D6810` = `GRUP`, `DAT_1436D6ED0` = `WRLD` (a top group labelled with it, whose records are looked up and cast to a worldspace), `DAT_1436D6DC8` = `CELL` (records with `EDID` and `XCLC`).
+- The worldspace form ID is converted with the inlined `0x1549F0` pattern, then `LookupByID`. Under T1 this is covered wherever `0x131FA0` is covered.
+
+### `0x30C030` and `0xCDE410`: IDs translated through a stored file table (B11 lead)
+- Both take a table with two file arrays in the data handler's shape: full files at `+0x00` (count `+0x10`) and light files at `+0x18` (count `+0x28`). `0x30C030` reads it at `param_1 + 0x20`, after reading a 4-byte ID from a byte cursor (`param_1 + 0x10`).
+- The ID's top byte picks the file **from this table**, not from the current load order: `FE` uses the light array, anything else the full array; out of range or not loaded (`0x130540`) gives 0. Then `0x131FA0` rewrites the ID with that file's **current** index. `0x30C030` also looks the form up; `0xCDE410` returns the converted ID.
+- **Strong hypothesis:** this maps IDs stored with an **old** load order (one recorded alongside the data, such as the plugin list in a save) to the current one. That is the save boundary (B11), and the main T1 concern: if two plugins share one runtime index, a stored ID only says "that index", and the table can name only one file for it.
+- **Possible defect, UNVERIFIED:** in `0x30C030` the light index is `id >> 12` with no `& 0xFFF` (`0xCDE410` masks it). As decompiled, every `FE` ID would be out of range and give 0. Check the assembly at `0x14030C030` before believing it: Ghidra may have dropped a mask.
+
+### Next
+- Who calls `0x30C030` and `0xCDE410`, and what builds their table: confirms or rules out the save-load path.
+- Read the assembly of `0x30C030` around the `FE` branch.
