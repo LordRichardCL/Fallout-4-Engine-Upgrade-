@@ -970,3 +970,48 @@ return 1
 - Decompile `0x1401549F0`, `0x1401558D0`, `0x140153500` and `0x140118C50`.
 - Read the signature constants at `0x1436D6810` and `0x1436D7038` from the GOG file (PE section mapping) or note that they are set at runtime.
 - **Update:** both constants are `00 00 00 00` in the GOG file's `.data` (read by the user with a PE section mapping). **CONFIRMED:** they are filled in at runtime, so their values are still UNKNOWN. Next: find the writer through FERS Xrefs, or search for the immediates `0x50555247` (`GRUP`) and `0x34534554` (`TES4`).
+
+## 2026-12-17 · RL-0033 · B6 for references: `0x1549F0` converts a form ID read from record data (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x1401549F0`, `0x1401558D0`, `0x140153500`, `0x140118C50`; Cross References for `0x140132740`; instruction search for the `GRUP`/`TES4` immediates (no hits), from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research.
+
+### `0x1549F0`: convert one form ID in place (B6, reference level; strong hypothesis)
+
+```
+void Convert(uint* id, TESFile* file):
+    if (*id - 1) > 0x7FE and file:             // skip 0 and the exempt 0x001..0x7FF (0x1541F0)
+        owner = FUN_14012F980(file, (*id >> 24) + 1)
+        if !owner: owner = file                // unknown master byte -> this file
+        FUN_131FA0(owner, id)
+```
+
+- A small, general function that takes an ID pointer and the file it was read from: the shape of the engine's "read a form ID from plugin data" converter. **Hypothesis:** form `Load` code calls it for each reference field. Its caller count will show how general it is.
+- `FUN_14012F980(file, n)` is called with master byte + 1 and returns null when there is no such master. **Strong hypothesis:** "the n-th file in this file's master chain" (index 0 = the file itself?). UNKNOWN until decompiled.
+- The same pattern is **inlined** in `0x1558D0` and twice in `0x118C50`, so a T1 hook on `0x1549F0` alone would not cover every site. All inlined copies call `0x131FA0`, which is why its 11 callers (RL-0032) are the complete audit list for this converter.
+
+### `0x1558D0`: resolve a list of form IDs to form pointers
+- Walks 16-byte entries; for each nonzero ID, takes the file from the last entry of an array at `param_2 + 8`, converts as above (inlined), then `LookupByID` (`0x152C90`) and stores the pointer in place. Entries that resolve to null are **removed** from the list, and the list is freed if it ends up empty.
+- So a reference that does not resolve is dropped silently here. Under T1, a wrong owner would give a wrong form, not a dropped one.
+
+### `0x118C50`: TES4 header (record kind 1)
+- For kind 1 it walks subrecords: `ONAM` (`0x4D414E4F`), a list of form IDs, each converted (inlined) and passed to `0x133170` with the file; `TNAM` (`0x4D414E54`), the first word kept, the rest converted and passed to `0x133010`.
+- **Strong hypothesis:** `ONAM` is the plugin's list of overridden forms. That list is converted with the same master logic, so T1 must remap it too.
+- Other record kinds go to a large switch that constructs forms and calls `0x10E680` (form load, likely where per-form `Load` runs). References (`0x40`–`0x49`) attach to the current cell (`DAT_1458D3070`).
+
+### `0x153500`: parse a "plugin~ID" style string
+- Splits a string at a separator character, tries the text as an editor ID first (`0x152D40`), then as a hex ID. If a plugin name was given and is loaded (`0x115390`, `0x130540`), converts with that plugin's index and looks it up. Used for text references (INI or console style). Not B6.
+
+### Cross references of `0x132740`
+- 13 calls from 10 functions (`0x12ED70` ×4, `0x130E60`, `0x130F70`, `0x131110`, `0x131260`, `0x1312A0`, `0x131330`, `0x1315A0`, `0x1315F0`, `0x131CD0`) and 2 pointers in data (`0x143287168`, `0x14328717C`, likely a table of functions). All header reads go through this one converter.
+
+### Signature constants
+- No instruction stores the immediates `0x50555247` or `0x34534554`. Their values stay UNKNOWN; the pointers may be filled from a table. Low priority: the logic in RL-0031 does not depend on them.
+
+### What this means for A4
+- **Two conversion shapes:** record headers (`0x132740`, master array, out of range → self) and references (`0x1549F0` and inlined copies, `0x12F980`, null → self). Both end in `0x131FA0`.
+- **T1 implication:** the remap must apply wherever `0x131FA0` is reached, or `0x131FA0` itself must become owner-and-range aware. A hook on `0x131FA0` sees the owner file and the ID, which is exactly the input T1 needs. Proposal only; it needs Steam verification and a test plan first.
+- **F6 lookups (RL-0028):** both shapes map an unknown master byte to "this file", so neither produces `F6` IDs. Those IDs must enter after conversion (e.g. values in reference extra data saved as runtime IDs, RL-0029's `0x481C80`). Still UNKNOWN.
+
+### Next
+- Decompile `0x14012F980`; show the callers of `0x1401549F0`.
