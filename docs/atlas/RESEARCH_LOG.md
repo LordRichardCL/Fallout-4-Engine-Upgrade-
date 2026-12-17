@@ -701,3 +701,61 @@ if file[+0x50] && DAT_1458D3360 && index != 0xFE:
 
 ### Next
 - Decompile `0x140116C20`, `0x1401158C0` and `0x14011B8C0`.
+
+## 2026-12-17 · RL-0027 · Index assignment found: no bounds check, the 254 limit is implicit (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140116C20`, `0x1401158C0` and `0x14011B8C0`, from the user.
+- **Status:** GOG file only. The TESDataHandler/TESFile offsets used here match Atlas's existing read-only observer (`pluginmanager/observer.hpp`). On Steam that observer reads 218 full plus 733 light files with every index equal to its array position (RL-0015). That cross-checks the layout at runtime. The **code** paths below are still GOG-only.
+
+### `0x140116C20`: the data loader's index assignment pass (strong hypothesis: TESDataHandler load files)
+
+`param_1` is the TESDataHandler; Ghidra shows `undefined**`, so slot `n` is offset `n*8`.
+
+| Slot | Offset | Meaning |
+|---|---|---|
+| `0x1F4` | `+0xFA0` | set to `0xFF000800`: the next runtime (created) form ID |
+| `0x1F5` | `+0xFA8` | the "active file", kept out of the arrays until the end |
+| `0x1F6` | `+0xFB0` | file list (head, then next at `+0xFB8`) |
+| `0x1F8`–`0x1FA` | `+0xFC0` data, `+0xFC8` capacity, `+0xFD0` count | full files |
+| `0x1FB`–`0x1FD` | `+0xFD8` data, `+0xFE0` capacity, `+0xFE8` count | light files |
+
+```
+for file in list:                       // pass 1
+    if active(file) && !mastersOk(file): fail the whole load
+for file in list where active(file):    // pass 2
+    if isActiveFile(file): remember it at +0xFA8; continue
+    if file already in the full array: skip
+    if !light(file):
+        i = full.push(file)              // 32-bit position
+        SetIndex(file, i & 0xFF)         // 0x1304E0, byte
+        file[+0x372] = 0
+    else:
+        i = light.push(file)
+        SetIndex(file, 0xFE)
+        file[+0x372] = (uint16) i
+then: sum record counts (+0x32C), load stages (0x119E80, 0x120C80), finish (0x11B070)
+```
+
+- **Confirmed in the GOG code: there is no count check.** A full file's index is its array position truncated to a byte (`& 0xFF`).
+  - The 255th full plugin (position `0xFE`) would get index `0xFE`, the light-plugin marker.
+  - The 256th (`0xFF`) would get the runtime-form prefix.
+  - The 257th would wrap to `0x00` and collide with `Fallout4.esm`.
+  - Light files get a 16-bit index, but only 12 bits fit in a form ID (`0x131FA0`), so the 4097th light file wraps the same way.
+- This explains RL-0022: there is no "too many plugins" message. **The limit is not enforced by the engine at all.** It is a silent collision; mod managers and the community enforce 254.
+- **A4 consequence:** the pass-2 loop (call sites `0x140116E2B` full, `0x140116E7E` light) is where T1 would decide a file's slot. This is now the precise candidate site.
+  - **Key T1 risk, made concrete:** form ID → file lookups index the array by the ID's byte (RL-0024, `0x36A220`). So a file sharing a host's slot would resolve to the **host** file wherever the engine asks "which file owns this form" (precombine paths, plugin names, save data).
+  - Each such reader is a T1 boundary to handle or accept.
+
+### `0x1401158C0`: add one file to the arrays
+
+- If the file is not already in the full array, it gives it the next index (`0x126CE0` for full, `0x126D40` for light), with the same byte truncation.
+
+### `0x14011B8C0`: load one plugin by name at runtime
+
+- It appends `.esp` when missing and finds or creates a TESFile (`0x3C0` bytes, path `Data\`). It appends the file to the list and array with the same `& 0xFF` index, then reloads affected references and cells.
+- It looks like a debug or console reload path. It is a third index-assignment site T1 would need to cover or block.
+
+### Atlas follow-up (proposed, not implemented)
+
+- The observer already flags `compileIndex != position`, which catches wrap-around from the 257th file on. It does **not** flag positions `0xFE` and `0xFF` (index equals position, but the index is a reserved prefix).
+- An explicit read-only "over the full-plugin limit" diagnostic (full count > 254) would report the silent collision. Read-only, using offsets the observer already validates on Steam.
