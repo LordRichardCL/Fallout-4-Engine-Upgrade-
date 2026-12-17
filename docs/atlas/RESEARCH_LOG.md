@@ -759,3 +759,57 @@ then: sum record counts (+0x32C), load stages (0x119E80, 0x120C80), finish (0x11
 
 - The observer already flags `compileIndex != position`, which catches wrap-around from the 257th file on. It does **not** flag positions `0xFE` and `0xFF` (index equals position, but the index is a reserved prefix).
 - An explicit read-only "over the full-plugin limit" diagnostic (full count > 254) would report the silent collision. Read-only, using offsets the observer already validates on Steam.
+
+## 2026-12-17 · RL-0028 · Out-of-range lookup callers decoded from the running Steam game (TESTING §4.4 step 9a)
+
+- **Source:** the user's AtlasDiagnostics.log (0.10.8, `bTraceLookup=1`; no `Plugin limits` line, so the 0.10.9 warning was not yet installed) and Papyrus.0.log, 12/17/2026. Disassembled offline with `atlas/tools/caller-dump/disasm.py` at base `0x140000000`.
+- **Session:**
+  - Main menu, one save load (86.2 s), play with several saves.
+  - The hook stayed installed and intact (`Entry intact: yes` at every summary) through 118.7 million lookups and 885 distinct callers, with no crash.
+  - Recording cost during the save load: 55.6 ms (0.06 %). That confirms RL-0019.
+- **Out-of-range lookups:** unchanged from RL-0018/0019. There are exactly 1,005, all during data loading (already complete at the main-menu summary), and all return null.
+  - `0xF0`: 2, ID `0xF00048A8` twice, from `+0x481F36`.
+  - `0xF6`: 1,003, from `+0x119DA2` (308) and `+0x481F36` (695).
+  - First IDs: `F6000F85 F60010B2 F6001191 F60022BA F600244C F600266A F6002B8D F600E2A0 F6014A61 F6014C48 F6014CA3 F601505D F6016187 F60162DB F6016D4F F601708D`.
+  - None of these IDs appears in Papyrus.0.log.
+
+### Caller 1: function `0x119D70` (Steam memory, 154 bytes, fully dumped)
+
+```
+bool fn(?, TESFile* file /*rdx*/, Record* r /*r8*/)
+    if !r: return true
+    switch r[+0x0C]:                  // a kind field
+      case 4, 5, 9: return file && !IsMaster(file)       // call 0x131F50
+      case 10:
+        form = LookupByID(r[+0x08])   // call 0x152C90 <- the out-of-range lookups
+        if form && form[+0x1A] == 0x50 && (form[+0xF4] & 0x10) && !form[+0xD8]:
+            form[+0xF4] |= 0x8000; return true
+        return false
+      default: return true
+```
+
+- Its only direct caller is `0x11880A`, inside `0x118750`. GOG's `0x14011B8C0` (RL-0027) calls `FUN_140118750(dataHandler, file, 0)`.
+- **GOG/Steam identity, more sites.** The Steam code's `call rel32` targets are `0x152C90` (LookupByID) and `0x131F50`. In the GOG file, `0x131F50` is the TESFile master-flag getter (RL-0026), and it is used here exactly as a boolean on a file. The caller `0x118750` matches GOG's call graph.
+  - That makes three more code addresses (`0x131F50`, `0x118750`, `0x119D70`) consistent between the GOG static analysis and the Steam process.
+  - **Strong hypothesis:** the 1.10.163.0 GOG and Steam builds share the same code layout. Each address is still checked before any Atlas use.
+- **Reading (strong hypothesis):** a per-record check during plugin loading. Kind 10 records carry a raw form ID at `+0x08`, which is looked up as-is. The `F6` IDs that fail are therefore **form IDs stored in some loaded plugin's data** whose top byte is `F6`. No plugin is loaded at index `0xF6` (218 full plugins, `0x00`–`0xD9`), so the lookup returns null, the function returns false, and nothing else happens.
+  - These are most likely stale references in a mod, for example left from a plugin that was once loaded at index `F6` in its author's load order.
+  - UNVERIFIED: which plugin holds them. xEdit's error check on the load order could find references to `F6xxxxxx`.
+
+### Caller 2: function `0x481C80` (Steam memory, entry and fragment dumped)
+
+- It walks a container with a hash-set visited check (`0x1B10830` hashes, buckets masked by size) over refcounted objects (`lock xadd` on `+0x08`, `test 0x3FF`, release through vtable `+0x08`).
+- Per object it obtains a form ID through `0x08BEF0`, looks it up (`0x481F31 call 0x152C90`, null for the `F0`/`F6` IDs), and compares the result with the object's vtable `+0x198` result.
+  - GOG's `0x11B8C0` uses the same `+0x198` virtual on references.
+- Called from `0x084D87` (in `0x084700`) and `0x3F557B` (in `0x3F54C0`). The subsystem is unidentified.
+- **Reading:** another consumer of stored form IDs. Null results are handled (compared, not dereferenced).
+
+### Consequences
+
+- **A3 and the T1 design:** the engine already copes with form IDs naming an index nobody holds: the lookup returns null and both callers handle it.
+  - Under T1, IDs in **shared** slots would not be null, so stale references could resolve to a real form of a sharing plugin.
+  - The T1 test plan must include a load order with known stale references.
+- **Gate §6.1 (B6):** `0x119D70` is not ID translation. It receives IDs that are already in load-order form (or stale). The translation happens before it, in the record loader (`0x118750` and its callees).
+- **Next:**
+  1. Decompile in FERS (GOG): `0x140118750`, `0x140481C80` and `0x14008BEF0`.
+  2. Compare FERS's bytes at `0x140119D70` with the Steam dump above. The dump starts `40 53 48 83 EC 20 B3 01 4D 85 C0 0F 84 80 00 00 00`.
