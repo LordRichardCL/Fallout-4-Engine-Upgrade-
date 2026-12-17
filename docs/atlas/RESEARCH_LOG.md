@@ -466,3 +466,30 @@ Entries are never edited after the fact; corrections go in new entries.
   - the save code (B8);
   - `GetFormFromFile` (B9).
   - Next step: a full FERS analysis of the GOG exe, then string searches and xrefs.
+
+## 2026-12-17 · RL-0021 · Save file plugin table found: 8-bit full count, 16-bit light count, sized by a 32-bit length
+
+- **Input:** a copy of one of the user's saves (71,519,746 bytes; character "Kitt", "Commonwealth"), scanned with `atlas-inspect savescan` (0.10.8). The scan is layout-free and reads only the copy.
+- **Observed:**
+  - The file starts with `FO4_SAVEGAME`.
+  - **Run 1:** 218 full-plugin names, `Fallout4.esm` … `Dummy_Plugin_18.esp`, at `0xF008C`. The byte just before it is `0xDA` = 218.
+  - **Run 2:** 733 light-plugin names, `ccbgsfo4001-pipboy(black).esl` … `Multiplexer_Patch.esp`, at `0xF1386`, right after run 1. The two bytes just before it are `DD 02` = 733 (16-bit, little-endian).
+  - The four bytes before the full count are `2F 5F 00 00` = `0x5F2F`. That is exactly the distance from the full-count byte (`0xF008B`) to the end of the light list (`0xF5FBA`).
+  - Both counts equal the loaded counts observed in game (RL-0015: 218 full + 733 light).
+  - 241 further runs of plugin names appear later in the file (`0xA5707D` onward), mostly single names inside other data, such as script state. They are not part of the table.
+- **Confirmed (one save, values cross-checked against the game):** the save's plugin table is:
+
+  ```
+  uint32  plugin-info size (bytes that follow, through the end of the light list)
+  uint8   full plugin count
+          count x (uint16 length + name)
+  uint16  light plugin count
+          count x (uint16 length + name)
+  ```
+
+- **B8 (BOTTLENECKS) → partly confirmed:** the save's full plugin list has an **8-bit count**, so it cannot name more than 255 full plugins. The light list has a 16-bit count. How form IDs are stored in the rest of the save is still UNKNOWN.
+- **Consequence for A4 (T1, index sharing):** consistent with the design.
+  - Plugins beyond 254 share an engine slot, so they would not appear in the engine's full array, nor (strong hypothesis) in this table.
+  - Atlas must record them in its own co-save, as the design already says. The `.fos` stays untouched.
+  - Open: how the engine resolves a save's form IDs against this table on load. That is the save half of B6.
+- The header before the table also matches a common string form: 16-bit length + text ("Kitt", "Commonwealth", a play-time string). Not needed now, so not analysed further.

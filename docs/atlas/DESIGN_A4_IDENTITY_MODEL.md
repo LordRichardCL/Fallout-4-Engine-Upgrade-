@@ -153,6 +153,8 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 
 ## 7. Next research steps (in order)
 
+**Update (RL-0021):** the save's plugin table has an 8-bit full count (255 names at most) and a 16-bit light count. This fits T1: plugins beyond 254 are kept in Atlas's co-save, and the `.fos` is untouched.
+
 **Update (RL-0020):** the GOG 1.10.163.0 exe is readable on disk and matches the Steam game's in-memory code at `LookupByID`, so FERS static analysis of the GOG file can now find the candidates for steps 2–4. Each candidate is then verified in the running Steam game.
 
 1. **Out-of-range callers** (TESTING §4.4 step 9a, AtlasDiagnostics 0.10.7, now running): what the code reaching `F0`/`F6` IDs does. It may be the B6 path, or code that deliberately probes unused indices.

@@ -20,7 +20,7 @@ The Atlas Phase 4 target of "257 full plugins" is therefore 3 above the document
 | B5 | `TESForm::formID` is `uint32` in every form object | `TESForm +0x14` | UNVERIFIED (CommonLibF4 only) | FERS: struct usage; size checks on form constructors |
 | B6 | Load-time translation of file FormIDs (master index → runtime index) | unknown function(s); possibly `formMapping` | UNKNOWN | FERS: Atlas Phase 1 plugin-loading investigation |
 | B7 | Light local IDs are 12 bits (4,096 records per light plugin) | FormID encoding | STRONG HYPOTHESIS | FERS + light plugin with more than 0xFFF records (expected to fail validation) |
-| B8 | Save games store FormIDs as 32-bit values plus a plugin table with 8-bit (full) / 12-bit (light) indices | save format | UNVERIFIED | Save reader (planned) on controlled saves |
+| B8 | Save games store FormIDs as 32-bit values plus a plugin table with 8-bit (full) / 12-bit (light) indices | save format | **PARTLY CONFIRMED** (RL-0021): plugin table = uint32 size, **uint8 full count** + names, uint16 light count + names. FormID storage still unknown | `atlas-inspect savescan`; next: FormID storage |
 | B9 | Papyrus VM handles embed the 32-bit FormID; natives take `uint32` | VM | STRONG HYPOTHESIS (64-bit handle width, F4SE masks bits 24–31) | FERS RTTI on `BSScript` + runtime diagnostics |
 | B10 | Runtime (`0xFF`) form ID allocator width and reuse | unknown | UNKNOWN | FERS + long-session diagnostics |
 | B11 | Lookup caches keyed on FormID (e.g. per-cell reference maps) | unknown | UNKNOWN | FERS xrefs to the B4 lookup |
