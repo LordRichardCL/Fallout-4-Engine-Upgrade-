@@ -508,6 +508,8 @@ Entries are never edited after the fact; corrections go in new entries.
 | `FO4_SAVEGAME` | `0x142D37668` | `0x140CE8D5D`, `0x140CE8D76`, `0x140CE9160 +` | `0x00CE8D40`, `0x00CE9160` | B8: save header write and read; the plugin table (RL-0021) should be written next to it |
 
 - `loadorder.txt`: no match (Fallout 4 uses `Plugins.txt` only, as expected).
+- **No match:** `.fos`, `TESDataHandler`, `TESFile`. FERS's string list holds plain strings. RTTI type names (`.?AV…@@`) are not in that list, and the save extension is evidently built another way.
+- **`too many`:** 26 matches, all from bundled libraries (a script VM, PNG, threading, UI). **None mentions plugins, masters or files.** Weak evidence (absence of a message) that the 254-plugin limit is **not** reported through a text error. It may sit silently in an 8-bit index. UNVERIFIED.
 - **Next:**
   1. The decompiled text of these functions.
   2. FERS's Atlas Research "Plugin indexing" findings on the GOG profile: writes to `TESFile +0x370/+0x372` and `>> 24` patterns, which lead to index assignment and B6.
