@@ -16,6 +16,7 @@
 #include "atlas/core/hook_site.hpp"
 #include "atlas/core/signatures.hpp"
 #include "atlas/f4se/address_probe.hpp"
+#include "atlas/f4se/code_compare.hpp"
 #include "atlas/diagnostics/diagnostics.hpp"
 #include "atlas/f4se/f4se_abi.hpp"
 #include "atlas/f4se/lookup_trace.hpp"
@@ -96,10 +97,12 @@ namespace atlas::f4se
         bool verifyLookup = false;                ///< OPT-IN: call TESForm::LookupByID up to three times (gated)
         bool traceLookup = false;                 ///< OPT-IN (A3): read-only tracing hook on TESForm::LookupByID (gated)
         std::filesystem::path hookSiteDirectory;  ///< holds <runtime>.tsv hook sites; empty = no hooks possible
+        bool compareCode = false;                 ///< OPT-IN, read-only: fingerprint research functions for the GOG comparison
+        std::vector<CodeTarget> compareTargets;   ///< from sCompareCode; empty = DefaultCodeTargets()
 
         /// Runtime and PluginIndexing on; everything else off.
         [[nodiscard]] static diagnostics::Config DefaultDiagnostics();
-        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup, bTraceLookup).
+        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup, bTraceLookup, bCompareCode, sCompareCode).
         void ApplyIni(const std::string& text, std::vector<std::string>& warnings);
     };
 
@@ -168,6 +171,7 @@ namespace atlas::f4se
         void ProbeAddresses(const char* stage, bool gameDataReady);
         void InstallLookupTrace();
         void ReportLookupTrace(const char* trigger);
+        void CompareCode();
 
         std::unique_ptr<diagnostics::Diagnostics> m_log;
         std::vector<std::shared_ptr<diagnostics::Sink>> m_sinks;
@@ -198,6 +202,7 @@ namespace atlas::f4se
         std::uint64_t m_loadStart = 0;           ///< ticks at PreLoadGame
         std::uint64_t m_ticksLoad = 0, m_ticksPostPostLoad = 0, m_ticksDataReady = 0;   ///< startup timing
         bool m_startupTimed = false;
+        bool m_codeCompared = false;
         std::uint64_t m_traceRva = 0;            ///< RVA of the traced function (call-site decoding)
         std::vector<std::uint64_t> m_dumpedCallers;   ///< out-of-range callers whose code was already logged
         void DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls);

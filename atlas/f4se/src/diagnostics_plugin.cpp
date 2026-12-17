@@ -104,6 +104,16 @@ namespace atlas::f4se
                 verifyLookup = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
                 continue;
             }
+            if (key == "bcomparecode" && eq != std::string::npos)
+            {
+                compareCode = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
+                continue;
+            }
+            if (key == "scomparecode" && eq != std::string::npos)
+            {
+                compareTargets = ParseCodeTargets(line.substr(eq + 1), warnings);
+                continue;
+            }
             if (key == "btracelookup" && eq != std::string::npos)
             {
                 traceLookup = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
@@ -309,6 +319,8 @@ namespace atlas::f4se
             ProbeAddresses("PostPostLoad", false);
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_traceAttempted)
             InstallLookupTrace();
+        if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_codeCompared)
+            CompareCode();
 
         // Startup timing: the data load does the same work every start (RL-0017: 23.8 M lookups, within 0.01 %), so
         // comparing it with the trace on and off measures the hook's overhead without depending on a save.
@@ -868,6 +880,59 @@ namespace atlas::f4se
             m_log->Emit(Channel::Runtime, "Lookup trace outside caller", { { "Module", module.empty() ? "unknown" : module },
                                                                           { "Return address", HexAddress(c.returnAddress) }, { "Calls", n(c.calls) } });
         }
+    }
+
+    void DiagnosticsPlugin::CompareCode()
+    {
+        m_codeCompared = true;
+        if (!m_settings.compareCode) return;
+        // The default targets are GOG 1.10.163.0 RVAs; on another version they name nothing in particular.
+        if (!m_runtime || *m_runtime != core::kOldGen)
+        {
+            m_log->Emit(Channel::Runtime, "Code comparison refused", { { "Reason", "the research addresses are for 1.10.163.0 only" } });
+            return;
+        }
+        if (!m_host.memory)
+        {
+            m_log->Emit(Channel::Runtime, "Code comparison skipped: no memory reader");
+            return;
+        }
+        const auto image = ReadImage(*m_host.memory, m_host.imageBase);
+        const auto& targets = m_settings.compareTargets.empty() ? DefaultCodeTargets() : m_settings.compareTargets;
+        m_log->Emit(Channel::Runtime, "Code comparison", { { "Targets", std::to_string(targets.size()) },
+                                                          { "Image", image.valid ? "valid" : image.problem },
+                                                          { "Note", "read-only; compare with atlas/tools/code-compare/Compare-AtlasCode.ps1 and the GOG Fallout4.exe" } });
+        if (!image.valid) return;
+        int ok = 0;
+        for (const auto& target : targets)
+        {
+            const auto fp = FingerprintCode(*m_host.memory, m_host.imageBase, image, target);
+            if (!fp.ok)
+            {
+                m_log->Emit(Channel::Runtime, "Code fingerprint", { { "RVA", diagnostics::Hex8(target.rva) }, { "Problem", fp.problem }, { "Name", target.name } });
+                continue;
+            }
+            ++ok;
+            m_log->Emit(Channel::Runtime, "Code fingerprint", { { "RVA", diagnostics::Hex8(target.rva) },
+                                                               { "Range", diagnostics::Hex8(fp.begin) + "-" + diagnostics::Hex8(fp.end) },
+                                                               { "Bytes", std::to_string(fp.bytes.size()) }, { "Source", fp.source },
+                                                               { "SHA-256", fp.sha256 }, { "Name", target.name } });
+            // Raw bytes (first 4 KB) so a difference can be located without another run.
+            const std::size_t shown = std::min<std::size_t>(fp.bytes.size(), 0x1000);
+            for (std::size_t at = 0; at < shown; at += 32)
+            {
+                std::string text;
+                char hex[4];
+                for (std::size_t k = at; k < std::min(shown, at + 32); ++k)
+                {
+                    std::snprintf(hex, sizeof hex, k == at ? "%02X" : " %02X", fp.bytes[k]);
+                    text += hex;
+                }
+                m_log->Emit(Channel::Runtime, "Code fingerprint bytes", { { "RVA", diagnostics::Hex8(target.rva) },
+                                                                         { "At", diagnostics::Hex8(fp.begin + static_cast<std::uint32_t>(at)) }, { "Bytes", text } });
+            }
+        }
+        m_log->Emit(Channel::Runtime, "Code comparison done", { { "Fingerprinted", std::to_string(ok) + " of " + std::to_string(targets.size()) } });
     }
 
     void DiagnosticsPlugin::DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls)

@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <span>
 
 using namespace atlas;
 
@@ -333,6 +334,8 @@ namespace
     f4se::PluginHandle FakeHandle() { return 3; }
 
     f4se::DiagnosticsPlugin* g_current = nullptr;
+
+    std::function<void(f4se::PluginSettings&)> g_tweakSettings;   ///< optional: adjusts Simulate's settings
     void Forward(f4se::F4SEMessagingInterface::Message* m) { g_current->OnMessage(m); }
 
     void Send(f4se::UInt32 type, void* data = nullptr, f4se::UInt32 len = 0)
@@ -385,6 +388,7 @@ namespace
         f4se::PluginSettings settings;
         settings.addressDirectory = AddressDir(status, rows, approveExe);
         settings.probeAddresses = probe;
+        if (g_tweakSettings) g_tweakSettings(settings);
         if (!signatureRows.empty())
         {
             settings.signatureDirectory = std::filesystem::temp_directory_path() / ("atlas_f4se_sigs_" + std::to_string(signatureRows.size()));
@@ -1180,6 +1184,103 @@ TEST_CASE("lookup trace: no save-load cost line with the trace off")
     auto r = RunTrace(setup);
     CHECK(!Contains(r.lines, "Lookup trace save-load cost"));
     CHECK(!Contains(r.lines, "Lookup trace cost"));
+}
+
+TEST_CASE("code comparison: SHA-256 test vectors")
+{
+    auto hex = [](const std::string& t) {
+        return f4se::Sha256Hex(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(t.data()), t.size()));
+    };
+    CHECK_EQ(hex(""), std::string("E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"));
+    CHECK_EQ(hex("abc"), std::string("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"));
+    CHECK_EQ(hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+             std::string("248D6A61D20638B8E5C026930C3E6039A33CE45964FF2167F6ECEDD419DB06C1"));
+    CHECK_EQ(hex("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"),
+             std::string("CF5B16A778AF8380036CE59E7B0492370B249B11E8F07A51AFAC45037AFEE9D1"));
+}
+
+TEST_CASE("code comparison: range rule and parsing")
+{
+    FakeMemory m;
+    PutImage(m);
+    std::vector<std::uint8_t> code(0x400);
+    for (std::size_t i = 0; i < code.size(); ++i) code[i] = static_cast<std::uint8_t>(i * 7);
+    m.PutBytes(kBase + 0x2000, code.data(), code.size());
+    std::vector<std::uint8_t> leaf(0x40, 0xCC);
+    m.PutBytes(kBase + 0x5000, leaf.data(), leaf.size());
+    const auto image = f4se::ReadImage(m, kBase);
+
+    const auto entry = f4se::FingerprintCode(m, kBase, image, { 0x2000, 0, "entry" });
+    CHECK(entry.ok);
+    CHECK_EQ(entry.source, std::string(".pdata"));
+    CHECK_EQ(entry.begin, 0x2000u);
+    CHECK_EQ(entry.end, 0x2400u);
+    CHECK_EQ(entry.sha256, f4se::Sha256Hex(code));
+
+    const auto window = f4se::FingerprintCode(m, kBase, image, { 0x5000, 16, "leaf" });
+    CHECK(window.ok);
+    CHECK_EQ(window.source, std::string("fixed window (no .pdata entry)"));
+    CHECK_EQ(window.end, 0x5010u);
+
+    const auto inside = f4se::FingerprintCode(m, kBase, image, { 0x2010, 0, "inside" });
+    CHECK(inside.ok);
+    CHECK_EQ(inside.source, std::string("fixed window (RVA is inside another .pdata entry)"));
+    CHECK_EQ(inside.end, 0x2050u);
+
+    CHECK(!f4se::FingerprintCode(m, kBase, image, { 0x60010, 0, "data" }).ok);
+    CHECK(!f4se::FingerprintCode(m, kBase, image, { 0x9000, 0, "unwritten" }).ok);
+
+    std::vector<std::string> w;
+    const auto parsed = f4se::ParseCodeTargets(" 0x131FA0:55, 1549F0 ,0x14012F980, zz, 0x10:999999", w);
+    CHECK_EQ(parsed.size(), 3u);
+    CHECK_EQ(parsed[0].rva, 0x131FA0u);
+    CHECK_EQ(parsed[0].window, 55u);
+    CHECK_EQ(parsed[1].rva, 0x1549F0u);
+    CHECK_EQ(parsed[2].rva, 0x12F980u);
+    CHECK_EQ(w.size(), 2u);
+
+    f4se::PluginSettings s;
+    std::vector<std::string> w2;
+    s.ApplyIni("bCompareCode=yes\nsCompareCode=0x2000\n", w2);
+    CHECK(!s.compareCode);
+    CHECK_EQ(s.compareTargets.size(), 1u);
+    s.ApplyIni("bCompareCode=1\n", w2);
+    CHECK(s.compareCode);
+}
+
+TEST_CASE("code comparison: off by default; on, it logs fingerprints and bytes without changing anything")
+{
+    auto memory = SampleEngine();
+    PutImage(memory);
+    std::vector<std::uint8_t> code(0x400, 0x90);
+    memory.PutBytes(kBase + 0x2000, code.data(), code.size());
+
+    auto off = Simulate("documented", memory);
+    CHECK(!Contains(off.lines, "Code comparison"));
+
+    g_tweakSettings = [](f4se::PluginSettings& s) {
+        s.compareCode = true;
+        s.compareTargets = { { 0x2000, 0, "test entry" }, { 0x9000, 0, "missing" } };
+    };
+    const auto on = Simulate("documented", memory);
+    g_tweakSettings = nullptr;
+    CHECK(Contains(on.lines, "Code comparison | Targets: 2 | Image: valid"));
+    CHECK(Contains(on.lines, "Code fingerprint | RVA: 0x00002000 | Range: 0x00002000-0x00002400 | Bytes: 1024 | Source: .pdata | SHA-256: " + f4se::Sha256Hex(code) + " | Name: test entry"));
+    CHECK(Contains(on.lines, "Code fingerprint bytes | RVA: 0x00002000 | At: 0x000023E0 | Bytes: 90 90"));
+    CHECK(Contains(on.lines, "Code fingerprint | RVA: 0x00009000 | Problem: code unreadable"));
+    CHECK(Contains(on.lines, "Code comparison done | Fingerprinted: 1 of 2"));
+    CHECK_EQ(on.observations, 0);   // documented address: still no engine read
+}
+
+TEST_CASE("code comparison: refused on another runtime")
+{
+    auto memory = SampleEngine();
+    PutImage(memory);
+    g_tweakSettings = [](f4se::PluginSettings& s) { s.compareCode = true; };
+    const auto r = Simulate("documented", memory, f4se::MakeExeVersion(1, 10, 984));
+    g_tweakSettings = nullptr;
+    CHECK(Contains(r.lines, "Code comparison refused"));
+    CHECK(!Contains(r.lines, "Code fingerprint"));
 }
 
 TEST_MAIN("f4se")

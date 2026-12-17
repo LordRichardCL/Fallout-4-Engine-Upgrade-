@@ -40,6 +40,11 @@ jobs:
           # Offline research CLI (read-only; e.g. "atlas-inspect savescan <copy of a save>"). Outside Data on purpose.
           New-Item -ItemType Directory -Force "publish/AtlasDiagnostics/Tools" | Out-Null
           Copy-Item atlas/build/Release/atlas-inspect.exe "publish/AtlasDiagnostics/Tools"
+          # GOG/Steam code comparison script (read-only). Parse it first so a syntax error fails the build.
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/atlas/tools/code-compare/Compare-AtlasCode.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          Copy-Item atlas/tools/code-compare/Compare-AtlasCode.ps1 "publish/AtlasDiagnostics/Tools"
       - uses: actions/upload-artifact@v4
         with:
           name: AtlasDiagnostics-F4SE

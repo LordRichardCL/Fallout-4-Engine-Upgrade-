@@ -1,0 +1,60 @@
+#pragma once
+// Atlas code comparison (READ-ONLY research aid). Fingerprints functions of the running Fallout4.exe so they can be
+// compared with the same byte ranges of the GOG Fallout4.exe that FERS analysed (atlas/tools/code-compare).
+//
+// Why: the B6/B9 research (RL-0025 to RL-0034) located the load-order code in the GOG file, which is readable on
+// disk. The Steam file is SteamStub-encrypted on disk, so its code can only be read once the game has decrypted
+// itself in memory. Identical bytes at the same RVA are the evidence needed before a GOG address may be treated as a
+// Steam address. Nothing is called, hooked or written; results never change what the plugin does, and promoting an
+// address stays a reviewed, manual edit of the address database.
+//
+// Range rule (the GOG script hashes exactly the range the log names, so the rule lives only here):
+//   - a RUNTIME_FUNCTION in .pdata that begins exactly at the RVA and is not a chained fragment: its range;
+//   - otherwise (leaf functions have no .pdata entry): a fixed window of the target's length, or 0x40 bytes.
+//   Ranges are capped at kMaxCompareBytes.
+
+#include "atlas/f4se/address_probe.hpp"
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace atlas::f4se
+{
+    inline constexpr std::uint32_t kMaxCompareBytes = 0x2000;
+    inline constexpr std::uint32_t kDefaultCompareWindow = 0x40;
+    inline constexpr std::size_t kMaxCompareTargets = 32;
+
+    struct CodeTarget
+    {
+        std::uint32_t rva = 0;
+        std::uint32_t window = 0;   ///< bytes to hash when there is no .pdata entry; 0 = kDefaultCompareWindow
+        std::string name;           ///< research label, e.g. "local->runtime ID (RL-0025)"
+    };
+
+    struct CodeFingerprint
+    {
+        CodeTarget target;
+        bool ok = false;
+        std::string problem;        ///< why no fingerprint was taken
+        std::uint32_t begin = 0, end = 0;
+        std::string source;         ///< ".pdata" or "fixed window (no .pdata entry)"
+        std::string sha256;         ///< uppercase hex
+        std::vector<std::uint8_t> bytes;
+    };
+
+    /// The research candidates from RL-0025 to RL-0034 (GOG 1.10.163.0 addresses), plus two controls that are
+    /// already known to match Steam (LookupByID 0x152C90, and 0x119D70 from RL-0029).
+    [[nodiscard]] const std::vector<CodeTarget>& DefaultCodeTargets();
+
+    /// Parses "0x131FA0:55, 0x1549F0, 132740" (hex RVA, optional ':' window in decimal or 0x hex). Invalid items are
+    /// reported in `warnings` and skipped; at most kMaxCompareTargets are kept.
+    [[nodiscard]] std::vector<CodeTarget> ParseCodeTargets(const std::string& text, std::vector<std::string>& warnings);
+
+    [[nodiscard]] CodeFingerprint FingerprintCode(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
+                                                  const ImageInfo& image, const CodeTarget& target);
+
+    /// SHA-256 as uppercase hex (FIPS 180-4). Portable, so the log and the PowerShell script agree.
+    [[nodiscard]] std::string Sha256Hex(std::span<const std::uint8_t> data);
+}

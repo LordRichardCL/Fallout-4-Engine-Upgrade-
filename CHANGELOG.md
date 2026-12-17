@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.11: Steam/GOG code comparison (read-only)
+- **Why:** the plugin-loading research (RL-0025 to RL-0035) was done on the GOG `Fallout4.exe`, which FERS can read. The Steam file is encrypted on disk, so a GOG address may only be used for Steam once the Steam code at that address is shown to be identical.
+- **New AtlasDiagnostics setting `bCompareCode`** (off by default). With `bCompareCode=1`, at startup Atlas logs a SHA-256 fingerprint and the raw bytes of 16 functions:
+  - the ID converters and record readers found with FERS;
+  - two controls already known to match Steam.
+
+  It only reads the game's own code: nothing is called, hooked or written. It runs on 1.10.163.0 only. `sCompareCode` replaces the built-in list.
+- **New script `Tools/Compare-AtlasCode.ps1`** (in the AtlasDiagnostics download). It hashes the same byte ranges of your GOG `Fallout4.exe` and prints **MATCH** or **DIFFER** for each function. On DIFFER it shows the first differing byte. The script reads both files and writes nothing.
+- The SHA-256 code, the range rule and the setting have unit tests. The build checks that the script parses.
+
 ## 0.10.10: Export from FERS
 - **Every list and table in FERS** now has a right-click menu:
   - **Copy all rows (Markdown)** pastes as a readable table, in chat or in notes;
