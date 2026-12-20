@@ -1170,3 +1170,7 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 
 ### Next
 - The save **writer** (where the plugin list is built): it decides whether only real index holders are listed. Search FERS strings near `"***Loading game"` for a saving counterpart (e.g. "Saving game"), or look at callers of `0xCDE410`'s inverse.
+- **Update (save writer lead, from the user's string search):**
+  - **`"---Finished saving game: %s"`** (`0x142D36BC8`) is referenced once, at `0x140CDE92A` in **`0xCDE4F0`**. That function sits directly before the loader `0xCDE9F0`, so it is the save writer's counterpart. `"***Saving game: %s (%s)"` (`0x142D36B58`) is the matching start message.
+  - **`"Saving game..."`** is used only by `0x13765E0` (two references): on-screen text, not the writer.
+  - Next: decompile `0x140CDE4F0` and find the call that writes the plugin list (expected: a 1-byte count and names, the inverse of `0xCDF6D0`).
