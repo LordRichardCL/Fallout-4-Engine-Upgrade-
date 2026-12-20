@@ -29,7 +29,7 @@ The Atlas Phase 4 target of "257 full plugins" is therefore 3 above the document
 
 | # | Bottleneck | Label | Evidence |
 |---|---|---|---|
-| E1 | **F4SE co-save format**: legacy mod list count is `UInt8`; a missing plugin resolves to `0xFF`; `ResolveFormId`/`ResolveHandle` compose an 8-bit index | CONFIRMED (source) | F4SE v0.6.23 `InternalSerialization.cpp` (`UInt8 numSavedMods`), `Serialization.cpp:277-330` |
+| E1 | **F4SE co-save format**: new co-saves (`PLGN`) have a `UInt16` count but key each plugin by its **8-bit index byte** (`+0x370`), last entry wins, and leave out files whose byte is `0xFF`; the `UInt8` count is only in the deprecated `MODS` reader (RL-0043); a missing plugin resolves to `0xFF`; `ResolveFormId`/`ResolveHandle` compose an 8-bit index | CONFIRMED (source) | F4SE v0.6.23 `InternalSerialization.cpp` (`SavePluginsList`, `LoadPluginList`; `UInt8 numSavedMods` in `LoadModList`), `Serialization.cpp:277-333` |
 | E2 | F4SE plugin API exposes `UInt8 GetLoadedModIndex` and `UInt16 GetLoadedLightModIndex` | CONFIRMED (source) | F4SE `GameData.h:302-305` |
 | E3 | CommonLibF4 types `compileIndex` as `uint8_t`; every CommonLib-based plugin inherits it | CONFIRMED (source) | CL `TESFile.h:81,130` |
 | E4 | xEdit, Creation Kit, LOOT/libloadorder and mod managers assume ≤ 254 full / 4,096 light | UNVERIFIED | needs tool-by-tool testing (`COMPATIBILITY.md`) |

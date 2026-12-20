@@ -1343,7 +1343,7 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     CHECK(Contains(on.lines, "A4 slot | Plugin: AtlasSlot01.esp | Installed: no (it would be added here) | Index: 0x03 | Keep own index: 3 full plugins"));
     CHECK(Contains(on.lines, "A4 would share: P3.esp | Position: 3 | Index today: 0x03 | New records: 0"));
     CHECK(Contains(on.lines, "A4 would share: P5.esp | Position: 5"));
-    CHECK(Contains(on.lines, "A4 gate G1 (open)"));
+    CHECK(Contains(on.lines, "A4 gate G1 (source reviewed, RL-0043)"));
     CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
     CHECK_EQ(on.observations, 0);   // documented address: no engine read at all
 

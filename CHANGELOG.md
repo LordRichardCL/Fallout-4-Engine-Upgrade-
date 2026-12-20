@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.16: Gate G1 reviewed in F4SE's source
+- **F4SE's co-save does not wrap at 255 plugins** (RL-0043, from the F4SE 0.6.23 source). New co-saves store the plugin list with a 16-bit count; the 8-bit count only exists in the reader for very old co-saves. Earlier Atlas docs said otherwise; they are corrected.
+- **What F4SE does instead:** it files each plugin under its one-byte index, and a later entry with the same byte replaces an earlier one. Past 254 full plugins this already mixes plugins up today. With A4's index change (C1), every sharing plugin is saved under the slot's byte and resolves back to it, so F4SE plugins' saved forms stay correct. C1 is therefore required.
+- **One remaining risk:** if the sharing plugin saved last is missing when a save loads, F4SE drops its saved data for all of the slot's forms. They are dropped, never misread into another plugin. Stage 2 tests this explicitly.
+- **The A4 dry run's G1 line** now reports this result instead of "open".
+
 ## 0.10.15: Dry run checks compressed cells; new cells and overrides counted apart
 - **Compressed CELL records are now read.** Atlas includes zlib 1.3.1, fetched by the build at a pinned SHA-256 and linked statically, so the DLL needs nothing extra. The A4 dry run inflates compressed cells and checks them for precombines and previs, instead of reporting them as "not checked".
 - **New cells and override cells are counted apart.** For each sharing plugin the log gives:

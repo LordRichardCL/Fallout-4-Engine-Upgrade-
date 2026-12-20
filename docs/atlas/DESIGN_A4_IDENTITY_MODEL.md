@@ -45,7 +45,7 @@ Evidence labels used below:
 - **B2:** `compileIndex` is 8 bits wide. STRONG (F4SE, CommonLibF4).
 - **B4:** the global form map is keyed by a 32-bit ID. UNVERIFIED (CommonLibF4 only).
 - **B9:** Papyrus handles are 64-bit, with the FormID in the low 32 bits. STRONG for the width; the upper 32 bits are UNKNOWN.
-- **E1:** the F4SE co-save stores an 8-bit mod count and remaps 8-bit or `0xFE000 | light` indices. CONFIRMED in F4SE 0.6.23 source.
+- **E1:** the F4SE co-save remaps 8-bit or `0xFE000 | light` indices, keyed by each plugin's index byte. CONFIRMED in F4SE 0.6.23 source. *Corrected by RL-0043:* new co-saves (`PLGN`) have a 16-bit count; the 8-bit count is only in the deprecated `MODS` reader.
 - **E2/E3:** the F4SE and CommonLibF4 APIs expose `uint8` indices. CONFIRMED in source.
 
 ### 2.3 Unknown, and decisive for any design
@@ -116,7 +116,7 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 | **Plugin load (B6, FID-004)** | file-local ID → runtime ID for each record and each reference inside records | record headers: `0x132740`; references: `0x1549F0` and inlined copies; all end in `0x131FA0` (GOG, RL-0031 to RL-0034) | verify in Steam; identify `0x112FB0`, `0x113520`, `0x30C030`, `0xCDE410` |
 | **Form lookup (B4, FN-0001)** | runtime ID → form | CONFIRMED function; 14 DLLs and the engine call it on many threads | none for the lookup itself; a translation must be lock-free and well under the measured 37 ns average |
 | **Save write/read (B8)** | runtime IDs of every changed form | load located (GOG, RL-0038): `0xCDE9F0` reads two form ID arrays and remaps each plugin ID through the save's plugin table (`0xCDB4D0` → `0xCDE410` → `0x131FA0`); `FF` IDs pass unchanged; the save's plugin list maps save index → file **by name**, 8-bit full / 16-bit light count (`0xCDF6D0`, RL-0039); written from the data handler's arrays in order, IDs written unconverted (`0xCDF570`, `0xCDB3E0`, RL-0041). **T1 must keep sharing plugins out of the full array** (the save's count byte wraps past 255) | a save reader on controlled saves; **no save is modified**: Atlas keeps its mapping in its own co-save, and the `.fos` is never rewritten |
-| **F4SE co-save (E1)** | `numSavedMods` (8-bit), `ResolveFormId`, `ResolveHandle` | CONFIRMED from source | a compatibility shim at F4SE's resolve functions, or a documented incompatibility for DLLs that persist FormIDs |
+| **F4SE co-save (E1)** | `PLGN` keyed by the 8-bit index byte (the 8-bit `numSavedMods` is legacy only, RL-0043), `ResolveFormId`, `ResolveHandle` | CONFIRMED from source | a compatibility shim at F4SE's resolve functions, or a documented incompatibility for DLLs that persist FormIDs |
 | **Papyrus (B9)** | handles carrying 32-bit IDs; `Game.GetFormFromFile(local, name)` | STRONG width; upper bits UNKNOWN | locate `GetFormFromFile`'s native; it must map `(name, local)` through Atlas for sharing plugins |
 | **F4SE / CommonLibF4 APIs (E2/E3)** | `GetLoadedModIndex` returns `uint8`; DLLs compute `index << 24 \| local` | CONFIRMED from source | for sharing plugins this gives the wrong form. Needs an Atlas API for DLLs plus a documented list of affected DLLs (start: the 14 from RL-0018) |
 | **Runtime IDs (B10)** | `FF` allocator | UNKNOWN | must be shown not to interact with T1 (T1 never uses `FF`) |
@@ -177,7 +177,7 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 - a save plugin-list hook at `0xCDF570`;
 - an append-only identity registry.
 
-**New blocking gate there: G1, the F4SE co-save's 8-bit plugin count.**
+**New blocking gate there: G1, the F4SE co-save's 8-bit plugin count.** *(RL-0043: reviewed in source; the count is 16-bit in new co-saves, and G1 is not a blocker with C1. See the proposal.)*
 
 ## 8. Decisions (recorded 2026-12-16)
 

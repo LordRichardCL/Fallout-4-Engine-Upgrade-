@@ -55,7 +55,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | # | Where | Change | Why |
 |---|---|---|---|
-| C1 | after `0x116C20` (index assignment), before records load | set each sharing plugin's full index (`+0x370`, via the engine's own `0x1304E0`) to the **slot's** index | code that reads the index directly (the F4SE API, reverse lookups) then sees the slot, not a wrapped `FE`/`FF`/`00` |
+| C1 | after `0x116C20` (index assignment), before records load | set each sharing plugin's full index (`+0x370`, via the engine's own `0x1304E0`) to the **slot's** index | code that reads the index directly (the F4SE API, reverse lookups) then sees the slot, not a wrapped `FE`/`FF`/`00`. **Required by the F4SE co-save** (RL-0043): without it, files at `FE`/`FF` are mis-keyed or left out |
 | C2 | `0x131FA0` (hook) | if the owner is a sharing plugin: `id = slot << 24 \| registry[owner][id & 0xFFFFFF]`; an ID not in the registry → a reserved local that never exists, so it resolves to null. **Any other owner: the original code, unchanged.** | gives every record and reference of a sharing plugin a unique runtime ID. One site covers record headers, references, Papyrus `GetFormFromFile` and save loading |
 | C3 | `0xCDF570` (save plugin-list writer, hook) | write the list **without the sharing plugins** | otherwise the 1-byte count wraps (257 → 1) and the save is corrupted. Their forms are already saved under `AtlasSlot01.esp` (C2), so they are not needed in the list |
 
@@ -90,7 +90,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | Gate | Question | How |
 |---|---|---|
-| **G1 · F4SE co-save (E1)** | F4SE writes its own plugin list with a `UInt8` count (F4SE 0.6.23 source). If it iterates the full array, 257 plugins wrap it too and **every F4SE plugin's saved data could be misread**. | read F4SE's writer in source: what it iterates and in which format (it has a legacy and a newer list). Then a stage-2 round-trip test. **This can block T1.** |
+| **G1 · F4SE co-save (E1)** · *source reviewed, RL-0043: not a blocker* | ~~F4SE writes its own plugin list with a `UInt8` count.~~ **Corrected:** 0.6.23 writes `PLGN` with a `UInt16` count. It keys each plugin by its **index byte** (`+0x370`), lets the last entry with a key win, and leaves out files whose byte is `FF`. With **C1** every sharing plugin and the slot are written and read back as `S`, so packed IDs resolve to themselves. **Remaining risk:** if the plugin behind the *last* `S` entry is missing at load, F4SE drops every packed form in every F4SE plugin's co-save data (fail-safe: dropped, never misread). | stage 2: (a) a round trip of F4SE Papyrus registrations on sharing plugins' forms; (b) one sharing plugin removed: forms dropped, with Atlas's warning. Stage 1: observe the `modInfoList` order (read-only) |
 | G2 · which list the record loader walks | sharing plugins must load in load order like the rest | FERS: the per-file loop `0x118750`'s caller; plus stage 1 observation |
 | G3 · other reverse lookups | any code that indexes the file arrays by an ID's top byte | FERS search for the array access pattern (`+0xFC0` indexed by `id >> 24`); each site listed |
 | G4 · hook cost | `0x131FA0` runs for every record and reference (millions per start) | stage-1 measurement; target: no measurable startup change (as the A3 trace, RL-0019) |
@@ -106,7 +106,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 | Another mod hooks the same functions | byte checks before any patch (as A3); refuse and log |
 | Save corruption | C3; never write to existing saves; test only on copies; the registry check (§2.5) |
 | Thread safety | the registry and the sharing table are built before data loads and never change after; C2 only reads them |
-| F4SE co-save (G1) | gate; if it cannot be made safe, A4 stops and the outcome is Option X |
+| F4SE co-save (G1) | reviewed (RL-0043): safe with C1. If the last `S` entry's plugin is missing, F4SE data for packed forms is dropped; Atlas warns. Stage-2 tests (a), (b) |
 
 ---
 
@@ -128,7 +128,7 @@ Each stage ends with a log review before the next starts. **Rollback** at any st
 ## 6. Plan
 
 1. **Stage 0 (dry run).** Read-only. Can start on approval of this document.
-2. Close G1 (F4SE source) and G2/G3 (FERS).
+2. ~~Close G1 (F4SE source)~~ done in source (RL-0043; stage-2 tests remain); close G2/G3 (FERS).
 3. A hook-site proposal for C1/C2/C3 in the A3 format: exact bytes, patch, refusal rules. Promote those three addresses to **verified** with in-game evidence. This needs separate approval.
 4. Stages 1–3.
 
@@ -156,7 +156,7 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
      - **override cells only:** the files are named after the master, which keeps its index. What would change is the numbering of the previs ID table, which follows the winning plugin (Multiplexer P2b). **UNVERIFIED** for A4: whether the game resolves these paths from the defining plugin under sharing. Until that is shown in game, these plugins stay excluded;
    - CELL records that could not be read (a corrupt compressed record). Such a plugin is excluded too (fail closed), since its precombines are not ruled out;
    - the packed range it would get and three sample assignments (`file-local → slot-local`, from `0x000800`, in load order then by file-local ID);
-4. logs the registry size against the slot's capacity, and gate G1 as open.
+4. logs the registry size against the slot's capacity, and the G1 result (RL-0043).
 
 Nothing is stored: the registry exists only in memory for the log. Nothing is hooked, called or written.
 

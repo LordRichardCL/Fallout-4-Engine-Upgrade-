@@ -1266,3 +1266,55 @@ TESFile* MasterByNumber(TESFile* file, uint n):
   - **Reading:** an in-place **byte patch** that makes a conditional branch always taken (right after `TEST AL,AL` on the result of `0x132000`). It is not a detour into a DLL: the target is inside the same function. Something, almost certainly another plugin, rewrote it at runtime. Which plugin is UNKNOWN.
   - The 0x112FB0 entry stays out of the address database.
 - **Address database (user approved, 2026-12-20):** the 28 newly matching functions are added to `atlas/data/addresses/1.10.163.0.tsv` as **located**, with this entry as evidence. With the existing `TESForm::LookupByID` that makes 29 located-or-better functions. Summary in FUNCTION_DATABASE.md FN-0003 to FN-0030. None is used by Atlas code; none can be hooked.
+
+## RL-0043: Gate G1, the F4SE 0.6.23 co-save plugin list (source review)
+
+- **Source:** F4SE `v0.6.23` from its public repository (tag commit `ea143b59b14346d941f5efe42d97769cac83fa38`), read only:
+  - `f4se/InternalSerialization.cpp`;
+  - `f4se/Serialization.cpp` (lines 277–333);
+  - `f4se/GameData.h` and `GameData.cpp`.
+
+  The user's log reports F4SE `0x00060170`, which is 0.6.23.
+- **CONFIRMED (source): what a new co-save contains.** `Core_SaveCallback` writes only the **`PLGN`** record (`SavePluginsList`):
+  - **count:** `UInt16`, the number of *active* files in `DataHandler::modList.modInfoList` (+`0xFB0`). Full and light are counted together; 996 today, far from 65,535. **It does not wrap at 255.**
+  - **each entry:**
+    - `modInfo->modIndex` (`UInt8`, `ModInfo +0x370`);
+    - if that byte is `0xFE`, also `lightIndex` (`UInt16`, `+0x372`);
+    - the name (`UInt16` length plus the bytes).
+  - **active** means `modIndex != 0xFF` (`ModInfo::IsActive`), and **light** means record flag `0x200` (`IsLight`). Both are tested on the file, not on its list position.
+  - The `ModInfo` offsets agree with RL-0026 (`+0x370` is the index that `0x1304E0` sets).
+- **CONFIRMED (source): what the `UInt8` count really is.** The 8-bit count (E1) is in **`LoadModList`**, the reader for the **deprecated `MODS`** record. It is only reached for co-saves written by old F4SE versions. `LMOD` (8-bit) and `LIMD` (16-bit) are deprecated light lists. **E1's "8-bit mod count" therefore does not apply to saves written by 0.6.23.**
+- **CONFIRMED (source): how a co-save is read.** `LoadPluginList` fills one map, `s_savedModIndexMap`:
+  - **key:** the saved index byte for a full file (or `0xFE000 | lightIndex`);
+  - **value:** `GetPartialIndex()` of the file now loaded under that **name**, or `0xFF` if no file has that name;
+  - **duplicate keys:** a later entry **overwrites** an earlier one;
+  - **clearing:** the map is never cleared, so entries from an earlier load in the same session stay. This is an F4SE behaviour, not an A4 one.
+
+  `ResolveFormId` and `ResolveHandle` keep `FF` IDs unchanged, look up `FE` IDs by `id >> 12`, and look up everything else by the top byte. A key not in the map, or a value of `0xFF`, makes them return **false**, so the caller drops that form.
+- **Today, with more than 254 full plugins (no A4), STRONG hypothesis from the source:**
+  - **position 254 (index byte `FE`), a full file:**
+    - it is written with a `lightIndex` that is meaningless for a full file (its value is UNKNOWN);
+    - it is read back under key `0xFE000 | lightIndex`, which can be **a light plugin's key**.
+  - **position 255 (index byte `FF`):** `IsActive` is false, so the file is **left out of the list**.
+  - **positions 256 and up (`00`, `01`, …):** they overwrite the keys of `Fallout4.esm`, `DLCRobot.esm`, ….
+
+  With the same load order at save and load these mostly map to themselves, by coincidence. After any reorder, F4SE data for those keys can resolve to another plugin's forms.
+- **Under A4 T1:**
+  1. **C1 is required, not optional.** It sets every sharing file's `+0x370` to the slot index `S`. That means:
+     - no full file has `FE`, and none is left out as `FF`;
+     - every sharing file, and the slot plugin, is written with key `S`;
+     - on load, by name, each resolves to `S` again (C1 runs again).
+
+     So `map[S] = S`, and a packed ID `S << 24 | local` resolves to itself. The co-saves of every F4SE plugin stay consistent.
+  2. **New risk: key `S` is last-write-wins.** The value of `map[S]` is set by the *last* entry with index `S` in the saved list (`modInfoList` order, UNKNOWN; compare G2). If that plugin is missing at load, `map[S] = 0xFF`. Then F4SE resolves **every** packed form in **every** F4SE plugin's co-save data to nothing, including the forms of the sharing plugins that are still installed.
+     - This fails safe: forms are dropped, never misread.
+     - The engine's own save is not affected (B8, C3).
+     - Atlas's registry check (§2.5) already warns when a sharing plugin is missing; the warning should say F4SE co-save data for the slot is lost.
+  3. **Without Atlas:** the last `S` entry then resolves to that plugin's wrapped index (for example `00`), so packed forms in F4SE data could be **misread** as another plugin's forms. But such a load order is itself over the limit without Atlas, so the engine is already in today's broken state. If the sharing plugins are removed as well, their names no longer resolve, `map[S]` becomes `0xFF` (or `S`, if the slot plugin's entry is last), and nothing is misread.
+- **G1 verdict: not a blocker** (STRONG, from the source). It still needs the stage-2 round trip, now with two specific tests:
+  - **(a)** save and reload with sharing, and compare F4SE Papyrus registrations made on sharing plugins' forms;
+  - **(b)** remove one sharing plugin, reload, and confirm the forms are dropped (not misread), with Atlas's warning.
+- **Open (UNKNOWN):**
+  - the order of `modInfoList`, which decides which entry is last for key `S` (read-only observation in stage 1);
+  - the value at `+0x372` for full files.
+- **Docs corrected:** BOTTLENECKS E1, COMPATIBILITY (F4SE row), DESIGN_A4 (E1 rows), PROPOSAL_A4 (G1).

@@ -1030,9 +1030,11 @@ namespace atlas::f4se
         }
         m_log->Emit(Channel::PluginIndexing, "A4 registry", { { "Records", n(plan.registryRecords) }, { "Capacity", n(plan.registryCapacity) },
                                                              { "Fits", plan.registryFits ? "yes" : "NO" }, { "Stored", "nowhere (dry run)" } });
-        m_log->Emit(Channel::PluginIndexing, "A4 gate G1 (open)", {
-            { "Risk", "F4SE writes its own co-save plugin list with a 1-byte count; past 255 full plugins it may wrap, and every "
-                      "F4SE plugin's saved data could be misread. Not yet checked; A4 stays a dry run until it is" } });
+        m_log->Emit(Channel::PluginIndexing, "A4 gate G1 (source reviewed, RL-0043)", {
+            { "Finding", "F4SE 0.6.23 saves its plugin list with a 16-bit count, keyed by each plugin's index byte; with C1 every "
+                         "sharing plugin is saved as the slot and resolves back to it" },
+            { "Risk", "if the last-saved sharing plugin is missing at load, F4SE drops its co-save data for every packed form "
+                      "(dropped, never misread)" } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
                                                                  { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
                                                                  { "By unreadable cells", n(unchecked) } });

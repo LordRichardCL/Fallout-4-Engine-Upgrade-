@@ -8,7 +8,7 @@ The "Known constraint" column lists what is already established from source revi
 | ESM/ESP full plugins | untested | 8-bit runtime index; documented capacity 254 (FID-001) | load-order projection vs in-game diagnostics (A2) |
 | ESL / light plugins | untested | `0xFE` + 12-bit index + 12-bit local ID; ESL flag `0x200` (corroborated) | projection + light plugin with more than 0xFFF records (expect a reader error) |
 | ESL record range | untested | community guidance is new records at `0x800–0xFFF` for light plugins (unverified; `atlas-inspect plugin` reports both counts) | A2 with records below 0x800 |
-| F4SE (0.6.23) | untested | co-save `ResolveFormId`/`ResolveHandle` assume 8-bit / `0xFE` light indices; legacy `UInt8` mod count (E1) | F4SE serialization round-trip with more than 254 plugins |
+| F4SE (0.6.23) | untested | co-save `ResolveFormId`/`ResolveHandle` assume 8-bit / `0xFE` light indices; plugins keyed by their 8-bit index byte, last entry wins; the `UInt8` count is legacy-only (E1, RL-0043) | F4SE serialization round-trip with more than 254 plugins |
 | F4SE plugins (DLLs) | untested | `UInt8 GetLoadedModIndex` (E2); hard-coded plugin names/FormIDs (E5) | DLL string scan + diagnostics |
 | CommonLibF4-based plugins | untested | `uint8_t compileIndex` (E3) | build a probe plugin against CommonLibF4 |
 | Papyrus scripts | untested | 64-bit handles embed FormIDs (B9) | script calling `Game.GetFormFromFile` on high-index plugins |
