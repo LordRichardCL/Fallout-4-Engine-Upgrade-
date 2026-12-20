@@ -1224,3 +1224,34 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 
 - **T1 constraint (new, CONFIRMED by the code):** sharing plugins must **not** be in the full array, or its count passes 255 and the save's count byte wraps. Each sharing plugin's forms are saved under its host's position and reloaded under the host's name, which works with the conditions in RL-0039 (stable ranges from Atlas's co-save; no overlap with the host's own IDs).
 - **E1 (F4SE co-save):** F4SE's 8-bit mod count has the same shape as the engine's, so the same constraint applies there.
+
+## 2026-12-20 · RL-0042 · Steam check: 16 of 16 research functions are byte-identical to the GOG file (1.10.163.0)
+
+- **Source:** the user's run of AtlasDiagnostics 0.10.11 with `bCompareCode=1` (Steam `Fallout4.exe`, decrypted in memory, main menu), then `Compare-AtlasCode.ps1` against the GOG `Fallout4.exe` (SHA-256 `5B2A58004F1856E51235132AB304B20C1434017067703E4282E8B0D5BC539623`, the file FERS analysed).
+- **Result: 16 of 16 MATCH.** Same RVA, same bytes, same SHA-256 over the logged range.
+
+| RVA | Bytes compared | Range source | Function |
+|---|---|---|---|
+| `0x152C90` | 169 | .pdata | control: `TESForm::LookupByID` (already verified) |
+| `0x119D70` | 154 | .pdata | control: per-record check (RL-0029) |
+| `0x131FA0` | 55 | fixed window | local → runtime ID converter |
+| `0x1549F0` | 75 | .pdata | reference ID converter |
+| `0x12F980` | 64 | fixed window | master by number |
+| `0x1541F0` | 64 | fixed window | exempt ID test |
+| `0x132740` | 54 | .pdata | read record header + convert |
+| `0x132830` | 242 | .pdata | read subrecord header |
+| `0x131110` | 150 | .pdata | next record |
+| `0x130F70` | 400 | .pdata | next record, skip ignored |
+| `0x118C50` | 4374 | .pdata | record → form |
+| `0x1558D0` | 82 | .pdata | form ID list resolve |
+| `0x116C20` | 1153 | .pdata | plugin index assignment |
+| `0x1304E0` | 64 | fixed window | set plugin index |
+| `0x30C030` | 101 | .pdata | stored file table: read ID |
+| `0xCDE410` | 99 | .pdata | stored file table: convert ID |
+
+- **CONFIRMED:** at these RVAs the running Steam 1.10.163.0 code is identical to the GOG code FERS decompiled. The behaviour described in RL-0025 to RL-0035 for these functions therefore applies to Steam. rel32 calls and RIP-relative data references inside the ranges also match, which is further evidence that the two builds share one layout.
+- **Limits:**
+  - Where a function's `.pdata` entry covers only its first part (e.g. `0x132740` 54 bytes, `0x30C030` 101 of 242), the comparison covers that part only.
+  - Fixed windows can include the bytes after a short function; they match too, which only strengthens the result.
+  - Functions not in this list (the save functions RL-0036 to RL-0041, the data handler at `0x58CF080`) are still unverified in Steam, each on its own.
+- **Status change:** these 16 RVAs move from "GOG candidate" to **"identical in Steam (code)"**. That is evidence for the address database, not a promotion: entering them stays a reviewed edit, and nothing in Atlas uses them.
