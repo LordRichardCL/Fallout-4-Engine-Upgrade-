@@ -170,6 +170,15 @@ Mapping            = per sharing plugin: (runtime index, local offset, local ran
 3. **Save reader (B8):** first step done in 0.10.8: `atlas-inspect savescan`, a layout-free scan for the plugin-name lists in a copy of a save. The documented format page (UESP) could not be fetched from this environment, so no field layout is assumed. The scan output decides the next step.
 4. **Papyrus (B9):** locate `GetFormFromFile` through its registered native name (string reference in the in-memory image).
 
+**Update (RL-0042, 2026-12-20):** B6 and B8 are located for Steam: 29 functions, byte-identical to GOG. The concrete T1 mechanism is proposed in **`PROPOSAL_A4_INDEX_SHARING.md`**:
+- a dedicated empty slot plugin;
+- one conversion hook at `0x131FA0`;
+- the index fix after `0x116C20`;
+- a save plugin-list hook at `0xCDF570`;
+- an append-only identity registry.
+
+**New blocking gate there: G1, the F4SE co-save's 8-bit plugin count.**
+
 ## 8. Decisions (recorded 2026-12-16)
 
 The user accepted all three. The document is still a draft: the gates in §6 stay open.

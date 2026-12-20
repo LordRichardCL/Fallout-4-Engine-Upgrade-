@@ -1,0 +1,140 @@
+# A4: plugins beyond 254 by index sharing (T1)
+
+**Status: DRAFT proposal, for review. Nothing here is implemented or approved.** It follows the Atlas rules:
+- evidence first, then the proposed change, then a testing strategy;
+- no invented addresses;
+- no silent changes to save files.
+
+Every address below is **located** for the Steam exe `55F57947…9C36` (RL-0042: the running Steam code is byte-identical to the GOG code FERS decompiled). None is **verified** yet, and hooking requires verified. Raising each hook site to verified is part of the plan (§6, stage 1).
+
+Background and the options considered (W rejected for now, T1 chosen, X as the fallback) are in `DESIGN_A4_IDENTITY_MODEL.md`. This document turns T1 into a concrete mechanism.
+
+---
+
+## 1. Evidence: how the engine handles plugin IDs today
+
+| What | Where | Finding | Research |
+|---|---|---|---|
+| Plugin list | `0x046610` reads `Plugins.txt`; the file arrays have 32-bit counts | no plugin limit on loading | RL-0023, RL-0027 |
+| Index assignment | `0x116C20` → `0x1304E0` | full file: **index = array position & 0xFF**, no count check; light: `FE` + 16-bit index | RL-0026, RL-0027 |
+| The limit | the index is one byte | position 254 → `FE` (light marker), 255 → `FF` (runtime forms), 256 → `00` (collides with `Fallout4.esm`) | RL-0027 |
+| File-local → runtime ID | **`0x131FA0`** | `id = owner.index << 24 \| (id & 0xFFFFFF)`, or the light form. **Every conversion seen ends here** (11 direct callers) | RL-0025, RL-0032 |
+| Record headers | `0x132740` | owner = master by the ID's top byte; unknown byte → this file; then `0x131FA0` | RL-0031 |
+| References in records | `0x1549F0` (647 call sites) and inlined copies | same rule through `0x12F980`; then `0x131FA0` | RL-0033, RL-0034 |
+| Papyrus `GetFormFromFile` | `0x13C10A0` | file by **name**, then `0x131FA0`, then `LookupByID` | RL-0024 |
+| Save: plugin list | write `0xCDF570`, read `0xCDF6D0` | written from the full array **in order**, with a **1-byte count** (it wraps past 255); read back **by name** | RL-0039, RL-0041 |
+| Save: form IDs | write `0xCDB3E0`, read `0xCDB4D0` → `0xCDE410` → `0x131FA0` | written unconverted; on load the top byte is replaced by the named file's current index and **the low 24 bits are kept**; `FF` unchanged; a missing plugin's IDs are dropped | RL-0036 to RL-0041 |
+| Form → file (reverse) | e.g. `0x36A220` (precombined mesh paths) | indexes the file arrays by the ID's top byte | RL-0025 |
+
+**What this tells us:**
+1. Nothing stops a 255th full plugin from loading. Its records simply get a colliding index byte.
+2. Every file-local → runtime conversion passes through **one function, `0x131FA0`**, which receives the **owning file** and the ID. That is the place to give plugins beyond 254 their own IDs.
+3. Saves keep the low 24 bits and resolve plugins by **name**. So IDs packed under one shared, named slot survive a save and reload, as long as the packing is the same in the next session.
+
+---
+
+## 2. The design
+
+### 2.1 One dedicated slot plugin
+
+Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin with no records, placed in the load order like any other, so it holds one ordinary index (≤ `0xFD`).
+- Every plugin beyond the 254 limit (a **sharing plugin**) has its own new records packed into this slot's 24-bit local space: `0x000800`–`0xFFFFFF`, about 16.7 M records.
+- Because the slot plugin has no records of its own, **packed IDs can never collide with a real plugin's IDs**.
+- More slots (`AtlasSlot02.esp`, …) are possible later; one is enough for the first target (257 plugins).
+
+**Why not share a real plugin's slot:** its own record IDs would have to be avoided, and if it were later removed, every packed ID would go with it. An empty slot avoids both.
+
+### 2.2 The identity registry
+
+`(sharing plugin name, its file-local ID)` → packed 24-bit local, assigned **once and never changed**.
+- It is built before game data loads, by reading the sharing plugins' record headers from disk (read-only; Atlas already reads plugin headers).
+- It is kept in an Atlas file, `Data\F4SE\Plugins\AtlasDiagnostics\identity\registry.tsv` (path to be confirmed), **append-only**. New records get new packed IDs; existing ones keep theirs, so updating a mod does not move its old forms.
+- **Why not in the co-save:** the mapping must be fixed when data loads, at startup, before any save is chosen. Each save instead records which registry it was made with (§2.5).
+
+### 2.3 The engine changes (each one gated; nothing beyond these)
+
+| # | Where | Change | Why |
+|---|---|---|---|
+| C1 | after `0x116C20` (index assignment), before records load | set each sharing plugin's full index (`+0x370`, via the engine's own `0x1304E0`) to the **slot's** index | code that reads the index directly (the F4SE API, reverse lookups) then sees the slot, not a wrapped `FE`/`FF`/`00` |
+| C2 | `0x131FA0` (hook) | if the owner is a sharing plugin: `id = slot << 24 \| registry[owner][id & 0xFFFFFF]`; an ID not in the registry → a reserved local that never exists, so it resolves to null. **Any other owner: the original code, unchanged.** | gives every record and reference of a sharing plugin a unique runtime ID. One site covers record headers, references, Papyrus `GetFormFromFile` and save loading |
+| C3 | `0xCDF570` (save plugin-list writer, hook) | write the list **without the sharing plugins** | otherwise the 1-byte count wraps (257 → 1) and the save is corrupted. Their forms are already saved under `AtlasSlot01.esp` (C2), so they are not needed in the list |
+
+- **C3 changes what a new save contains, so it is called out here explicitly.** It is still a valid save in the engine's own format. No existing save is ever opened for writing.
+- Without C3 the engine itself writes a broken save, as it does today with more than 255 plugins.
+
+### 2.4 Which plugins share
+
+- Automatically, **the full plugins past position 253** of the load order, in load order. Plugins 0–253 keep their normal IDs, so DLLs and scripts that compute `index << 24 | local` for them keep working.
+- **Excluded from sharing (stay below the limit, or Atlas refuses):** plugins with precombined meshes or previs. Precombines are found from the form's plugin through the reverse lookup (`0x36A220`), which would point at the slot. Atlas detects them by scanning the plugin (read-only) and tells the user to move them up the load order.
+- Masters: a sharing plugin may be a master of another sharing plugin. Overrides go through `0x131FA0` with the master as owner, so C2 handles them the same way.
+
+### 2.5 Saves and Atlas's co-save
+
+- A save made with sharing active stores, in Atlas's own co-save, the **registry id and hash** and the list of sharing plugins.
+- **On load:**
+  - same registry: nothing to do;
+  - registry missing or older (a packed ID unknown): **a warning naming the plugins**; the forms concerned resolve to nothing. Never a silent repair.
+- **Without Atlas,** the save loads with `AtlasSlot01.esp` (empty) in the list. The packed forms resolve to nothing and are dropped by the engine's normal missing-form handling. They are never misread as another plugin's forms. The `.fos` is never rewritten.
+
+### 2.6 Known, accepted limitations
+
+| Limitation | Effect | Decided |
+|---|---|---|
+| DLLs that compute `index << 24 \| local` for a sharing plugin | wrong form for that plugin only | accepted (DESIGN §8) |
+| Reverse lookups (form → plugin) for sharing plugins' forms | report `AtlasSlot01.esp` | listed per site as found; precombines excluded (§2.4) |
+| Saves made with sharing need Atlas and the registry | §2.5 | accepted (DESIGN §8) |
+
+---
+
+## 3. Open gates (must close before stage 2)
+
+| Gate | Question | How |
+|---|---|---|
+| **G1 · F4SE co-save (E1)** | F4SE writes its own plugin list with a `UInt8` count (F4SE 0.6.23 source). If it iterates the full array, 257 plugins wrap it too and **every F4SE plugin's saved data could be misread**. | read F4SE's writer in source: what it iterates and in which format (it has a legacy and a newer list). Then a stage-2 round-trip test. **This can block T1.** |
+| G2 · which list the record loader walks | sharing plugins must load in load order like the rest | FERS: the per-file loop `0x118750`'s caller; plus stage 1 observation |
+| G3 · other reverse lookups | any code that indexes the file arrays by an ID's top byte | FERS search for the array access pattern (`+0xFC0` indexed by `id >> 24`); each site listed |
+| G4 · hook cost | `0x131FA0` runs for every record and reference (millions per start) | stage-1 measurement; target: no measurable startup change (as the A3 trace, RL-0019) |
+| G5 · `0x131FA0` hook site | it is a 55-byte leaf function | hook-site review in the A3 format: exact entry bytes, the reviewed patch, refusal if another mod already patched it (RL-0042 found one such patch elsewhere) |
+
+---
+
+## 4. Risks
+
+| Risk | Mitigation |
+|---|---|
+| A missed conversion path gives wrong forms silently | all 11 direct callers of `0x131FA0` are known; G3; stage-1 diagnostics compare every lookup of a slot ID against the registry |
+| Another mod hooks the same functions | byte checks before any patch (as A3); refuse and log |
+| Save corruption | C3; never write to existing saves; test only on copies; the registry check (§2.5) |
+| Thread safety | the registry and the sharing table are built before data loads and never change after; C2 only reads them |
+| F4SE co-save (G1) | gate; if it cannot be made safe, A4 stops and the outcome is Option X |
+
+---
+
+## 5. Testing strategy
+
+All tests run on a **disposable copy of the game and saves** (TESTING.md).
+
+| Stage | What | Changes the engine? |
+|---|---|---|
+| **0 · dry run** | Atlas reads the load order and plugin files and logs what A4 *would* do: positions past 253, the slot, the registry it would build, record counts, excluded plugins (precombines), and the G1 risk. Unit-tested with fakes. | **No.** Read-only, like the current observer. |
+| 1 · trace on a test install | generated test plugins (a few records each, known IDs, one overriding another) to make 257 full plugins. The existing lookup trace records what loads and which IDs collide today. Then C1 + C2 behind a switch. Each record's ID, form type and editor ID is checked against the registry. | yes (C1, C2), opt-in, test install |
+| 2 · saves | save, reload, compare. Reload with Atlas off: packed forms dropped, nothing else affected. F4SE co-save round-trip (G1). Papyrus `GetFormFromFile` on a sharing plugin. | yes (C3 added) |
+| 3 · real load order | the user's own setup, on a copy, after stages 1–2 pass | yes |
+
+Each stage ends with a log review before the next starts. **Rollback** at any stage: switch off and restart. Saves made with sharing then lose only the sharing plugins' forms (§2.5).
+
+---
+
+## 6. Plan
+
+1. **Stage 0 (dry run).** Read-only. Can start on approval of this document.
+2. Close G1 (F4SE source) and G2/G3 (FERS).
+3. A hook-site proposal for C1/C2/C3 in the A3 format: exact bytes, patch, refusal rules. Promote those three addresses to **verified** with in-game evidence. This needs separate approval.
+4. Stages 1–3.
+
+## 7. Decisions needed
+
+1. **Dedicated empty slot plugin** (`AtlasSlot01.esp`) rather than sharing a real plugin's slot? *(recommended)*
+2. **C3:** new saves written while sharing is active leave the sharing plugins out of the save's plugin list. Accept?
+3. **Plugins with precombines/previs** are not allowed to share (Atlas asks the user to move them below 254). Accept?
+4. **Start stage 0** (read-only dry run) now?
