@@ -1092,3 +1092,14 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 ### Next
 - Cross References for **`0x145A73360`**: find the code that **writes** it (expected: save loading, filled from the save's plugin list).
 - The callers of `0x140CDB4D0` and `0x1405BD020`.
+
+## 2026-12-20 · RL-0037 · `DAT_145A73360`: 340 reads, 3 writes in two functions (GOG 1.10.163.0)
+
+- **Source:** FERS Cross References export for `0x145A73360` (343 references, 255 functions), and the Calls tab of `0x140CDB4D0`, from the user.
+- **Status:** GOG file only. Read-only research.
+- **Writes (all of them):** `0x140CDBCA4` and `0x140CDBCB4` in `0xCDBC60`, and `0x140CDBD18` in `0xCDBCD0`. Both sit next to `0xCDB4D0` (RL-0036). **Reading:** a set/clear pair for a global pointer, as for a singleton object.
+- **340 reads in 255 functions:** the pointer is used throughout the engine (for example `0x0809D0`, `0x149DC0`, `0x152950`/`0x152980`/`0x1529B0` near `LookupByID`, `0x153200`). This is wider than a table used only while a save loads. **Revised:** `DAT_145A73360` holds a pointer to an object whose start holds the file table `0xCDE410` reads (full array `+0x00`, count `+0x10`; light array `+0x18`, count `+0x28`). What the object is, and when the table is valid, is UNKNOWN.
+- **`0xCDB4D0` is called twice, both from `0xCDE9F0`** (`0x140CDEBCC`, `0x140CDEBD8`).
+
+### Next
+- Decompile `0x140CDBC60`, `0x140CDBCD0` and `0x140CDE9F0`.
