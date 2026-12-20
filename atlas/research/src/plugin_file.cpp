@@ -7,6 +7,8 @@
 #include <fstream>
 #include <vector>
 
+#include <zlib.h>
+
 namespace atlas::research
 {
     namespace
@@ -90,8 +92,8 @@ namespace atlas::research
 
     namespace
     {
-        // Subrecords of an uncompressed record body: 4-byte type, 2-byte size (XXXX gives the next one's 32-bit size).
-        void ScanCellBody(const std::vector<unsigned char>& body, PluginSummary& s, std::vector<std::string>& problems)
+        // Subrecords of a record body: 4-byte type, 2-byte size (XXXX gives the next one's 32-bit size).
+        void ScanCellBody(const std::vector<unsigned char>& body, PluginSummary::CellMarkers& m, std::vector<std::string>& problems)
         {
             bool precombine = false, previs = false;
             std::size_t pos = 0;
@@ -112,9 +114,24 @@ namespace atlas::research
                 if (std::find(kPrevisMarkers.begin(), kPrevisMarkers.end(), type) != kPrevisMarkers.end()) previs = true;
                 pos += size;
             }
-            ++s.cellsScanned;
-            if (precombine) ++s.precombineCells;
-            if (previs) ++s.previsCells;
+            ++m.checked;
+            if (precombine) ++m.precombine;
+            if (previs) ++m.previs;
+        }
+
+        // A compressed record body is the decompressed size (u32) followed by a zlib stream.
+        constexpr std::uint32_t kMaxInflated = 64u << 20;   // a CELL record is far smaller; refuse anything absurd
+        bool Inflate(const std::vector<unsigned char>& stored, std::vector<unsigned char>& out, std::string& problem)
+        {
+            if (stored.size() < 4) { problem = "compressed record shorter than its size field"; return false; }
+            const std::uint32_t expected = U32(stored.data());
+            if (expected == 0 || expected > kMaxInflated) { problem = "compressed record size " + std::to_string(expected) + " out of range"; return false; }
+            out.assign(expected, 0);
+            uLongf produced = expected;
+            const int rc = uncompress(out.data(), &produced, stored.data() + 4, static_cast<uLong>(stored.size() - 4));
+            if (rc != Z_OK) { problem = "zlib error " + std::to_string(rc); return false; }
+            if (produced != expected) { problem = "decompressed " + std::to_string(produced) + " bytes, expected " + std::to_string(expected); return false; }
+            return true;
         }
     }
 
@@ -253,18 +270,30 @@ namespace atlas::research
                 else ++s.malformedFormIds;
                 if (options.scanCells && h.type == kCELL)
                 {
-                    if (h.flags & kFlagCompressed) ++s.compressedCellsUnchecked;
-                    else
+                    auto& markers = masterIndex < masterCount ? s.overrideCells : s.newCells;
+                    std::vector<unsigned char> cell(h.size);
+                    in.seekg(static_cast<std::streamoff>(pos + kHeaderSize));
+                    if (!cell.empty() && !in.read(reinterpret_cast<char*>(cell.data()), static_cast<std::streamsize>(cell.size())))
                     {
-                        std::vector<unsigned char> cell(h.size);
-                        in.seekg(static_cast<std::streamoff>(pos + kHeaderSize));
-                        if (!cell.empty() && !in.read(reinterpret_cast<char*>(cell.data()), static_cast<std::streamsize>(cell.size())))
-                        {
-                            result.problems.push_back("read error in CELL at offset " + std::to_string(pos));
-                            break;
-                        }
-                        ScanCellBody(cell, s, result.problems);
+                        result.problems.push_back("read error in CELL at offset " + std::to_string(pos));
+                        break;
                     }
+                    if (h.flags & kFlagCompressed)
+                    {
+                        std::vector<unsigned char> inflated;
+                        std::string problem;
+                        if (Inflate(cell, inflated, problem))
+                        {
+                            ++s.compressedCells;
+                            ScanCellBody(inflated, markers, result.problems);
+                        }
+                        else
+                        {
+                            ++s.uncheckedCells;
+                            result.problems.push_back("CELL " + std::to_string(h.formId) + " not checked: " + problem);
+                        }
+                    }
+                    else ScanCellBody(cell, markers, result.problems);
                 }
                 pos = end;
             }

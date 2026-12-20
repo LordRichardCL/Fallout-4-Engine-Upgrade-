@@ -45,13 +45,13 @@ namespace atlas::research
         std::uint64_t newRecords = 0;
         std::uint64_t overrideRecords = 0;
         std::uint64_t compressedRecords = 0;
-        std::uint64_t cellsScanned = 0;
-        std::uint64_t precombineCells = 0;
-        std::uint64_t previsCells = 0;
-        std::uint64_t compressedCellsUnchecked = 0;
+        PluginSummary::CellMarkers newCells;        ///< cells it defines: their precombine/previs files carry its name
+        PluginSummary::CellMarkers overrideCells;   ///< edits of a master's cells
+        std::uint64_t compressedCells = 0;          ///< compressed CELLs inflated and checked
+        std::uint64_t uncheckedCells = 0;           ///< CELLs that could not be read: the plugin is excluded (fail closed)
         std::vector<std::string> sharingMasters;   ///< masters that are themselves sharing plugins
         bool excluded = false;
-        std::string exclusionReason;
+        std::string exclusionReason;   ///< names what triggered it: new cells, override cells only, or unreadable cells
         std::optional<std::uint32_t> packedFirst, packedLast;
         std::vector<A4Assignment> sample;
     };

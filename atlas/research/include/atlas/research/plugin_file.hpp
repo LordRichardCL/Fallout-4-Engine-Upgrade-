@@ -57,10 +57,17 @@ namespace atlas::research
 
         // Filled only with ReadOptions::collectNewLocalIds / scanCells.
         std::vector<std::uint32_t> newLocalIds;   ///< local IDs (low 24 bits) of the new records, in file order
-        std::uint64_t cellsScanned = 0;           ///< uncompressed CELL records whose subrecords were read
-        std::uint64_t precombineCells = 0;        ///< CELL with PCMB (precombined timestamp) or XCRI (combined refs)
-        std::uint64_t previsCells = 0;            ///< CELL with VISI/RVIS (previs) or XPRI (previs refs)
-        std::uint64_t compressedCellsUnchecked = 0;   ///< compressed CELL records: not decompressed, so not checked
+        struct CellMarkers
+        {
+            std::uint64_t checked = 0;      ///< CELL records whose subrecords were read
+            std::uint64_t precombine = 0;   ///< with PCMB (precombined timestamp) or XCRI (combined refs)
+            std::uint64_t previs = 0;       ///< with VISI/RVIS (previs) or XPRI (previs refs)
+            [[nodiscard]] bool Any() const noexcept { return precombine != 0 || previs != 0; }
+        };
+        CellMarkers newCells;        ///< cells this plugin defines (high byte == master count)
+        CellMarkers overrideCells;   ///< edits of a master's cells (high byte < master count)
+        std::uint64_t compressedCells = 0;   ///< compressed CELL records that were decompressed and checked
+        std::uint64_t uncheckedCells = 0;    ///< CELL records that could not be read (see problems)
 
         /// Light per header flag or .esl extension (documented engine behaviour, unverified by Atlas).
         [[nodiscard]] bool IsLight() const;
@@ -78,8 +85,8 @@ namespace atlas::research
     {
         bool headerOnly = false;          ///< stop after the TES4 record (fast load-order projection)
         bool collectNewLocalIds = false;  ///< fill PluginSummary::newLocalIds
-        /// Read the subrecords of uncompressed CELL records for the precombine/previs markers
-        /// (PCMB, XCRI, VISI, RVIS, XPRI; xEdit wbDefinitionsFO4). Compressed CELLs are counted, not read.
+        /// Read the subrecords of CELL records (compressed ones are inflated with zlib) for the precombine/previs
+        /// markers (PCMB, XCRI, VISI, RVIS, XPRI; xEdit wbDefinitionsFO4), counted for new and override cells.
         bool scanCells = false;
     };
 

@@ -4,7 +4,9 @@ Research foundation for Project Atlas, a long-term effort to understand and exte
 (primary target 1.10.163, Old Gen). Start with the design documents in [`../docs/atlas/`](../docs/atlas/).
 
 **Nothing in this tree installs hooks.** The one in-game component is `AtlasDiagnostics.dll` (below). It only reads, apart from the opt-in lookup test. Everything
-else is dependency-free, portable C++20 libraries with their own tests:
+else is portable C++20 libraries with their own tests. The only third-party code is **zlib 1.3.1** (zlib licence, © Jean-loup
+Gailly and Mark Adler), which Atlas.Research uses to read compressed plugin records. The build fetches the official release
+archive, checks its pinned SHA-256 and links it statically:
 
 | Library | Purpose |
 |---|---|

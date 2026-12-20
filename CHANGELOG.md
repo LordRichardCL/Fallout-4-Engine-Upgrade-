@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.15: Dry run checks compressed cells; new cells and overrides counted apart
+- **Compressed CELL records are now read.** Atlas includes zlib 1.3.1, fetched by the build at a pinned SHA-256 and linked statically, so the DLL needs nothing extra. The A4 dry run inflates compressed cells and checks them for precombines and previs, instead of reporting them as "not checked".
+- **New cells and override cells are counted apart.** For each sharing plugin the log gives:
+  - new cells (ones it defines) and override cells (edits of a master's cells), each with its precombine and previs counts;
+  - how many compressed cells were checked, and how many cells could not be read.
+- **Exclusions say why.** A plugin is still excluded for any precombine or previs data (decision 3). The reason now names which kind of cell triggered it: new cells (their files carry the plugin's name, so they would have to move to the slot's name), override cells only, or cells that could not be read (fail closed). The summary line counts each group.
+- Unit tests cover compressed, override-only and corrupt cells.
+
 ## 0.10.14: A4 stage 0, the index-sharing dry run (read-only)
 - **The A4 proposal's four decisions are recorded:**
   - a dedicated empty slot plugin, `AtlasSlot01.esp`;

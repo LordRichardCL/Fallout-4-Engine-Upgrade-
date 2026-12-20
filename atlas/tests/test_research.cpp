@@ -5,6 +5,7 @@
 #include "atlas_test.hpp"
 
 #include <cstring>
+#include <zlib.h>
 #include <functional>
 #include <fstream>
 #include <sstream>
@@ -268,7 +269,23 @@ TEST_CASE("save scan: finds runs of plugin names and reports the bytes before th
     CHECK(empty.runs.empty() && empty.names == 0);
 }
 
-TEST_CASE("cell scan: precombine and previs markers in uncompressed CELLs; compressed CELLs counted, not read")
+namespace
+{
+    // A compressed record body as the Creation Kit writes it: decompressed size (u32), then a zlib stream.
+    Bytes Compressed(const Bytes& body)
+    {
+        uLongf size = compressBound(static_cast<uLong>(body.size()));
+        Bytes z(size);
+        compress(z.data(), &size, body.data(), static_cast<uLong>(body.size()));
+        z.resize(size);
+        Bytes b;
+        U32(b, static_cast<std::uint32_t>(body.size()));
+        Append(b, z.data(), z.size());
+        return b;
+    }
+}
+
+TEST_CASE("cell scan: markers counted for new and override cells; compressed cells inflated; unreadable ones reported")
 {
     const auto dir = kTmp / "cellscan";
     std::filesystem::remove_all(dir);
@@ -276,7 +293,10 @@ TEST_CASE("cell scan: precombine and previs markers in uncompressed CELLs; compr
         Group("CELL", Concat({ Record("CELL", 0x01000801, Concat({ Sub("EDID", Str("A")), Sub("XCRI", Bytes(8, 0)) })),
                                Record("CELL", 0x01000802, Concat({ Sub("EDID", Str("B")), Sub("VISI", Bytes(4, 0)) })),
                                Record("CELL", 0x01000803, Sub("EDID", Str("C"))),
-                               Record("CELL", 0x00001234, Bytes(12, 0), kFlagCompressed) })),
+                               // overrides of Fallout4.esm cells: one compressed with PCMB, one plain, one corrupt
+                               Record("CELL", 0x00001234, Compressed(Concat({ Sub("EDID", Str("D")), Sub("PCMB", Bytes(4, 0)) })), kFlagCompressed),
+                               Record("CELL", 0x00001235, Sub("EDID", Str("E"))),
+                               Record("CELL", 0x00001236, Bytes{ 16, 0, 0, 0, 1, 2, 3, 4 }, kFlagCompressed) })),
         Group("WEAP", Record("WEAP", 0x01000900, Sub("EDID", Str("W")))) });
     const auto path = Write(dir, "Cells.esp", bytes);
 
@@ -285,17 +305,22 @@ TEST_CASE("cell scan: precombine and previs markers in uncompressed CELLs; compr
     ro.scanCells = true;
     const auto r = ReadPlugin(path, ro);
     REQUIRE(r.summary.has_value());
-    CHECK(r.problems.empty());
-    CHECK_EQ(r.summary->cellsScanned, 3u);
-    CHECK_EQ(r.summary->precombineCells, 1u);
-    CHECK_EQ(r.summary->previsCells, 1u);
-    CHECK_EQ(r.summary->compressedCellsUnchecked, 1u);
-    CHECK((r.summary->newLocalIds == std::vector<std::uint32_t>{ 0x801, 0x802, 0x803, 0x900 }));
+    const auto& sum = *r.summary;
+    CHECK_EQ(sum.newCells.checked, 3u);
+    CHECK_EQ(sum.newCells.precombine, 1u);
+    CHECK_EQ(sum.newCells.previs, 1u);
+    CHECK_EQ(sum.overrideCells.checked, 2u);
+    CHECK_EQ(sum.overrideCells.precombine, 1u);   // found inside the compressed record
+    CHECK_EQ(sum.overrideCells.previs, 0u);
+    CHECK_EQ(sum.compressedCells, 1u);
+    CHECK_EQ(sum.uncheckedCells, 1u);
+    CHECK_EQ(r.problems.size(), 1u);   // the corrupt one, by form ID
+    CHECK((sum.newLocalIds == std::vector<std::uint32_t>{ 0x801, 0x802, 0x803, 0x900 }));
 
     const auto plain = ReadPlugin(path);   // the default read collects none of it
     REQUIRE(plain.summary.has_value());
     CHECK(plain.summary->newLocalIds.empty());
-    CHECK_EQ(plain.summary->cellsScanned, 0u);
+    CHECK_EQ(plain.summary->newCells.checked + plain.summary->overrideCells.checked, 0u);
 }
 
 namespace
@@ -331,7 +356,7 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed
 {
     const auto dir = kTmp / "a4over";
     auto order = FullOrder(dir, 256, [](int i) {
-        if (i == 254)   // the second sharing plugin carries precombines
+        if (i == 254)   // the second sharing plugin defines a cell with precombines
             return Group("CELL", Record("CELL", 0x01000801, Concat({ Sub("EDID", Str("X")), Sub("PCMB", Bytes(4, 0)) })));
         return Group("WEAP", Concat({ Record("WEAP", 0x01000810, Sub("EDID", Str("A"))), Record("WEAP", 0x01000805, Sub("EDID", Str("B"))),
                                       Record("WEAP", 0x00012345, Sub("EDID", Str("Override"))) }));
@@ -362,7 +387,8 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed
     CHECK_EQ(plan.sharing[0].sample[1].packed, 0x801u);
 
     CHECK(plan.sharing[1].excluded);
-    CHECK_EQ(plan.sharing[1].precombineCells, 1u);
+    CHECK_EQ(plan.sharing[1].newCells.precombine, 1u);
+    CHECK(plan.sharing[1].exclusionReason.find("new cells it defines") != std::string::npos);
     CHECK(!plan.sharing[1].packedFirst.has_value());
 
     CHECK_EQ(*plan.sharing[2].packedFirst, 0x802u);   // continues after P253; the excluded P254 takes nothing
@@ -370,6 +396,30 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed
     CHECK_EQ(*plan.sharing[3].packedFirst, 0x804u);
     CHECK_EQ(plan.registryRecords, 5u);
     CHECK(plan.registryFits);
+}
+
+TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude too, with their own reason")
+{
+    const auto dir = kTmp / "a4cells";
+    const auto order = FullOrder(dir, 5, [](int i) {
+        if (i == 3)   // edits a Fallout4.esm cell that has previs (compressed, as the CK often writes it)
+            return Group("CELL", Record("CELL", 0x00001234, Compressed(Concat({ Sub("EDID", Str("V")), Sub("XPRI", Bytes(8, 0)) })), kFlagCompressed));
+        if (i == 4)   // a corrupt compressed cell
+            return Group("CELL", Record("CELL", 0x00001235, Bytes{ 16, 0, 0, 0, 9, 9, 9, 9 }, kFlagCompressed));
+        return Bytes{};
+    });
+    A4PlanOptions options;
+    options.fullLimit = 3;
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    REQUIRE_EQ(plan.sharing.size(), 3u);   // P2, P3, P4
+    CHECK(!plan.sharing[0].excluded);
+    CHECK(plan.sharing[1].excluded);
+    CHECK_EQ(plan.sharing[1].overrideCells.previs, 1u);
+    CHECK_EQ(plan.sharing[1].compressedCells, 1u);
+    CHECK(plan.sharing[1].exclusionReason.find("override cells only") != std::string::npos);
+    CHECK(plan.sharing[2].excluded);
+    CHECK_EQ(plan.sharing[2].uncheckedCells, 1u);
+    CHECK(plan.sharing[2].exclusionReason.find("could not be read") != std::string::npos);
 }
 
 TEST_CASE("A4 dry run: a simulated limit, with the slot plugin installed, keeps the slot's own position")

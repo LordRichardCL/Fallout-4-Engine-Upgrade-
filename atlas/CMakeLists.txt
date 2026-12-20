@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(ProjectAtlas LANGUAGES CXX)
+project(ProjectAtlas LANGUAGES C CXX)
 
 # Project Atlas: research and (later) runtime extension framework for Fallout 4.
-# Every library here is dependency-free, portable C++20 and independently testable.
+# Every library here is portable C++20 and independently testable. The one third-party dependency is zlib (to read
+# compressed plugin records), fetched at a pinned version and hash and linked statically.
 # Only AtlasDiagnostics.dll touches the game process; its one hook (A3 lookup trace) is opt-in and gated.
 
 set(CMAKE_CXX_STANDARD 20)
@@ -15,6 +16,27 @@ if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+
+# zlib 1.3.1 (zlib licence), the official release archive, checked by SHA-256. Only the core sources are compiled
+# (no gz* file I/O), as a static library with zlib's own code style: Atlas's warning flags are not applied to it.
+include(FetchContent)
+FetchContent_Declare(atlas_zlib_src
+    URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+    URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR atlas-no-cmake)   # populate only; zlib's own CMakeLists is not used
+FetchContent_MakeAvailable(atlas_zlib_src)
+set(ATLAS_ZLIB_DIR ${atlas_zlib_src_SOURCE_DIR})
+add_library(atlas_zlib STATIC
+    ${ATLAS_ZLIB_DIR}/adler32.c ${ATLAS_ZLIB_DIR}/compress.c ${ATLAS_ZLIB_DIR}/crc32.c ${ATLAS_ZLIB_DIR}/deflate.c
+    ${ATLAS_ZLIB_DIR}/infback.c ${ATLAS_ZLIB_DIR}/inffast.c ${ATLAS_ZLIB_DIR}/inflate.c ${ATLAS_ZLIB_DIR}/inftrees.c
+    ${ATLAS_ZLIB_DIR}/trees.c ${ATLAS_ZLIB_DIR}/uncompr.c ${ATLAS_ZLIB_DIR}/zutil.c)
+target_include_directories(atlas_zlib SYSTEM PUBLIC ${ATLAS_ZLIB_DIR})
+set_target_properties(atlas_zlib PROPERTIES COMPILE_OPTIONS "" COMPILE_WARNING_AS_ERROR OFF POSITION_INDEPENDENT_CODE ON)
+target_compile_options(atlas_zlib PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
+if(MSVC)
+    target_compile_definitions(atlas_zlib PRIVATE _CRT_SECURE_NO_DEPRECATE _CRT_NONSTDC_NO_DEPRECATE)
 endif()
 
 # Atlas.FormID - FormID encoding, decoding and translation (no dependencies).
@@ -32,7 +54,7 @@ target_include_directories(atlas_diagnostics PUBLIC diagnostics/include)
 # Atlas.Research - plugin file reader and load-order index projection (offline, read-only).
 add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.cpp research/src/save_scan.cpp research/src/a4_plan.cpp)
 target_include_directories(atlas_research PUBLIC research/include)
-target_link_libraries(atlas_research PUBLIC atlas_formid)
+target_link_libraries(atlas_research PUBLIC atlas_formid PRIVATE atlas_zlib)
 
 # Atlas.PluginManager (observer) - reads the engine's loaded-file lists through an abstract, read-only memory
 # reader and compares them with the Atlas.Research projection. Portable; tested on fake memory.
@@ -57,6 +79,7 @@ foreach(component formid core diagnostics research f4se)
     target_link_libraries(test_${component} PRIVATE atlas_${component})
     add_test(NAME atlas.${component} COMMAND test_${component})
 endforeach()
+target_link_libraries(test_research PRIVATE atlas_zlib)   # builds compressed test records
 target_compile_definitions(test_core PRIVATE ATLAS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 # Windows only: the F4SE plugin DLL and the fake-F4SE host that smoke-tests it in CI.

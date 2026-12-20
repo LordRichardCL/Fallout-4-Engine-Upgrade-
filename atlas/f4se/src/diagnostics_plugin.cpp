@@ -1002,17 +1002,20 @@ namespace atlas::f4se
                                                          { "Installed", plan.slotInstalled ? "yes" : "no (it would be added here)" },
                                                          { "Index", diagnostics::Hex2(*plan.slotIndex) },
                                                          { "Keep own index", n(plan.keep) + " full plugins" } });
-        std::uint64_t excluded = 0, unchecked = 0;
+        std::uint64_t excluded = 0, byNewCells = 0, byOverridesOnly = 0, unchecked = 0;
         for (const auto& s : plan.sharing)
         {
             if (s.excluded) ++excluded;
-            if (s.compressedCellsUnchecked) ++unchecked;
+            if (s.newCells.Any()) ++byNewCells;
+            else if (s.overrideCells.Any()) ++byOverridesOnly;
+            else if (s.uncheckedCells) ++unchecked;
             m_log->Emit(Channel::PluginIndexing, "A4 would share: " + s.name, {
                 { "Position", n(s.position) }, { "Index today", diagnostics::Hex2(s.indexToday) },
                 { "New records", n(s.newRecords) }, { "Overrides", n(s.overrideRecords) },
                 { "Packed", s.packedFirst ? hex6(*s.packedFirst) + "-" + hex6(*s.packedLast) : "-" },
-                { "CELLs checked", n(s.cellsScanned) }, { "Precombine CELLs", n(s.precombineCells) }, { "Previs CELLs", n(s.previsCells) },
-                { "Compressed CELLs not checked", n(s.compressedCellsUnchecked) },
+                { "New cells", n(s.newCells.checked) + " (precombine " + n(s.newCells.precombine) + ", previs " + n(s.newCells.previs) + ")" },
+                { "Override cells", n(s.overrideCells.checked) + " (precombine " + n(s.overrideCells.precombine) + ", previs " + n(s.overrideCells.previs) + ")" },
+                { "Compressed cells checked", n(s.compressedCells) }, { "Cells not readable", n(s.uncheckedCells) },
                 { "Status", s.excluded ? "EXCLUDED: " + s.exclusionReason : "would share" } });
             if (!s.sharingMasters.empty())
             {
@@ -1031,7 +1034,8 @@ namespace atlas::f4se
             { "Risk", "F4SE writes its own co-save plugin list with a 1-byte count; past 255 full plugins it may wrap, and every "
                       "F4SE plugin's saved data could be misread. Not yet checked; A4 stays a dry run until it is" } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
-                                                                 { "With unchecked compressed CELLs", n(unchecked) } });
+                                                                 { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
+                                                                 { "By unreadable cells", n(unchecked) } });
     }
 
     void DiagnosticsPlugin::DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls)

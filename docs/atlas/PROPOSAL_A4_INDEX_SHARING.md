@@ -148,11 +148,13 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
 `bA4DryRun=1` in `AtlasDiagnostics.ini`. At PostPostLoad, before game data loads, Atlas:
 1. reads `plugins.txt`, the implicit masters and `Fallout4.ccc`, and projects the load order (the same projection as the prediction check, RL-0014);
 2. if there are more full plugins than the limit, places the slot (its own position if `AtlasSlot01.esp` is installed, otherwise at index limit − 1). The first limit − 1 real full plugins keep their index; the rest would share;
-3. reads each sharing plugin in full (record headers, plus the subrecords of uncompressed CELL records), and logs:
+3. reads each sharing plugin in full (record headers, plus the subrecords of every CELL record, compressed ones inflated with zlib since 0.10.15), and logs:
    - its position and the index byte the engine gives it **today** (`FD`, `FE`, `FF`, `00`, …);
    - its new and override record counts, and any masters that are themselves sharing plugins;
-   - precombine/previs CELLs (`PCMB`, `XCRI` / `VISI`, `RVIS`, `XPRI`, as in xEdit's `wbDefinitionsFO4`). A plugin with any is **EXCLUDED** (decision 3);
-   - compressed CELL records it could **not** check (no decompressor in Atlas yet; such a plugin is not confirmed free of precombines);
+   - precombine/previs markers (`PCMB`, `XCRI` / `VISI`, `RVIS`, `XPRI`, as in xEdit's `wbDefinitionsFO4`), counted **separately for new cells** (cells it defines) **and override cells** (edits of a master's cells). Since 0.10.15. Any marker **EXCLUDES** the plugin (decision 3), and the reason says which kind:
+     - **new cells:** their precombined meshes and previs files are named after this plugin and the cell's FormID (`meshes\precombined\<plugin>\<cell>_…`, `vis\<plugin>\<cell>.uvd`). Under sharing the game would look under the slot's name, so the files would have to move, as the Multiplexer does when it compiles a new cell (its `PRECOMBINED_CELLS_DESIGN.md`), or be rebaked;
+     - **override cells only:** the files are named after the master, which keeps its index. What would change is the numbering of the previs ID table, which follows the winning plugin (Multiplexer P2b). **UNVERIFIED** for A4: whether the game resolves these paths from the defining plugin under sharing. Until that is shown in game, these plugins stay excluded;
+   - CELL records that could not be read (a corrupt compressed record). Such a plugin is excluded too (fail closed), since its precombines are not ruled out;
    - the packed range it would get and three sample assignments (`file-local → slot-local`, from `0x000800`, in load order then by file-local ID);
 4. logs the registry size against the slot's capacity, and gate G1 as open.
 
@@ -162,8 +164,8 @@ Nothing is stored: the registry exists only in memory for the log. Nothing is ho
 
 Unit tests (`test_research`, `test_f4se`):
 - 257 full plugins give the slot at `FD`, four sharing plugins, today's bytes `FD`, `FE`, `FF`, `00`, and packing from `0x800`;
-- a PCMB plugin is excluded;
+- a plugin defining a PCMB cell is excluded for its new cells, one editing a master's compressed XPRI cell for override cells only, one with a corrupt compressed cell as unreadable;
 - a sharing plugin can be a master of another;
 - a simulated limit with the slot installed;
-- the CELL marker scan;
+- the CELL marker scan, new and override cells counted apart, compressed records inflated;
 - the setting is off by default.

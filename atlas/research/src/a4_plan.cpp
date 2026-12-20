@@ -80,17 +80,31 @@ namespace atlas::research
                 s.newRecords = sum.newRecords;
                 s.overrideRecords = sum.overrideRecords;
                 s.compressedRecords = sum.compressedRecords;
-                s.cellsScanned = sum.cellsScanned;
-                s.precombineCells = sum.precombineCells;
-                s.previsCells = sum.previsCells;
-                s.compressedCellsUnchecked = sum.compressedCellsUnchecked;
+                s.newCells = sum.newCells;
+                s.overrideCells = sum.overrideCells;
+                s.compressedCells = sum.compressedCells;
+                s.uncheckedCells = sum.uncheckedCells;
                 for (const auto& m : sum.header.masters)
                     if (std::find(sharingNames.begin(), sharingNames.end(), Lower(m)) != sharingNames.end()) s.sharingMasters.push_back(m);
 
-                if (s.precombineCells || s.previsCells)
+                // Decision 3: any precombine/previs data excludes the plugin. The reason says which kind of cell, because
+                // they differ: a new cell's files are named after this plugin (they would have to move to the slot's
+                // name), an override's are named after the master. Cells that could not be read exclude it too.
+                const std::string move = ": move it before full position " + std::to_string(plan.keep);
+                if (s.newCells.Any())
                 {
                     s.excluded = true;
-                    s.exclusionReason = "precombines/previs: move it before full position " + std::to_string(plan.keep);
+                    s.exclusionReason = "precombines/previs in new cells it defines" + move;
+                }
+                else if (s.overrideCells.Any())
+                {
+                    s.excluded = true;
+                    s.exclusionReason = "precombines/previs in override cells only (none in new cells)" + move;
+                }
+                else if (s.uncheckedCells)
+                {
+                    s.excluded = true;
+                    s.exclusionReason = std::to_string(s.uncheckedCells) + " CELL record(s) could not be read, so precombines are not ruled out" + move;
                 }
                 else
                 {
