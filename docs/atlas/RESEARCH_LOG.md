@@ -1060,3 +1060,8 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 ### Next
 - Who calls `0x30C030` and `0xCDE410`, and what builds their table: confirms or rules out the save-load path.
 - Read the assembly of `0x30C030` around the `FE` branch.
+- **Update (2026-12-20, assembly from the user):**
+  - **The `0x30C030` "defect" was a decompiler artefact.** The assembly at `0x14030C0A5` is `SHR EAX,0xC` then `AND EAX,0xFFF` (`25 FF 0F 00 00`). Ghidra's pseudocode dropped the mask. **CONFIRMED:** both `0x30C030` and `0xCDE410` take the light index as `(id >> 12) & 0xFFF`, check it against the light count (`+0x48` / `+0x28`), and the full index against the full count (`+0x30` / `+0x10`). Both are correct for light plugins.
+  - **`0x30C030` (242 bytes) has 6 call sites:** `0x5BD020` ×3, `0x5C9590`, `0x5C95C0` and `0x5C95F0`. It reads the 4 ID bytes one at a time from a byte cursor at `param_1 + 0x10`, so the table and the cursor belong to one reader object. A zero ID returns null without a lookup.
+  - **`0xCDE410` (99 bytes) has one caller, `0xCDB4D0`.**
+  - The B11 (save) hypothesis for this table is still unconfirmed. Next: decompile `0x1405C9590` (likely a small wrapper), `0x1405BD020` and `0x140CDB4D0`, and find what fills the table at reader `+0x20`/`+0x38`.
