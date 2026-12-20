@@ -1065,3 +1065,30 @@ TESFile* MasterByNumber(TESFile* file, uint n):
   - **`0x30C030` (242 bytes) has 6 call sites:** `0x5BD020` ×3, `0x5C9590`, `0x5C95C0` and `0x5C95F0`. It reads the 4 ID bytes one at a time from a byte cursor at `param_1 + 0x10`, so the table and the cursor belong to one reader object. A zero ID returns null without a lookup.
   - **`0xCDE410` (99 bytes) has one caller, `0xCDB4D0`.**
   - The B11 (save) hypothesis for this table is still unconfirmed. Next: decompile `0x1405C9590` (likely a small wrapper), `0x1405BD020` and `0x140CDB4D0`, and find what fills the table at reader `+0x20`/`+0x38`.
+
+## 2026-12-20 · RL-0036 · Who uses the stored file table: an object deserialiser and a remapped ID index (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x1405C9590`, `0x1405BD020` and `0x140CDB4D0`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research.
+
+### `0x5C9590`: wrapper
+- Zeroes an output, calls `0x30C030(reader, &out)`, stores the form pointer. (`0x5C95C0`/`0x5C95F0` are presumably the same shape.)
+
+### `0x5BD020`: deserialise an object from a byte stream
+- `param_2` is the reader from RL-0035 (cursor `+0x10`, file table `+0x20`/`+0x38`). It reads bytes, 4-byte counts and form IDs from it in a fixed order, resolving each form ID through `0x30C030`:
+  - an optional pair of forms (into a 0x18-byte block at `param_1[0x49]`) with 4 bytes in between (`param_1 + 0x2EA..0x2ED`);
+  - a byte count, then that many forms into an array (`param_1[0x5A]`, count at `param_1 + 0x2E8`);
+  - two hash maps keyed by a 4-byte value (`param_1[0x5F]`, `param_1[0x5C]`), a 4-byte list (`param_1[0x5B]`), and 12 trailing bytes (`param_1 + 0x278..0x283`).
+- It calls the object's own vfunc `+0x68` with `0x1000000` and `0x800`, which looks like setting "changed" or "loaded" flags.
+- **Reading:** a load routine for one class of object, from data written with a recorded plugin table. The class is UNKNOWN; no names are assumed.
+
+### `0xCDB4D0`: build a two-way index of remapped IDs
+- Reads a count and then that many 4-byte IDs from a stream (`0xCDA3E0` reads N bytes).
+- **CONFIRMED in this code:** an ID whose top byte is **not `FF`** is remapped with `0xCDE410` through the global table **`DAT_145A73360`**. An `FF` ID (a form created in game) is kept **unchanged**. A remap that fails gives 0 and is skipped.
+- Each surviving ID goes into two hash maps: ID → sequence number (`param_1 + 0x08`) and sequence number → ID (`param_1 + 0x38`). The counter at `param_1 + 0x60` advances for every entry, including skipped ones.
+- **Why this points to saves (strong hypothesis, B11):** "remap plugin IDs through a recorded plugin table, keep `FF` IDs as they are" is exactly what loading saved data needs. Forms created in game are stored in the save itself, so their `FF` IDs stay valid; plugin IDs must follow the plugin's new position.
+- **T1 implication:** the recorded table maps one saved index to one plugin. If two plugins shared a runtime index when the data was written, the saved ID cannot say which one it meant. T1 would need Atlas to record its own mapping beside the save (a co-save), because the engine table cannot hold it.
+
+### Next
+- Cross References for **`0x145A73360`**: find the code that **writes** it (expected: save loading, filled from the save's plugin list).
+- The callers of `0x140CDB4D0` and `0x1405BD020`.
