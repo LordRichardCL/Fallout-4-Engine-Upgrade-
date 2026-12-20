@@ -1103,3 +1103,31 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 
 ### Next
 - Decompile `0x140CDBC60`, `0x140CDBCD0` and `0x140CDE9F0`.
+
+## 2026-12-20 · RL-0038 · Save loading located: `0xCDE9F0` remaps the save's form ID array through the save's plugin table (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140CDBC60`, `0x140CDBCD0` and `0x140CDE9F0`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research.
+- **Correction:** RL-0035 and RL-0036 called the save boundary "B11". In DESIGN_A4_IDENTITY_MODEL.md it is **B8** (save write/read); B11 is other caches. Read those entries as B8.
+
+### `DAT_145A73360` is a 0x370-byte singleton
+- `0xCDBC60` allocates `0x370` bytes, constructs them with `0xCDB990` and stores the pointer in `DAT_145A73360`. `0xCDBCD0` destroys it (`0xCDBB20`), frees it and clears the pointer. These are the only three writes (RL-0037).
+- Its first `0x30` bytes are the file table that `0xCDE410` reads (RL-0035).
+- **Strong hypothesis:** this is the engine's save/load manager. Its 340 reads in 255 functions fit that, because much of the engine records "this form changed" for the next save.
+
+### `0xCDE9F0`: load a game (CONFIRMED by its strings)
+- Logs `"***Loading game: %s (%s)"` at the start and `"---Finished loading game: %s"` at the end. It reports `"Form '%s' (%08X) was saved with form type %s, but currently has form type %s.  Its loading will be skipped."`
+- Order, as decompiled:
+  1. `0xCDF6D0(this, stream, …)` reads the save's opening part; on failure the load stops unless `param_3` is set. **Hypothesis:** it reads the header and the **plugin list** into the file table. To decompile next.
+  2. It reads a **100-byte table** of section offsets and counts (`local_338`) and seeks with it.
+  3. It calls **`0xCDB4D0` twice**, for `this + 0x2B8` and `this + 0x30`. Each reads a count and then that many 4-byte form IDs. Plugin IDs are remapped through the save's file table with `0xCDE410`; `FF` IDs pass unchanged (RL-0036). **Strong hypothesis:** these are the save's two form ID arrays; references stored in the rest of the save are indexes into them, which is why `0xCDB4D0` also builds sequence number → ID maps.
+  4. It loops over `local_314` changed-form records: reads each header (`0xD06370`), looks up the form with `LookupByID` (`0x152C90`), checks the saved form type against the current one, and applies the change data.
+  5. Data loading is flagged during this (`TESDataHandler + 0x1011` = 1, then 0).
+
+### What this means for A4 (B8)
+- **CONFIRMED in this code:** saved plugin form IDs are 32-bit, carry the save-time plugin index in the top byte, and are remapped on load by keeping the low 24 bits and replacing the top byte with the file's current index (`0x131FA0`).
+- **Revised T1 requirement (replaces the RL-0036 note):** if sharing plugins get disjoint parts of the host's 24-bit range, a saved ID still names a unique form after the remap, because the low 24 bits survive. The requirement is that **Atlas assigns the same ranges again when the save is loaded**. It needs the mapping in Atlas's co-save (as §4.3 already plans) and a check on load. Per-ID disambiguation is not needed.
+- **Open:** which plugins the engine writes into the save's plugin list (only real index holders?), and what happens to a sharing plugin's forms if its host is missing when the save is loaded.
+
+### Next
+- Decompile `0x140CDF6D0` (plugin list read) and `0x140CDB990` (the singleton's constructor).
