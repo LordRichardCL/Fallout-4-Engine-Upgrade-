@@ -1131,3 +1131,42 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 
 ### Next
 - Decompile `0x140CDF6D0` (plugin list read) and `0x140CDB990` (the singleton's constructor).
+
+## 2026-12-20 · RL-0039 · The save's plugin list: read by name into the save-load manager's file table (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140CDF6D0` and `0x140CDB990`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research.
+
+### `0xCDF6D0`: read the save's plugin list (CONFIRMED in this code)
+1. Clears the full-file array (`this + 0x00`) and the light-file array (`this + 0x18`).
+2. Reads a **1-byte** full-plugin count, then that many names. For each name it finds the loaded file by name (`0x115390` on `TESDataHandler`) and checks that it is loaded (`0x130540`):
+   - found: appends the `TESFile*`, so **save index n → the file of that name in the current load order**;
+   - missing: appends **null**, logs `"Cannot find file %s referenced in the save game.  Errors may result."`, records the name in a list (`param_3`) and returns false. `0xCDE9F0` then stops the load unless its `param_3` is set (RL-0038).
+3. If the save's version byte (reader vfunc `+0x08`) is above **`0x43`**, it reads a **2-byte** light-plugin count and the light names the same way into the light array.
+- This matches RL-0021 (8-bit full count, 16-bit light count) from the savescan side. **CONFIRMED:** the table `0xCDE410` uses is indexed by position **in the save**, and holds the file **of that name** now. That is the whole save remap: by name, never by old index.
+- **Consequence:** a saved ID whose plugin is missing maps to null; `0xCDE410` returns 0 and `0xCDB4D0` drops it (RL-0036). It does not turn into another plugin's form.
+
+### `0xCDB990`: the save-load manager's constructor (layout, strong hypotheses)
+| Offset | Constructed as | Use seen |
+|---|---|---|
+| `+0x00`, `+0x10` | array (`0x141B10FD0`), its size block (`0x141B10D00`) | full files from the save (above) |
+| `+0x18`, `+0x28` | the same pair | light files from the save |
+| `+0x30` | `0xCDAF60` | form ID index #2 read by `0xCDB4D0` |
+| `+0xE0` | `0xCFCC90` | used by the load loop (`0xCFCD50`, `0xCE3BC0`) |
+| `+0x1A8` | `0xCD7B80` | receives forms whose change data was applied (`0x178DB0`) |
+| `+0x2B8` | `0xCDAF60` | form ID index #1 read by `0xCDB4D0` |
+| `+0x320` | `0xCE9B70` | load log (`"***Loading game"`) |
+| `+0x338`/`+0x348` | array + size | changed-form records |
+| `+0x350` | `0x38`-byte object (`0xCD7F70`) | per-form change flags (looked up by form ID in the load loop) |
+| `+0x360` | flags | bit 0 set at construction; bits 0 and 1 set while loading |
+| `+0x364` | byte, `0xFF` | reset after loading |
+
+- The two `0xCDAF60` objects (`+0x30`, `+0x2B8`) confirm `0xCDB4D0`'s two calls read into the same kind of index.
+
+### What this means for A4 (B8)
+- The save's plugin list is **names with an 8-bit full count**, so a T1 sharing plugin cannot appear in it. Its forms are saved under its **host's** name and index. On load they are remapped to the host's current index with the low 24 bits kept (RL-0038).
+- So T1 is load-safe when **(a)** the host is present, **(b)** Atlas reassigns the same ranges (from its co-save), and **(c)** a sharing plugin's range never overlaps its host's own record IDs. If (c) holds and the sharing plugin is later removed, its saved IDs resolve to nothing in the host's range, so they are dropped, not misread.
+- If the host is missing, the whole slot is dropped with the engine's own warning. That is acceptable and visible.
+
+### Next
+- The save **writer** (where the plugin list is built): it decides whether only real index holders are listed. Search FERS strings near `"***Loading game"` for a saving counterpart (e.g. "Saving game"), or look at callers of `0xCDE410`'s inverse.
