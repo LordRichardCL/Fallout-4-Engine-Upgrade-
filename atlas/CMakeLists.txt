@@ -30,7 +30,7 @@ add_library(atlas_diagnostics diagnostics/src/diagnostics.cpp)
 target_include_directories(atlas_diagnostics PUBLIC diagnostics/include)
 
 # Atlas.Research - plugin file reader and load-order index projection (offline, read-only).
-add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.cpp research/src/save_scan.cpp)
+add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.cpp research/src/save_scan.cpp research/src/a4_plan.cpp)
 target_include_directories(atlas_research PUBLIC research/include)
 target_link_libraries(atlas_research PUBLIC atlas_formid)
 

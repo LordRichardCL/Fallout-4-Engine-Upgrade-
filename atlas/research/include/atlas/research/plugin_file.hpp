@@ -55,6 +55,13 @@ namespace atlas::research
         std::map<std::string, std::uint64_t> recordsByType;
         bool touchesWorldData = false;   ///< WRLD/CELL/LAND/NAVM/REFR/ACHR/PGRE/PMIS/PHZD present
 
+        // Filled only with ReadOptions::collectNewLocalIds / scanCells.
+        std::vector<std::uint32_t> newLocalIds;   ///< local IDs (low 24 bits) of the new records, in file order
+        std::uint64_t cellsScanned = 0;           ///< uncompressed CELL records whose subrecords were read
+        std::uint64_t precombineCells = 0;        ///< CELL with PCMB (precombined timestamp) or XCRI (combined refs)
+        std::uint64_t previsCells = 0;            ///< CELL with VISI/RVIS (previs) or XPRI (previs refs)
+        std::uint64_t compressedCellsUnchecked = 0;   ///< compressed CELL records: not decompressed, so not checked
+
         /// Light per header flag or .esl extension (documented engine behaviour, unverified by Atlas).
         [[nodiscard]] bool IsLight() const;
         /// Master per header flag or .esm/.esl extension (documented engine behaviour, unverified by Atlas).
@@ -67,8 +74,18 @@ namespace atlas::research
         std::vector<std::string> problems;   ///< structural issues; non-empty with a summary = partially read
     };
 
+    struct ReadOptions
+    {
+        bool headerOnly = false;          ///< stop after the TES4 record (fast load-order projection)
+        bool collectNewLocalIds = false;  ///< fill PluginSummary::newLocalIds
+        /// Read the subrecords of uncompressed CELL records for the precombine/previs markers
+        /// (PCMB, XCRI, VISI, RVIS, XPRI; xEdit wbDefinitionsFO4). Compressed CELLs are counted, not read.
+        bool scanCells = false;
+    };
+
     /// Reads a plugin. `headerOnly` stops after the TES4 record (fast load-order projection).
     [[nodiscard]] ReadResult ReadPlugin(const std::filesystem::path& path, bool headerOnly = false);
+    [[nodiscard]] ReadResult ReadPlugin(const std::filesystem::path& path, const ReadOptions& options);
 
     [[nodiscard]] std::string FourCC(std::uint32_t value);
 }

@@ -1283,4 +1283,79 @@ TEST_CASE("code comparison: refused on another runtime")
     CHECK(!Contains(r.lines, "Code fingerprint"));
 }
 
+namespace
+{
+    // A header-only plugin: TES4 with HEDR and the given masters, then optional record bytes.
+    void WriteFakePlugin(const std::filesystem::path& path, const std::vector<std::string>& masters, std::uint32_t flags,
+                         const std::vector<std::uint8_t>& records = {})
+    {
+        std::vector<std::uint8_t> body;
+        auto put = [&](const void* p, std::size_t n) { const auto* c = static_cast<const std::uint8_t*>(p); body.insert(body.end(), c, c + n); };
+        auto sub = [&](const char* type, const void* p, std::uint16_t n) { put(type, 4); put(&n, 2); put(p, n); };
+        const std::uint8_t hedr[12] = { 0, 0, 0x80, 0x3F, 0, 0, 0, 0, 0x01, 0x08, 0, 0 };
+        sub("HEDR", hedr, 12);
+        for (const auto& m : masters)
+        {
+            sub("MAST", m.c_str(), static_cast<std::uint16_t>(m.size() + 1));
+            const std::uint8_t data[8] = {};
+            sub("DATA", data, 8);
+        }
+        std::vector<std::uint8_t> file;
+        auto fput = [&](const void* p, std::size_t n) { const auto* c = static_cast<const std::uint8_t*>(p); file.insert(file.end(), c, c + n); };
+        const auto size = static_cast<std::uint32_t>(body.size());
+        const std::uint32_t zero = 0;
+        const std::uint16_t formVersion = 131, zero16 = 0;
+        fput("TES4", 4); fput(&size, 4); fput(&flags, 4); fput(&zero, 4); fput(&zero, 4); fput(&formVersion, 2); fput(&zero16, 2);
+        fput(body.data(), body.size());
+        fput(records.data(), records.size());
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+    }
+}
+
+TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the plan and changes nothing")
+{
+    const auto dir = std::filesystem::temp_directory_path() / "atlas_f4se_a4";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    WriteFakePlugin(dir / "Fallout4.esm", {}, 0x1);
+    std::ofstream list(dir / "plugins.txt");
+    for (int i = 1; i <= 5; ++i)
+    {
+        const auto name = "P" + std::to_string(i) + ".esp";
+        WriteFakePlugin(dir / name, { "Fallout4.esm" }, 0);
+        list << "*" << name << "\n";
+    }
+    list.close();
+
+    auto memory = SampleEngine();
+    auto off = Simulate("documented", memory);
+    CHECK(!Contains(off.lines, "A4 dry run"));
+
+    g_tweakSettings = [&](f4se::PluginSettings& s) {
+        s.a4DryRun = true;
+        s.a4DryRunLimit = 4;
+        s.loadOrderFile = dir / "plugins.txt";
+        s.dataDirectory = dir;
+    };
+    const auto on = Simulate("documented", memory);
+    g_tweakSettings = nullptr;
+    CHECK(Contains(on.lines, "A4 dry run | Full plugins: 6 | Limit: 4 | Mode: SIMULATED"));
+    CHECK(Contains(on.lines, "A4 slot | Plugin: AtlasSlot01.esp | Installed: no (it would be added here) | Index: 0x03 | Keep own index: 3 full plugins"));
+    CHECK(Contains(on.lines, "A4 would share: P3.esp | Position: 3 | Index today: 0x03 | New records: 0"));
+    CHECK(Contains(on.lines, "A4 would share: P5.esp | Position: 5"));
+    CHECK(Contains(on.lines, "A4 gate G1 (open)"));
+    CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
+    CHECK_EQ(on.observations, 0);   // documented address: no engine read at all
+
+    f4se::PluginSettings s;
+    std::vector<std::string> w;
+    s.ApplyIni("bA4DryRun=yes\niA4DryRunLimit=999\n", w);
+    CHECK(!s.a4DryRun);
+    CHECK_EQ(s.a4DryRunLimit, 0u);
+    CHECK_EQ(w.size(), 1u);
+    s.ApplyIni("bA4DryRun=1\niA4DryRunLimit=200\n", w);
+    CHECK(s.a4DryRun);
+    CHECK_EQ(s.a4DryRunLimit, 200u);
+}
+
 TEST_MAIN("f4se")

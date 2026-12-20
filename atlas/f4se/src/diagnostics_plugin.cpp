@@ -1,10 +1,12 @@
 #include "atlas/f4se/diagnostics_plugin.hpp"
 
 #include "atlas/core/hook_gate.hpp"
+#include "atlas/research/a4_plan.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -112,6 +114,22 @@ namespace atlas::f4se
             if (key == "scomparecode" && eq != std::string::npos)
             {
                 compareTargets = ParseCodeTargets(line.substr(eq + 1), warnings);
+                continue;
+            }
+            if (key == "ba4dryrun" && eq != std::string::npos)
+            {
+                a4DryRun = Trim(line.substr(eq + 1)) == "1";   // opt-in: only an explicit 1 enables it
+                continue;
+            }
+            if (key == "ia4dryrunlimit" && eq != std::string::npos)
+            {
+                const auto value = Trim(line.substr(eq + 1));
+                char* end = nullptr;
+                const unsigned long n = value.empty() ? 0 : std::strtoul(value.c_str(), &end, 10);
+                if (value.empty() || (end && *end == '\0' && (n == 0 || (n >= 2 && n <= research::kA4FullLimit))))
+                    a4DryRunLimit = static_cast<std::uint32_t>(n);
+                else
+                    warnings.push_back("iA4DryRunLimit=" + value + " ignored: use 0 (the real limit) or 2-254");
                 continue;
             }
             if (key == "btracelookup" && eq != std::string::npos)
@@ -321,6 +339,8 @@ namespace atlas::f4se
             InstallLookupTrace();
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_codeCompared)
             CompareCode();
+        if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_a4DryRunDone)
+            RunA4DryRun();
 
         // Startup timing: the data load does the same work every start (RL-0017: 23.8 M lookups, within 0.01 %), so
         // comparing it with the trace on and off measures the hook's overhead without depending on a save.
@@ -933,6 +953,85 @@ namespace atlas::f4se
             }
         }
         m_log->Emit(Channel::Runtime, "Code comparison done", { { "Fingerprinted", std::to_string(ok) + " of " + std::to_string(targets.size()) } });
+    }
+
+    void DiagnosticsPlugin::RunA4DryRun()
+    {
+        m_a4DryRunDone = true;
+        if (!m_settings.a4DryRun) return;
+        const char* kNote = "read-only dry run (A4 stage 0): nothing is hooked, changed or written";
+        if (m_settings.loadOrderFile.empty() || m_settings.dataDirectory.empty())
+        {
+            m_log->Emit(Channel::PluginIndexing, "A4 dry run skipped: no plugins.txt or Data folder");
+            return;
+        }
+        std::ifstream in(m_settings.loadOrderFile);
+        if (!in)
+        {
+            m_log->Emit(Channel::PluginIndexing, "A4 dry run skipped: load order file unreadable", { { "File", m_settings.loadOrderFile.string() } });
+            return;
+        }
+        std::vector<std::string> creationClub;
+        std::error_code ec;
+        if (!m_settings.creationClubFile.empty() && std::filesystem::exists(m_settings.creationClubFile, ec))
+            creationClub = ReadCreationClubList(m_settings.creationClubFile);
+        const auto order = WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
+        const auto projection = research::ProjectLoadOrder(order, m_settings.dataDirectory);
+
+        research::A4PlanOptions options;
+        if (m_settings.a4DryRunLimit != 0) options.fullLimit = m_settings.a4DryRunLimit;
+        const auto plan = research::PlanIndexSharing(projection, m_settings.dataDirectory, options);
+        const auto n = [](std::uint64_t v) { return std::to_string(v); };
+        const auto hex6 = [](std::uint32_t v) {
+            char b[16];
+            std::snprintf(b, sizeof b, "%06X", v);
+            return std::string(b);
+        };
+
+        m_log->Emit(Channel::PluginIndexing, "A4 dry run", { { "Full plugins", n(plan.fullPlugins) }, { "Limit", n(plan.limit) },
+                                                            { "Mode", plan.simulated ? "SIMULATED limit (iA4DryRunLimit); the real limit is 254" : "real limit" },
+                                                            { "Sharing", plan.needed ? "would be needed" : "not needed" }, { "Note", kNote } });
+        for (const auto& w : plan.warnings) m_log->Emit(Channel::PluginIndexing, "A4 dry run warning", { { "Detail", w } });
+        if (!plan.needed)
+        {
+            m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Free full indices", n(plan.limit - plan.fullPlugins) } });
+            return;
+        }
+
+        m_log->Emit(Channel::PluginIndexing, "A4 slot", { { "Plugin", plan.slotPlugin },
+                                                         { "Installed", plan.slotInstalled ? "yes" : "no (it would be added here)" },
+                                                         { "Index", diagnostics::Hex2(*plan.slotIndex) },
+                                                         { "Keep own index", n(plan.keep) + " full plugins" } });
+        std::uint64_t excluded = 0, unchecked = 0;
+        for (const auto& s : plan.sharing)
+        {
+            if (s.excluded) ++excluded;
+            if (s.compressedCellsUnchecked) ++unchecked;
+            m_log->Emit(Channel::PluginIndexing, "A4 would share: " + s.name, {
+                { "Position", n(s.position) }, { "Index today", diagnostics::Hex2(s.indexToday) },
+                { "New records", n(s.newRecords) }, { "Overrides", n(s.overrideRecords) },
+                { "Packed", s.packedFirst ? hex6(*s.packedFirst) + "-" + hex6(*s.packedLast) : "-" },
+                { "CELLs checked", n(s.cellsScanned) }, { "Precombine CELLs", n(s.precombineCells) }, { "Previs CELLs", n(s.previsCells) },
+                { "Compressed CELLs not checked", n(s.compressedCellsUnchecked) },
+                { "Status", s.excluded ? "EXCLUDED: " + s.exclusionReason : "would share" } });
+            if (!s.sharingMasters.empty())
+            {
+                std::string masters;
+                for (const auto& m : s.sharingMasters) masters += (masters.empty() ? "" : ", ") + m;
+                m_log->Emit(Channel::PluginIndexing, "A4 sharing masters: " + s.name, { { "Masters", masters } });
+            }
+            for (const auto& a : s.sample)
+                m_log->Emit(Channel::PluginIndexing, "A4 registry sample: " + s.name, { { "File-local", hex6(a.fileLocal) },
+                                                                                    { "Packed", diagnostics::Hex2(*plan.slotIndex) + hex6(a.packed) } });
+            for (const auto& p : s.problems) m_log->Emit(Channel::PluginIndexing, "A4 read problem: " + s.name, { { "Detail", p } });
+        }
+        m_log->Emit(Channel::PluginIndexing, "A4 registry", { { "Records", n(plan.registryRecords) }, { "Capacity", n(plan.registryCapacity) },
+                                                             { "Fits", plan.registryFits ? "yes" : "NO" }, { "Stored", "nowhere (dry run)" } });
+        m_log->Emit(Channel::PluginIndexing, "A4 gate G1 (open)", {
+            { "Risk", "F4SE writes its own co-save plugin list with a 1-byte count; past 255 full plugins it may wrap, and every "
+                      "F4SE plugin's saved data could be misread. Not yet checked; A4 stays a dry run until it is" } });
+        m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
+                                                                 { "With unchecked compressed CELLs", n(unchecked) } });
     }
 
     void DiagnosticsPlugin::DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls)

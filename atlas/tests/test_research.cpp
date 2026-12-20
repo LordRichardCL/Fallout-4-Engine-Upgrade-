@@ -1,13 +1,19 @@
+#include "atlas/research/a4_plan.hpp"
 #include "atlas/research/load_order.hpp"
 #include "atlas/research/plugin_file.hpp"
 #include "atlas/research/save_scan.hpp"
 #include "atlas_test.hpp"
 
 #include <cstring>
+#include <functional>
 #include <fstream>
 #include <sstream>
 
 using namespace atlas::research;
+
+// Stop the case on a failed precondition (the checks after it would read out of range).
+#define REQUIRE(expr) do { if (!(expr)) { atlas_test::Fail(__FILE__, __LINE__, #expr); return; } } while (0)
+#define REQUIRE_EQ(a, b) do { if (!((a) == (b))) { atlas_test::Fail(__FILE__, __LINE__, std::string(#a " == " #b)); return; } } while (0)
 
 namespace
 {
@@ -260,6 +266,136 @@ TEST_CASE("save scan: finds runs of plugin names and reports the bytes before th
 
     const auto empty = atlas::research::ScanSave({ 1, 2, 3 });
     CHECK(empty.runs.empty() && empty.names == 0);
+}
+
+TEST_CASE("cell scan: precombine and previs markers in uncompressed CELLs; compressed CELLs counted, not read")
+{
+    const auto dir = kTmp / "cellscan";
+    std::filesystem::remove_all(dir);
+    const auto bytes = Concat({ Tes4({ "Fallout4.esm" }),
+        Group("CELL", Concat({ Record("CELL", 0x01000801, Concat({ Sub("EDID", Str("A")), Sub("XCRI", Bytes(8, 0)) })),
+                               Record("CELL", 0x01000802, Concat({ Sub("EDID", Str("B")), Sub("VISI", Bytes(4, 0)) })),
+                               Record("CELL", 0x01000803, Sub("EDID", Str("C"))),
+                               Record("CELL", 0x00001234, Bytes(12, 0), kFlagCompressed) })),
+        Group("WEAP", Record("WEAP", 0x01000900, Sub("EDID", Str("W")))) });
+    const auto path = Write(dir, "Cells.esp", bytes);
+
+    ReadOptions ro;
+    ro.collectNewLocalIds = true;
+    ro.scanCells = true;
+    const auto r = ReadPlugin(path, ro);
+    REQUIRE(r.summary.has_value());
+    CHECK(r.problems.empty());
+    CHECK_EQ(r.summary->cellsScanned, 3u);
+    CHECK_EQ(r.summary->precombineCells, 1u);
+    CHECK_EQ(r.summary->previsCells, 1u);
+    CHECK_EQ(r.summary->compressedCellsUnchecked, 1u);
+    CHECK((r.summary->newLocalIds == std::vector<std::uint32_t>{ 0x801, 0x802, 0x803, 0x900 }));
+
+    const auto plain = ReadPlugin(path);   // the default read collects none of it
+    REQUIRE(plain.summary.has_value());
+    CHECK(plain.summary->newLocalIds.empty());
+    CHECK_EQ(plain.summary->cellsScanned, 0u);
+}
+
+namespace
+{
+    // Fallout4.esm plus `count` - 1 full plugins P1..Pn; `body(i)` gives plugin i's records after its TES4.
+    std::vector<LoadOrderEntry> FullOrder(const std::filesystem::path& dir, int count, const std::function<Bytes(int)>& body)
+    {
+        std::filesystem::remove_all(dir);
+        std::vector<LoadOrderEntry> order{ { "Fallout4.esm" } };
+        Write(dir, "Fallout4.esm", Tes4({}, 0x1));
+        for (int i = 1; i < count; ++i)
+        {
+            const auto name = "P" + std::to_string(i) + ".esp";
+            Write(dir, name, Concat({ Tes4({ "Fallout4.esm" }), body(i) }));
+            order.push_back({ name });
+        }
+        return order;
+    }
+}
+
+TEST_CASE("A4 dry run: under the limit nothing would share")
+{
+    const auto dir = kTmp / "a4under";
+    const auto order = FullOrder(dir, 10, [](int) { return Bytes{}; });
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir);
+    CHECK(!plan.needed);
+    CHECK(!plan.simulated);
+    CHECK_EQ(plan.fullPlugins, 10u);
+    CHECK(plan.sharing.empty());
+}
+
+TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed from 0x800, precombines excluded")
+{
+    const auto dir = kTmp / "a4over";
+    auto order = FullOrder(dir, 256, [](int i) {
+        if (i == 254)   // the second sharing plugin carries precombines
+            return Group("CELL", Record("CELL", 0x01000801, Concat({ Sub("EDID", Str("X")), Sub("PCMB", Bytes(4, 0)) })));
+        return Group("WEAP", Concat({ Record("WEAP", 0x01000810, Sub("EDID", Str("A"))), Record("WEAP", 0x01000805, Sub("EDID", Str("B"))),
+                                      Record("WEAP", 0x00012345, Sub("EDID", Str("Override"))) }));
+    });
+    // P256: a master of its own that is another sharing plugin (P253); its new records have master index 2.
+    Write(dir, "P256.esp", Concat({ Tes4({ "Fallout4.esm", "P253.esp" }), Group("WEAP", Record("WEAP", 0x02000800, Sub("EDID", Str("C")))) }));
+    order.push_back({ "P256.esp" });
+
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir);
+    REQUIRE(plan.needed);
+    CHECK_EQ(plan.fullPlugins, 257u);
+    CHECK(!plan.slotInstalled);
+    CHECK_EQ(*plan.slotIndex, 0xFDu);
+    CHECK_EQ(plan.keep, 253u);
+    REQUIRE_EQ(plan.sharing.size(), 4u);
+    CHECK_EQ(plan.sharing[0].name, std::string("P253.esp"));
+    CHECK_EQ(plan.sharing[0].indexToday, 0xFDu);
+    CHECK_EQ(plan.sharing[1].indexToday, 0xFEu);   // today: the light marker
+    CHECK_EQ(plan.sharing[2].indexToday, 0xFFu);   // today: runtime forms
+    CHECK_EQ(plan.sharing[3].indexToday, 0x00u);   // today: collides with Fallout4.esm
+
+    CHECK(!plan.sharing[0].excluded);
+    CHECK_EQ(plan.sharing[0].newRecords, 2u);
+    CHECK_EQ(plan.sharing[0].overrideRecords, 1u);
+    REQUIRE_EQ(plan.sharing[0].sample.size(), 2u);
+    CHECK_EQ(plan.sharing[0].sample[0].fileLocal, 0x805u);   // sorted by file-local ID
+    CHECK_EQ(plan.sharing[0].sample[0].packed, 0x800u);
+    CHECK_EQ(plan.sharing[0].sample[1].packed, 0x801u);
+
+    CHECK(plan.sharing[1].excluded);
+    CHECK_EQ(plan.sharing[1].precombineCells, 1u);
+    CHECK(!plan.sharing[1].packedFirst.has_value());
+
+    CHECK_EQ(*plan.sharing[2].packedFirst, 0x802u);   // continues after P253; the excluded P254 takes nothing
+    CHECK((plan.sharing[3].sharingMasters == std::vector<std::string>{ "P253.esp" }));
+    CHECK_EQ(*plan.sharing[3].packedFirst, 0x804u);
+    CHECK_EQ(plan.registryRecords, 5u);
+    CHECK(plan.registryFits);
+}
+
+TEST_CASE("A4 dry run: a simulated limit, with the slot plugin installed, keeps the slot's own position")
+{
+    const auto dir = kTmp / "a4sim";
+    auto order = FullOrder(dir, 6, [](int) { return Group("WEAP", Record("WEAP", 0x01000800, Sub("EDID", Str("A")))); });
+    Write(dir, "AtlasSlot01.esp", Tes4({ "Fallout4.esm" }));
+    order.insert(order.begin() + 2, { "AtlasSlot01.esp" });   // full position 2
+
+    A4PlanOptions options;
+    options.fullLimit = 4;
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    REQUIRE(plan.needed);
+    CHECK(plan.simulated);
+    CHECK(plan.slotInstalled);
+    CHECK_EQ(*plan.slotIndex, 2u);
+    CHECK_EQ(plan.keep, 3u);   // Fallout4.esm, P1, P2 (the slot sits between P1 and P2)
+    REQUIRE_EQ(plan.sharing.size(), 3u);
+    CHECK_EQ(plan.sharing[0].name, std::string("P3.esp"));
+    CHECK_EQ(plan.sharing[0].position, 4u);   // counted with the slot before it
+    CHECK(plan.warnings.empty());
+
+    options.fullLimit = 1;   // out of range: clamped, with a warning
+    const auto clamped = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    CHECK_EQ(clamped.limit, 2u);
+    CHECK(!clamped.warnings.empty());
 }
 
 TEST_MAIN("Atlas.Research")

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.14: A4 stage 0, the index-sharing dry run (read-only)
+- **The A4 proposal's four decisions are recorded:**
+  - a dedicated empty slot plugin, `AtlasSlot01.esp`;
+  - new saves leave the sharing plugins out of their plugin list;
+  - plugins with precombines or previs never share;
+  - stage 0 starts now.
+- **New AtlasDiagnostics setting `bA4DryRun`** (off by default). With `bA4DryRun=1`, at startup Atlas reads `plugins.txt` and the plugin files and logs what index sharing **would** do past 254 full plugins:
+  - which plugins would share the slot, and the index byte each gets **today** (`FD`, `FE`, `FF`, `00`: the collisions);
+  - their new and override record counts, and the IDs they would be given, with samples;
+  - plugins **excluded** because they carry precombines or previs (CELL `PCMB`/`XCRI`/`VISI`/`RVIS`/`XPRI`), and compressed CELLs that could not be checked;
+  - whether everything fits one slot, and the open F4SE co-save question (G1).
+
+  Nothing is hooked, changed or written, and the ID table is not saved anywhere.
+- **`iA4DryRunLimit`** simulates a lower limit (2–254), so the plan can be seen on a load order under 254. For example, `200` on 218 plugins makes the last 19 "share". The log marks it SIMULATED.
+- The plugin reader can now collect new-record IDs and scan uncompressed CELL subrecords. Unit tests cover the planner, the scan and the setting.
+
 ## 0.10.13: Readable right-click menus; correct text in exported columns
 - **Right-click menus now use the dark theme.** They have a dark panel background, light text, a green highlight on the hovered item, and a dark separator. Before, the light Windows default menu was nearly unreadable under FERS's light text.
 - **Exports now contain the text a column shows.** Columns drawn with a template, such as **Kind** in Cross References ("data read", "call"), were exported as the raw internal record (`XrefEntry { … }`). Each bound text is now evaluated directly.

@@ -1,6 +1,6 @@
 # A4: plugins beyond 254 by index sharing (T1)
 
-**Status: DRAFT proposal, for review. Nothing here is implemented or approved.** It follows the Atlas rules:
+**Status: proposal; decisions 1–4 accepted (2026-12-20, §7). Stage 0 (the read-only dry run) is implemented in 0.10.14. Nothing that changes the engine is implemented or approved.** It follows the Atlas rules:
 - evidence first, then the proposed change, then a testing strategy;
 - no invented addresses;
 - no silent changes to save files.
@@ -132,9 +132,38 @@ Each stage ends with a log review before the next starts. **Rollback** at any st
 3. A hook-site proposal for C1/C2/C3 in the A3 format: exact bytes, patch, refusal rules. Promote those three addresses to **verified** with in-game evidence. This needs separate approval.
 4. Stages 1–3.
 
-## 7. Decisions needed
+## 7. Decisions (recorded 2026-12-20)
 
-1. **Dedicated empty slot plugin** (`AtlasSlot01.esp`) rather than sharing a real plugin's slot? *(recommended)*
-2. **C3:** new saves written while sharing is active leave the sharing plugins out of the save's plugin list. Accept?
-3. **Plugins with precombines/previs** are not allowed to share (Atlas asks the user to move them below 254). Accept?
-4. **Start stage 0** (read-only dry run) now?
+The user accepted all four. The gates in §3 stay open; C1–C3 still need their own hook-site proposal (§6 step 3).
+
+| Question | Decision |
+|---|---|
+| 1. A **dedicated empty slot plugin** (`AtlasSlot01.esp`) rather than sharing a real plugin's slot? | **Accepted** |
+| 2. **C3:** new saves written while sharing is active leave the sharing plugins out of the save's plugin list? | **Accepted** |
+| 3. **Plugins with precombines/previs** may not share (Atlas asks the user to move them below 254)? | **Accepted** |
+| 4. **Start stage 0** (the read-only dry run) now? | **Accepted**; implemented in 0.10.14 (§8) |
+
+## 8. Stage 0: the dry run (0.10.14)
+
+`bA4DryRun=1` in `AtlasDiagnostics.ini`. At PostPostLoad, before game data loads, Atlas:
+1. reads `plugins.txt`, the implicit masters and `Fallout4.ccc`, and projects the load order (the same projection as the prediction check, RL-0014);
+2. if there are more full plugins than the limit, places the slot (its own position if `AtlasSlot01.esp` is installed, otherwise at index limit − 1). The first limit − 1 real full plugins keep their index; the rest would share;
+3. reads each sharing plugin in full (record headers, plus the subrecords of uncompressed CELL records), and logs:
+   - its position and the index byte the engine gives it **today** (`FD`, `FE`, `FF`, `00`, …);
+   - its new and override record counts, and any masters that are themselves sharing plugins;
+   - precombine/previs CELLs (`PCMB`, `XCRI` / `VISI`, `RVIS`, `XPRI`, as in xEdit's `wbDefinitionsFO4`). A plugin with any is **EXCLUDED** (decision 3);
+   - compressed CELL records it could **not** check (no decompressor in Atlas yet; such a plugin is not confirmed free of precombines);
+   - the packed range it would get and three sample assignments (`file-local → slot-local`, from `0x000800`, in load order then by file-local ID);
+4. logs the registry size against the slot's capacity, and gate G1 as open.
+
+Nothing is stored: the registry exists only in memory for the log. Nothing is hooked, called or written.
+
+`iA4DryRunLimit=N` (2–254) **simulates** a lower limit so the plan can be checked on a load order under 254 (e.g. `200` on a 218-plugin setup makes the last 19 full plugins "share"). The log says SIMULATED.
+
+Unit tests (`test_research`, `test_f4se`):
+- 257 full plugins give the slot at `FD`, four sharing plugins, today's bytes `FD`, `FE`, `FF`, `00`, and packing from `0x800`;
+- a PCMB plugin is excluded;
+- a sharing plugin can be a master of another;
+- a simulated limit with the slot installed;
+- the CELL marker scan;
+- the setting is off by default.

@@ -99,10 +99,13 @@ namespace atlas::f4se
         std::filesystem::path hookSiteDirectory;  ///< holds <runtime>.tsv hook sites; empty = no hooks possible
         bool compareCode = false;                 ///< OPT-IN, read-only: fingerprint research functions for the GOG comparison
         std::vector<CodeTarget> compareTargets;   ///< from sCompareCode; empty = DefaultCodeTargets()
+        bool a4DryRun = false;                    ///< OPT-IN, read-only: A4 stage 0, log what index sharing would do
+        std::uint32_t a4DryRunLimit = 0;          ///< iA4DryRunLimit: 0 = the real limit (254); 2-254 simulates a lower one
 
         /// Runtime and PluginIndexing on; everything else off.
         [[nodiscard]] static diagnostics::Config DefaultDiagnostics();
-        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup, bTraceLookup, bCompareCode, sCompareCode).
+        /// Applies an AtlasDiagnostics.ini ("[Diagnostics]" keys plus bObserveLoadedFiles, bProbeAddresses, bVerifyLookup, bTraceLookup, bCompareCode, sCompareCode,
+        /// bA4DryRun, iA4DryRunLimit).
         void ApplyIni(const std::string& text, std::vector<std::string>& warnings);
     };
 
@@ -172,6 +175,7 @@ namespace atlas::f4se
         void InstallLookupTrace();
         void ReportLookupTrace(const char* trigger);
         void CompareCode();
+        void RunA4DryRun();
 
         std::unique_ptr<diagnostics::Diagnostics> m_log;
         std::vector<std::shared_ptr<diagnostics::Sink>> m_sinks;
@@ -203,6 +207,7 @@ namespace atlas::f4se
         std::uint64_t m_ticksLoad = 0, m_ticksPostPostLoad = 0, m_ticksDataReady = 0;   ///< startup timing
         bool m_startupTimed = false;
         bool m_codeCompared = false;
+        bool m_a4DryRunDone = false;
         std::uint64_t m_traceRva = 0;            ///< RVA of the traced function (call-site decoding)
         std::vector<std::uint64_t> m_dumpedCallers;   ///< out-of-range callers whose code was already logged
         void DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls);

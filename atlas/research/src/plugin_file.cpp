@@ -22,6 +22,9 @@ namespace atlas::research
         constexpr std::uint32_t kHEDR = Sig("HEDR");
         constexpr std::uint32_t kMAST = Sig("MAST");
         constexpr std::uint32_t kXXXX = Sig("XXXX");
+        constexpr std::uint32_t kCELL = Sig("CELL");
+        constexpr std::array kPrecombineMarkers{ Sig("PCMB"), Sig("XCRI") };
+        constexpr std::array kPrevisMarkers{ Sig("VISI"), Sig("RVIS"), Sig("XPRI") };
         constexpr std::array kWorldTypes{ Sig("WRLD"), Sig("CELL"), Sig("LAND"), Sig("NAVM"), Sig("REFR"),
                                           Sig("ACHR"), Sig("PGRE"), Sig("PMIS"), Sig("PHZD") };
         constexpr std::size_t kHeaderSize = 24;
@@ -85,6 +88,36 @@ namespace atlas::research
         }
     }
 
+    namespace
+    {
+        // Subrecords of an uncompressed record body: 4-byte type, 2-byte size (XXXX gives the next one's 32-bit size).
+        void ScanCellBody(const std::vector<unsigned char>& body, PluginSummary& s, std::vector<std::string>& problems)
+        {
+            bool precombine = false, previs = false;
+            std::size_t pos = 0;
+            std::uint32_t pendingSize = 0;
+            while (pos + 6 <= body.size())
+            {
+                const std::uint32_t type = U32(&body[pos]);
+                std::uint32_t size = U16(&body[pos + 4]);
+                pos += 6;
+                if (pendingSize != 0) { size = pendingSize; pendingSize = 0; }
+                if (pos + size > body.size())
+                {
+                    problems.push_back("CELL subrecord " + FourCC(type) + " overruns its record");
+                    break;
+                }
+                if (type == kXXXX && size == 4) pendingSize = U32(&body[pos]);
+                if (std::find(kPrecombineMarkers.begin(), kPrecombineMarkers.end(), type) != kPrecombineMarkers.end()) precombine = true;
+                if (std::find(kPrevisMarkers.begin(), kPrevisMarkers.end(), type) != kPrevisMarkers.end()) previs = true;
+                pos += size;
+            }
+            ++s.cellsScanned;
+            if (precombine) ++s.precombineCells;
+            if (previs) ++s.previsCells;
+        }
+    }
+
     std::string FourCC(std::uint32_t value)
     {
         std::string s(4, '?');
@@ -110,6 +143,14 @@ namespace atlas::research
 
     ReadResult ReadPlugin(const std::filesystem::path& path, bool headerOnly)
     {
+        ReadOptions options;
+        options.headerOnly = headerOnly;
+        return ReadPlugin(path, options);
+    }
+
+    ReadResult ReadPlugin(const std::filesystem::path& path, const ReadOptions& options)
+    {
+        const bool headerOnly = options.headerOnly;
         ReadResult result;
         std::error_code ec;
         const auto fileSize = std::filesystem::file_size(path, ec);
@@ -207,8 +248,24 @@ namespace atlas::research
                     s.maxNewLocalId = std::max(s.maxNewLocalId, local);
                     if (local > 0xFFF) ++s.newRecordsAboveLightRange;
                     if (local < 0x800) ++s.newRecordsBelow0x800;
+                    if (options.collectNewLocalIds) s.newLocalIds.push_back(local);
                 }
                 else ++s.malformedFormIds;
+                if (options.scanCells && h.type == kCELL)
+                {
+                    if (h.flags & kFlagCompressed) ++s.compressedCellsUnchecked;
+                    else
+                    {
+                        std::vector<unsigned char> cell(h.size);
+                        in.seekg(static_cast<std::streamoff>(pos + kHeaderSize));
+                        if (!cell.empty() && !in.read(reinterpret_cast<char*>(cell.data()), static_cast<std::streamsize>(cell.size())))
+                        {
+                            result.problems.push_back("read error in CELL at offset " + std::to_string(pos));
+                            break;
+                        }
+                        ScanCellBody(cell, s, result.problems);
+                    }
+                }
                 pos = end;
             }
             if (s.newRecords == 0) s.minNewLocalId = 0;
