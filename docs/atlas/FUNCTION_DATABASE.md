@@ -37,6 +37,45 @@ A `documented` address with *medium* confidence means a trusted secondary source
 | Source | F4SE v0.6.23 `f4se/GameData.cpp:4` (F4SE signature reference `856197F1…3588+305`) |
 | Verification method | **Located** (RL-0013) by the in-game probe on exe SHA-256 `55F57947DB9E…`. The pointer is null at PostPostLoad and set at GameDataReady to the statically stored object at RVA `0x058D0B00` (`.data`). That object's plugin arrays read 218 full and 733 light plugins, all consistent, with `Fallout4.esm` first |
 
+## FN-0003 to FN-0030 · Plugin-loading and save functions (located, RL-0042)
+
+Found with FERS in the GOG `Fallout4.exe` 1.10.163.0 (SHA-256 `5B2A5800…9623`; RL-0025 to RL-0041). **Located** for the Steam exe `55F57947…9C36` by RL-0042. With `bCompareCode=1`, AtlasDiagnostics hashed the running Steam code at each RVA, and the hash equals the same byte range of the GOG file.
+- Ids starting `Research.` are Atlas research names, not engine names. `BGSSaveLoadGame::SaveGame` is named by the engine's own error message.
+- None of these is used by Atlas code. None can be hooked at this status.
+
+| FN | RVA | Id | What it does | Research |
+|---|---|---|---|---|
+| 0003 | `0x00119D70` | `Research.PluginLoad.RecordCheck` | per-record check in the plugin record loop | RL-0028/0029 |
+| 0004 | `0x00131FA0` | `Research.FormID.LocalToRuntime` | file-local → load-order ID; every conversion ends here | RL-0025/0032 |
+| 0005 | `0x001549F0` | `Research.FormID.ConvertReference` | converts a form ID read from plugin data (647 call sites) | RL-0033/0034 |
+| 0006 | `0x0012F980` | `Research.TESFile.MasterByNumber` | master by number; out of range → null | RL-0034 |
+| 0007 | `0x001541F0` | `Research.FormID.IsHardcoded` | IDs `0x001`–`0x7FF` | RL-0032 |
+| 0008 | `0x00132740` | `Research.TESFile.ReadRecordHeader` | reads a record header and converts its ID | RL-0031 |
+| 0009 | `0x00132830` | `Research.TESFile.ReadSubrecordHeader` | subrecord header | RL-0031 |
+| 0010 | `0x00131110` | `Research.TESFile.NextRecord` | next record or group | RL-0031 |
+| 0011 | `0x00130F70` | `Research.TESFile.NextRecordSkipIgnored` | skips records flagged `0x1000` | RL-0030 |
+| 0012 | `0x00118C50` | `Research.PluginLoad.RecordToForm` | record → form; TES4 `ONAM`/`TNAM` | RL-0029/0033 |
+| 0013 | `0x001558D0` | `Research.FormID.ResolveList` | converts and resolves a form ID list | RL-0033 |
+| 0014 | `0x00116C20` | `Research.PluginLoad.AssignIndices` | index = position & 0xFF, no count check | RL-0026/0027 |
+| 0015 | `0x001304E0` | `Research.TESFile.SetIndex` | writes the full index | RL-0025/0026 |
+| 0016 | `0x0030C030` | `Research.SaveData.ReadFormThroughTable` | reads an ID through a stream's file table | RL-0035 |
+| 0017 | `0x00CDE410` | `Research.SaveData.ConvertThroughTable` | save position → current file → `0x131FA0` | RL-0035/0036 |
+| 0018 | `0x00CDE4F0` | `BGSSaveLoadGame::SaveGame` | writes the save | RL-0040 |
+| 0019 | `0x00CDE9F0` | `Research.BGSSaveLoadGame.LoadGame` | loads the save | RL-0038 |
+| 0020 | `0x00CDF570` | `Research.BGSSaveLoadGame.WritePluginList` | full (8-bit count) and light (16-bit) names, in order | RL-0041 |
+| 0021 | `0x00CDF6D0` | `Research.BGSSaveLoadGame.ReadPluginList` | saved position → loaded file by name | RL-0039 |
+| 0022 | `0x00CDB3E0` | `Research.SaveFormIDArray.Write` | runtime IDs, unconverted | RL-0041 |
+| 0023 | `0x00CDB4D0` | `Research.SaveFormIDArray.Read` | converts plugin IDs; `FF` unchanged | RL-0036 |
+| 0024 | `0x00CDBC60` | `Research.BGSSaveLoadGame.Create` | creates the singleton (`0x5A73360`) | RL-0037/0038 |
+| 0025 | `0x00CDBCD0` | `Research.BGSSaveLoadGame.Destroy` | destroys it | RL-0037/0038 |
+| 0026 | `0x00CDB990` | `Research.BGSSaveLoadGame.Construct` | constructor (object layout) | RL-0039 |
+| 0027 | `0x005BD020` | `Research.SaveData.DeserializeObject` | loads one class of object from a stream | RL-0036 |
+| 0028 | `0x00113520` | `Research.Cell.ListByEditorID` | COC cell list | RL-0035 |
+| 0029 | `0x00153500` | `Research.FormID.ParseText` | "plugin + hex ID" or editor ID text | RL-0033 |
+| 0030 | `0x013C10A0` | `Research.Papyrus.Game.GetFormFromFile` | Papyrus native | RL-0024 |
+
+**Not located:** `0x00112FB0` (find a cell by editor ID, RL-0035). Its Steam code differs at `0x001130D3` because of an in-memory patch (RL-0042).
+
 ## Rejected addresses (never use)
 
 | ID | Claimed identity | RVA | Why rejected |

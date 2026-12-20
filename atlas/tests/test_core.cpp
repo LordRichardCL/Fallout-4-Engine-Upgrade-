@@ -93,6 +93,26 @@ TEST_CASE("seed database: LookupByID verified (RL-0016) resolves for every purpo
     CHECK(hook.refusal.find("requires verified") != std::string::npos);
 }
 
+TEST_CASE("seed database: the RL-0042 research functions are located, never hookable")
+{
+    const auto db = LoadSeed();
+    int research = 0;
+    for (const auto& e : db.Entries())
+    {
+        if (e.id.rfind("Research.", 0) != 0 && e.id != "BGSSaveLoadGame::SaveGame") continue;
+        ++research;
+        CHECK(e.runtime == kOG);
+        CHECK(e.kind == std::string("function"));
+        CHECK_EQ(e.status, AddressStatus::Located);
+        CHECK(e.evidence.find("RL-0042") != std::string::npos);
+        CHECK(!db.Resolve(kOG, e.id, Purpose::Hook).rva.has_value());
+        // 'located' allows Read/Call by policy; no Atlas code resolves these ids (they are research records).
+        CHECK(!db.Resolve(kNG, e.id, Purpose::Research).rva.has_value());   // never shared across runtimes
+    }
+    CHECK_EQ(research, 28);
+    CHECK(db.Resolve(kOG, "Research.FormID.LocalToRuntime", Purpose::Research).rva == 0x00131FA0u);
+}
+
 TEST_CASE("rejected addresses from the original plugin can never be resolved")
 {
     const auto db = LoadSeed();
