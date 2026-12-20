@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.13: Readable right-click menus; correct text in exported columns
+- **Right-click menus now use the dark theme.** They have a dark panel background, light text, a green highlight on the hovered item, and a dark separator. Before, the light Windows default menu was nearly unreadable under FERS's light text.
+- **Exports now contain the text a column shows.** Columns drawn with a template, such as **Kind** in Cross References ("data read", "call"), were exported as the raw internal record (`XrefEntry { … }`). Each bound text is now evaluated directly.
+
 ## 0.10.12: Export button in Cross References
 - **Cross References → Export…** saves every reference in the list to a file:
   - **.txt** (tab-separated, the default), or `.md`, `.tsv` or `.csv`;

@@ -152,22 +152,29 @@ public static class ListExport
         if (template is null) return item?.ToString() ?? "";
         try
         {
-            if (template.LoadContent() is not FrameworkElement root) return item?.ToString() ?? "";
-            root.DataContext = item;
+            if (template.LoadContent() is not FrameworkElement root) return "";
             var parts = new List<string>();
-            Collect(root, parts);
-            return parts.Count > 0 ? string.Join(" ", parts) : item?.ToString() ?? "";
+            Collect(root, item, parts);
+            return string.Join(" ", parts);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Windows.Markup.XamlParseException or ResourceReferenceKeyNotFoundException)
         {
-            return item?.ToString() ?? "";
+            return "";
         }
     }
 
-    private static void Collect(DependencyObject node, List<string> parts)
+    /// <summary>
+    /// The text of each text block in a template, in order. A bound Text is evaluated directly against the item
+    /// (template content outside a live list does not always bind by itself); a fixed Text is used as written.
+    /// </summary>
+    private static void Collect(DependencyObject node, object item, List<string> parts)
     {
-        if (node is TextBlock { Text: var text } && !string.IsNullOrWhiteSpace(text)) parts.Add(text.Trim());
-        foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>()) Collect(child, parts);
+        if (node is TextBlock block)
+        {
+            var text = BindingOperations.GetBindingBase(block, TextBlock.TextProperty) is { } binding ? Evaluate(binding, item) : block.Text;
+            if (!string.IsNullOrWhiteSpace(text)) parts.Add(text.Trim());
+        }
+        foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>()) Collect(child, item, parts);
     }
 
     private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
