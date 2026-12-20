@@ -1196,3 +1196,31 @@ TESFile* MasterByNumber(TESFile* file, uint n):
 
 ### Next
 - Decompile `0x140CDF570` and `0x140CDB3E0`.
+
+## 2026-12-20 · RL-0041 · The save's plugin list is the data handler's arrays, count cut to 8 bits; saved IDs are runtime IDs (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140CDF570` and `0x140CDB3E0`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research.
+
+### `0xCDF570`: write the plugin list (CONFIRMED in this code)
+- Into a buffer, then to the stream (`0xD09960`):
+  1. **1 byte:** the full-plugin count, read as `byte` from `TESDataHandler + 0xFD0` (the full array's 32-bit count, **cut to its low 8 bits**);
+  2. that many names, from `file + 0x70` of the full array (`+0xFC0`) **in array order**;
+  3. **2 bytes:** the light count from `+0xFE8` (cut to 16 bits), then the light names from `+0xFD8`, in array order.
+- **No filtering:** every file in the arrays is listed, in the order the data handler holds them. So **save index n = array position n**, which is also the runtime index (RL-0026: `0x116C20` sets index = position & 0xFF).
+- **Over-limit consequence (new):** with 256 or more full plugins the count byte wraps (256 → 0, 257 → 1), so the save lists only the first `count mod 256` plugins. On load every ID from an unlisted plugin is dropped (RL-0039). This is a second reason past-limit loads corrupt saves, beside the shared IDs (RL-0027); the 0.10.9 warning already says saves are corrupted.
+
+### `0xCDB3E0`: write a form ID array (CONFIRMED in this code)
+- Writes `count - 1` (from `+0x60`), then for each sequence number `i` from 1 to `count - 1` a 4-byte ID: the ID stored for `i` in the sequence → ID map (`+0x38`–`+0x58`), or 0 if none. When `0x11B060(TESDataHandler, i)` is true it writes `i` itself (role of `0x11B060` UNKNOWN; its argument here is a sequence number).
+- **No conversion:** IDs are written as the runtime IDs they are. Together with the list above, a saved ID's top byte is the plugin's array position at save time, and the loader maps it back by name (RL-0038, RL-0039).
+
+### Save boundary (B8): summary for A4
+| Step | Function | What it does |
+|---|---|---|
+| write list | `0xCDF570` | data handler arrays, in order, names only; full count 8-bit, light count 16-bit |
+| write IDs | `0xCDB3E0` | runtime IDs as they are |
+| read list | `0xCDF6D0` | save position → loaded file **by name**; missing → null, warning |
+| read IDs | `0xCDB4D0` → `0xCDE410` → `0x131FA0` | keep the low 24 bits, replace the top byte with the file's current index; `FF` unchanged; missing file → dropped |
+
+- **T1 constraint (new, CONFIRMED by the code):** sharing plugins must **not** be in the full array, or its count passes 255 and the save's count byte wraps. Each sharing plugin's forms are saved under its host's position and reloaded under the host's name, which works with the conditions in RL-0039 (stable ranges from Atlas's co-save; no overlap with the host's own IDs).
+- **E1 (F4SE co-save):** F4SE's 8-bit mod count has the same shape as the engine's, so the same constraint applies there.
