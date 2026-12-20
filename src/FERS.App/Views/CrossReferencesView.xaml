@@ -69,6 +69,8 @@
             <DockPanel Grid.Column="2">
                 <DockPanel DockPanel.Dock="Top">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="ExportRefsButton" Content="Export…" Click="ExportRefs_Click" Style="{StaticResource SmallButton}" IsEnabled="False"
+                                ToolTip="Save every reference in this list to a .txt file (tab-separated), or .md / .tsv / .csv"/>
                         <Button x:Name="OpenExplorerButton" Content="ƒ Function Explorer" Click="OpenExplorer_Click" Style="{StaticResource SmallButton}" IsEnabled="False"/>
                         <Button x:Name="OpenAssemblyButton" Content="⌗ At this site" Click="OpenAssembly_Click" Style="{StaticResource SmallButton}" Margin="0" IsEnabled="False"
                                 ToolTip="Open the referencing function in the Assembly Explorer"/>

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.12: Export button in Cross References
+- **Cross References → Export…** saves every reference in the list to a file:
+  - **.txt** (tab-separated, the default), or `.md`, `.tsv` or `.csv`;
+  - the first line names the target and the counts;
+  - columns are Kind, From, In function and Detail.
+
+  The button is enabled once a search has results.
+- **The right-click export menu on lists is attached more reliably.** It is now also added at the first right-click, for lists that were never reported as loaded.
+
 ## 0.10.11: Steam/GOG code comparison (read-only)
 - **Why:** the plugin-loading research (RL-0025 to RL-0035) was done on the GOG `Fallout4.exe`, which FERS can read. The Steam file is encrypted on disk, so a GOG address may only be used for Steam once the Steam code at that address is shown to be identical.
 - **New AtlasDiagnostics setting `bCompareCode`** (off by default). With `bCompareCode=1`, at startup Atlas logs a SHA-256 fingerprint and the raw bytes of 16 functions:

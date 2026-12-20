@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using FERS.Core.Export;
 using Microsoft.Win32;
 
@@ -14,10 +15,14 @@ public static class ListExport
 {
     private const int LargeTable = 20000;
 
-    public static void Register() =>
+    public static void Register()
+    {
         EventManager.RegisterClassHandler(typeof(ListBox), FrameworkElement.LoadedEvent, new RoutedEventHandler(OnLoaded));
+        // Fallback: attach the menu at the first right-click too, in case the list was never reported as loaded.
+        EventManager.RegisterClassHandler(typeof(ListBox), UIElement.PreviewMouseRightButtonDownEvent, new MouseButtonEventHandler((s, _) => OnLoaded(s, null)));
+    }
 
-    private static void OnLoaded(object sender, RoutedEventArgs e)
+    private static void OnLoaded(object sender, RoutedEventArgs? e)
     {
         if (sender is not ListBox list || list.ContextMenu is not null) return;
         var menu = new ContextMenu();
@@ -50,18 +55,39 @@ public static class ListExport
         Clipboard.SetText(TableExport.Format(Title(list), table.Value.Headers, table.Value.Rows, format));
     }
 
-    private static void Export(ListBox list)
+    private static void Export(ListBox list) => ExportToFile(list, null, null);
+
+    /// <summary>
+    /// Saves every row of <paramref name="list"/> to a file the user picks: .txt (tab-separated text, the default),
+    /// .md, .tsv or .csv. Used by the right-click menu and by the views' Export buttons. Returns the path, or null.
+    /// </summary>
+    public static string? ExportToFile(ListBox list, string? title, string? fileName)
     {
         var dialog = new SaveFileDialog
         {
-            Filter = "Markdown (*.md)|*.md|Tab-separated (*.tsv)|*.tsv|CSV (*.csv)|*.csv",
-            FileName = (string.IsNullOrEmpty(list.Name) ? "fers-table" : list.Name) + ".md"
+            Filter = "Text, tab-separated (*.txt)|*.txt|Markdown (*.md)|*.md|Tab-separated (*.tsv)|*.tsv|CSV (*.csv)|*.csv",
+            FileName = SafeFileName(fileName ?? (string.IsNullOrEmpty(list.Name) ? "fers-table" : list.Name)) + ".txt"
         };
-        if (dialog.ShowDialog() != true) return;
+        if (dialog.ShowDialog() != true) return null;
         var table = Extract(list, false);
-        if (table is null) return;
-        File.WriteAllText(dialog.FileName,
-            TableExport.Format(Title(list), table.Value.Headers, table.Value.Rows, TableExport.FromExtension(dialog.FileName)));
+        if (table is null) return null;
+        try
+        {
+            File.WriteAllText(dialog.FileName,
+                TableExport.Format(title ?? Title(list), table.Value.Headers, table.Value.Rows, TableExport.FromExtension(dialog.FileName)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("The export failed:\n\n" + ex.Message, "FERS", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
+        }
+        return dialog.FileName;
+    }
+
+    private static string SafeFileName(string name)
+    {
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name;
     }
 
     private static string Title(ListBox list)

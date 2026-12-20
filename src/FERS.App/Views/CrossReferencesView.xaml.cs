@@ -38,6 +38,7 @@ public partial class CrossReferencesView : UserControl
         ImportList.ItemsSource = null;
         RefList.ItemsSource = null;
         RefsHeader.Text = "REFERENCES";
+        ExportRefsButton.IsEnabled = false;
         TargetText.Text = "";
         if (Db is not null && Db.GetMeta("export_format_version") is { } v && int.TryParse(v, out var version) && version < 4)
             StatusBar.Text = "This database came from an older export: only call references are available. Re-run the analysis for data references, strings and vtables.";
@@ -170,6 +171,7 @@ public partial class CrossReferencesView : UserControl
         RefList.ItemsSource = refs;
         var functions = refs.Where(r => r.FromFunctionId is not null).Select(r => r.FromFunctionId).Distinct().Count();
         RefsHeader.Text = $"{header}  ({refs.Count:N0} reference(s), {functions:N0} function(s))";
+        ExportRefsButton.IsEnabled = refs.Count > 0;
         OpenExplorerButton.IsEnabled = OpenAssemblyButton.IsEnabled = false;
         if (refs.Count == 0) StatusBar.Text = "No references recorded. Indirect accesses (computed addresses, pointers loaded at runtime) are not visible to static analysis.";
     }
@@ -182,6 +184,13 @@ public partial class CrossReferencesView : UserControl
     {
         var canNavigate = RefList.SelectedItem is XrefEntry { CanNavigate: true };
         OpenExplorerButton.IsEnabled = OpenAssemblyButton.IsEnabled = canNavigate;
+    }
+
+    private void ExportRefs_Click(object sender, RoutedEventArgs e)
+    {
+        var target = (QueryBox.Text ?? "").Trim();
+        var path = ListExport.ExportToFile(RefList, RefsHeader.Text, "xrefs_" + (target.Length > 0 ? target : "list"));
+        if (path is not null) StatusBar.Text = $"Exported {RefList.Items.Count:N0} reference(s) to {path}";
     }
 
     private void RefList_MouseDoubleClick(object sender, MouseButtonEventArgs e) => OpenExplorer_Click(sender, e);
