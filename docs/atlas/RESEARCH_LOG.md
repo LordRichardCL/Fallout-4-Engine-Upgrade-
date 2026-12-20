@@ -1174,3 +1174,25 @@ TESFile* MasterByNumber(TESFile* file, uint n):
   - **`"---Finished saving game: %s"`** (`0x142D36BC8`) is referenced once, at `0x140CDE92A` in **`0xCDE4F0`**. That function sits directly before the loader `0xCDE9F0`, so it is the save writer's counterpart. `"***Saving game: %s (%s)"` (`0x142D36B58`) is the matching start message.
   - **`"Saving game..."`** is used only by `0x13765E0` (two references): on-screen text, not the writer.
   - Next: decompile `0x140CDE4F0` and find the call that writes the plugin list (expected: a 1-byte count and names, the inverse of `0xCDF6D0`).
+
+## 2026-12-20 · RL-0040 · Save writing: `BGSSaveLoadGame::SaveGame` (`0xCDE4F0`) (GOG 1.10.163.0)
+
+- **Source:** FERS decompiler text of `0x140CDE4F0`, from the user.
+- **Status:** GOG file only. Not yet checked in Steam. Read-only research.
+- **Class name CONFIRMED by the engine's own string:** `"Could not find form %08X with change flags %08X during BGSSaveLoadGame::SaveGame()"`. So **`0xCDE4F0` is `BGSSaveLoadGame::SaveGame`**, and the singleton in **`DAT_145A73360` is the `BGSSaveLoadGame` object** (RL-0038: its `this` is the same object, with the same offsets `+0x30`, `+0x2B8`, `+0x320`, `+0x350`, `+0x360`).
+
+### Order of writing (as decompiled)
+1. Sets flag bit 2 at `+0x360` (saving), and logs `"***Saving game: %s (%s)"`.
+2. Writes 1 byte from `0xCEEA60(DAT_145A735C8)`. **Strong hypothesis:** the save version byte that `0xCDF6D0` compares with `0x43` (RL-0039).
+3. Writes a value from `0x1BD4C0` (`0xCDA090`). UNKNOWN.
+4. Calls **`0xCDF570(this)`**. It sits directly before the plugin-list reader `0xCDF6D0`. **Prime candidate for the plugin-list writer**, and for filling the file table `this + 0x00`/`+0x18` used while saving. The decompile shows only `this`; the stream argument may have been dropped by Ghidra.
+5. Reserves the **100-byte section table** (written again with real values at the end), then writes three groups of global data with `0xCE4510(stream, first, last)`: types `0`–`0xC`, `100`–`0x76`, and later `1000`–`0x3F0`.
+6. **Changed forms:** collects every form ID from the change-flag map (`+0x350`), sorts them, and for each form, looks it up (`0x152C90`), asks the form whether it saves (vfunc `+0x80`), writes its data (vfunc `+0x88`) and flushes the record (`0xD09340`). A form that cannot be found is logged with the message above.
+7. **After** the changed forms: `0xCDB3E0` for `this + 0x2B8` and `this + 0x30`. **Strong hypothesis:** the writers of the two form ID arrays read by `0xCDB4D0`. Writing them last fits references inside the changed forms being stored as indexes that add IDs to these arrays as the forms are written.
+8. Logs `"---Finished saving game: %s"` and seeks back to rewrite the section table with the real offsets.
+
+### Open for A4 (B8)
+- **Which plugins go into the save's list (`0xCDF570`)**, and whether `0xCDB3E0` converts runtime IDs to save-list positions or writes them as they are (no conversion is needed if the list is written in current load order).
+
+### Next
+- Decompile `0x140CDF570` and `0x140CDB3E0`.
