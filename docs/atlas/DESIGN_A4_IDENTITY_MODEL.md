@@ -72,7 +72,30 @@ The aim of a 64-bit form identity is not dropped. The question is where it lives
 - **In the engine (W):** every form's `+0x14` field, the form map, the save format, Papyrus handles and every F4SE/CommonLibF4 DLL would change together. This would mean patching each instruction that reads or writes a form ID, in code that is encrypted on disk (RL-0011) and not located. No such site list exists yet.
 - **In Atlas (T1):** the 64-bit identity is `(plugin, 24-bit local ID)`. It is real and persistent (Atlas's co-save, the Atlas DLL API, diagnostics), and Atlas maps it to the 32-bit runtime ID the engine already understands. The capacity gain is the same: plugins beyond 254 get distinct identities. The engine's view stays 32-bit.
 
-**What would reopen W:** evidence that the number of engine sites that read or write a form ID is small enough to patch and verify one by one. That is measurable: a FERS analysis of decrypted in-memory code would count the uses of the `+0x14` field and the form-map keys. Until then W stays out of the design, as a reasoned position, not a ruling against the goal.
+**What would reopen W:** the measurement in `RESEARCH_TASKS_W.md` (W-1 to W-8). Concretely: evidence that the number of engine sites that read or write a form ID is small enough to patch and verify one by one. That is measurable: a FERS analysis of decrypted in-memory code would count the uses of the `+0x14` field and the form-map keys. Until then W stays out of the design, as a reasoned position, not a ruling against the goal.
+
+### Option F — A new plugin file format with 64-bit IDs (e.g. `.espx`) (added 2026-12-21 at the user's request)
+
+**Status: recorded for comparison. Not proposed, not being built.** Before this entry, no new file format had ever been part of the design. The 64-bit identity the user chose (§3.1, §8) lives inside Atlas, not in plugin files.
+
+**The idea:** plugins in a new format whose records carry 64-bit form IDs (for example a 32-bit plugin number and a 32-bit local ID), so the format itself has no 254 limit and no 16.7 M-records-per-plugin limit.
+
+**Two variants, very different in cost:**
+
+| Variant | What happens to `.espx` | Engine change | Cost |
+|---|---|---|---|
+| **F-engine** | the game loads `.espx` itself | everything W needs (64-bit IDs in memory, the form map, saves, Papyrus, every DLL), **plus** a second record parser (`0x132740`, `0x132830`, `0x131110` read the TES4 format) and file discovery for the new extension | **highest of all options.** It depends on W being feasible, which the W measurement (`RESEARCH_TASKS_W.md`) must show first. No tool (CK, xEdit, LOOT, mod managers) could read the files |
+| **F-offline** | a tool **compiles** `.espx` into ordinary `.esp`/`.esm` files before the game starts | none | a tooling project, not an engine one: this is close to what the Multiplexer already does (combining many plugins into fewer, translating FormIDs, previs and precombines). It removes no engine limit, it only moves records around |
+
+**What F would add over T1:**
+- more than 16.7 M new records in one plugin. No known mod needs this;
+- a 64-bit identity stored in the file, rather than in Atlas's registry. T1 already gives each record a permanent `(plugin name, local ID)` identity, without a new format.
+
+**What it would cost beyond W:** a format specification, writers in at least one authoring tool, and support in every tool that reads plugins. Until then a mod author could only make `.espx` files with tools written for it.
+
+**Assessment:**
+- **F-engine** stands or falls with W. It is not considered until the W measurement shows that W is feasible.
+- **F-offline** needs no engine work. If it is ever wanted, it belongs with the Multiplexer, not Atlas.
 
 ### Option T — Translation layer: keep the engine's 32-bit IDs, change what an index means
 
