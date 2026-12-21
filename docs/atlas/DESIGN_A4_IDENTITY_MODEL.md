@@ -93,6 +93,12 @@ The aim of a 64-bit form identity is not dropped. The question is where it lives
 
 **What it would cost beyond W:** a format specification, writers in at least one authoring tool, and support in every tool that reads plugins. Until then a mod author could only make `.espx` files with tools written for it.
 
+**User input (2026-12-21):** breaking the CK, LOOT and xEdit is acceptable. A **converter** would upgrade existing plugins to the new format, and the tools would be patched to recognise it. This removes the tooling cost from the comparison (F-offline's converter is the same kind of tool), but not the engine cost:
+- **A converter changes files, not the engine.** The game must still parse the new records (a new reader in place of `0x132740`/`0x132830`/`0x131110`). After loading it must still hold each ID somewhere. If that is still the 32-bit `TESForm +0x14` field, the wider file IDs have to be translated down to 32 bits, which is T1 again.
+- **Zero-padding alone adds no capacity.** Extending `0x05000801` to `0x00000000_05000801` keeps the 8-bit plugin byte. The converter must also **renumber** plugins into a wider field (e.g. a 16-bit plugin number), and the engine must read that field.
+- **The CK is not open source**, unlike LOOT and xEdit. Patching it is a binary-patching project like the game itself.
+- **So the deciding question is unchanged:** can the engine hold and use wider IDs (W)? The W measurement (`RESEARCH_TASKS_W.md`) answers it.
+
 **Assessment:**
 - **F-engine** stands or falls with W. It is not considered until the W measurement shows that W is feasible.
 - **F-offline** needs no engine work. If it is ever wanted, it belongs with the Multiplexer, not Atlas.
