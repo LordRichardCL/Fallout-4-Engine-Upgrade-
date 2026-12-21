@@ -96,6 +96,98 @@ namespace atlas::pluginmanager
         return state;
     }
 
+    FileListState ReadFileList(const MemoryReader& memory, std::uint64_t dataHandler, const EngineLayout& layout)
+    {
+        FileListState state;
+        if (dataHandler == 0)
+        {
+            state.problems.push_back("TESDataHandler pointer is null");
+            return state;
+        }
+        std::uint64_t node = dataHandler + layout.fileList;   // the head node is stored inline
+        std::uint32_t visited = 0;
+        while (node != 0)
+        {
+            if (++visited > layout.maxListNodes)
+            {
+                state.problems.push_back("more than " + std::to_string(layout.maxListNodes) + " list nodes (cyclic list or wrong layout); stopped");
+                break;
+            }
+            std::uint64_t item = 0, next = 0;
+            if (!ReadValue(memory, node + layout.listItem, item) || !ReadValue(memory, node + layout.listNext, next))
+            {
+                state.problems.push_back("list node " + std::to_string(visited - 1) + " unreadable");
+                break;
+            }
+            if (item != 0)   // an empty list keeps a head node with a null item
+            {
+                ListedFile f;
+                std::vector<char> name(layout.fileNameCapacity, '\0');
+                const bool ok = memory.Read(item + layout.fileName, name.data(), name.size()) &&
+                                ReadValue(memory, item + layout.fileRecordFlags, f.recordFlags) &&
+                                ReadValue(memory, item + layout.fileCompileIndex, f.compileIndex) &&
+                                ReadValue(memory, item + layout.fileSmallIndex, f.smallFileCompileIndex);
+                const auto end = std::find(name.begin(), name.end(), '\0');
+                if (!ok || end == name.end() || end == name.begin() ||
+                    std::any_of(name.begin(), end, [](char c) { return static_cast<unsigned char>(c) < 0x20; }))
+                {
+                    state.problems.push_back("list node " + std::to_string(visited - 1) + ": TESFile unreadable or implausible (layout may be wrong)");
+                    break;
+                }
+                f.name.assign(name.begin(), end);
+                state.files.push_back(std::move(f));
+            }
+            node = next;
+        }
+        return state;
+    }
+
+    FileListReport CompareFileList(const FileListState& list, const ObservedState& arrays, std::size_t maxDifferences)
+    {
+        FileListReport r;
+        r.listed = static_cast<std::uint32_t>(list.files.size());
+        std::vector<std::string> full, light;
+        bool lightSeen = false;
+        r.fullBeforeLight = true;
+        for (const auto& f : list.files)
+        {
+            if (!f.Active()) continue;
+            ++r.active;
+            if (f.Light())
+            {
+                ++r.activeLight;
+                light.push_back(Lower(f.name));
+                lightSeen = true;
+            }
+            else
+            {
+                ++r.activeFull;
+                full.push_back(Lower(f.name));
+                ++r.fullSmallIndexValues[f.smallFileCompileIndex];
+                if (lightSeen) r.fullBeforeLight = false;
+            }
+        }
+        auto compare = [&](const std::vector<std::string>& listed, const std::vector<ObservedFile>& array, const char* which) {
+            bool same = listed.size() == array.size();
+            const auto n = std::min(listed.size(), array.size());
+            for (std::size_t i = 0; i < n; ++i)
+                if (listed[i] != Lower(array[i].name))
+                {
+                    same = false;
+                    if (r.differences.size() < maxDifferences)
+                        r.differences.push_back(std::string(which) + " position " + std::to_string(i) + ": list has " + listed[i] +
+                                                ", array has " + Lower(array[i].name));
+                }
+            if (listed.size() != array.size() && r.differences.size() < maxDifferences)
+                r.differences.push_back(std::string(which) + ": list has " + std::to_string(listed.size()) + " active, array has " +
+                                        std::to_string(array.size()));
+            return same;
+        };
+        r.fullOrderMatches = compare(full, arrays.full, "full");
+        r.lightOrderMatches = compare(light, arrays.light, "light");
+        return r;
+    }
+
     LimitCheck CheckLimits(const ObservedState& observed)
     {
         LimitCheck check;

@@ -14,6 +14,14 @@
 | Papyrus | 64-bit handles built from the 32-bit ID (B9) | W-7 |
 | Runtime-created forms | the `FF` allocator (B10) | W-8 |
 
+## Quick start: one button (FERS 0.10.17)
+
+**Atlas Research → W measurement → Run all W searches**, then **Export report…**.
+- It runs every regex search below (W-1, W-2, W-3, W-5, W-6, W-8) in one pass, and lists sites and distinct functions per pattern.
+- It lists the **ID-handler candidates**: functions with 2 or more distinct ID patterns.
+- The report (`w-measurement_<profile>.txt`) has the totals, the candidates and every function with a hit. Send that file.
+- W-4 and W-7 start from known functions and RTTI, so they stay manual. The searches below remain the reference for what each pattern means and for sampling.
+
 ## How to work
 
 - **Profile:** the GOG 1.10.163.0 profile.

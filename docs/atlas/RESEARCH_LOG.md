@@ -1318,3 +1318,10 @@ TESFile* MasterByNumber(TESFile* file, uint n):
   - the order of `modInfoList`, which decides which entry is last for key `S` (read-only observation in stage 1);
   - the value at `+0x372` for full files.
 - **Docs corrected:** BOTTLENECKS E1, COMPATIBILITY (F4SE row), DESIGN_A4 (E1 rows), PROPOSAL_A4 (G1).
+- **Follow-up (0.10.17):** with the data handler located, AtlasDiagnostics now reads the list at `+0xFB0` (read-only, bounded at 16,384 nodes, stops on any unreadable node). At the main menu it logs `File list (G1)`:
+  - whether the active full files are in the same order as the files array;
+  - whether the active light files are in the same order as the smallFiles array;
+  - whether all full files come before the light ones;
+  - the `+0x372` values found on full files.
+
+  The two open items above are answered by the user's next log. The list layout (`item +0`, `next +8`) is from F4SE `tList` and CommonLibF4 `BSSimpleList` (corroborated, not verified); a wrong layout is reported, not followed.

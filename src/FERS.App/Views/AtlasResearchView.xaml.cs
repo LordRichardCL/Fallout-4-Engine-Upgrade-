@@ -14,6 +14,8 @@ public partial class AtlasResearchView : UserControl
     private IReadOnlyList<AddressCheck> _checks = Array.Empty<AddressCheck>();
     private CancellationTokenSource? _scanCts;
     private FindingsResult? _findings;
+    private CancellationTokenSource? _wCts;
+    private WMeasurementResult? _wResult;
 
     public AtlasResearchView(AppState state)
     {
@@ -38,6 +40,11 @@ public partial class AtlasResearchView : UserControl
         VerifySummary.Text = "";
         _findings = null;
         FindingsList.ItemsSource = null;
+        _wResult = null;
+        WTotalsList.ItemsSource = null;
+        WCandidateList.ItemsSource = null;
+        WExportButton.IsEnabled = false;
+        WStatus.Text = "";
         ExportFindingsButton.IsEnabled = false;
         FindingsStatus.Text = "";
         SignatureResult.Text = "";
@@ -184,6 +191,60 @@ public partial class AtlasResearchView : UserControl
     private void CandidateList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (CandidateList.SelectedItem is FormIdCandidate c) _state.RequestFunction(FunctionView.Explorer, c.FunctionId);
+    }
+
+    // ------------------------------------------------------------------ W measurement
+
+    private async void WRun_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wCts is not null) { _wCts.Cancel(); return; }
+        var db = Db;
+        if (db is null) return;
+        _wCts = new CancellationTokenSource();
+        WRunButton.Content = "Cancel";
+        var token = _wCts.Token;
+        var progress = new Progress<int>(n => WStatus.Text = $"Searching… {n:N0} functions");
+        try
+        {
+            var result = await Task.Run(() => WMeasurement.Run(db, progress, token), token);
+            _wResult = result;
+            WTotalsList.ItemsSource = result.Totals;
+            var candidates = result.IdHandlerCandidates();
+            WCandidateList.ItemsSource = candidates;
+            WCandidatesHeader.Text = $"ID-HANDLER CANDIDATES (2 OR MORE DISTINCT ID PATTERNS) · {candidates.Count:N0}";
+            WExportButton.IsEnabled = true;
+            WStatus.Text = $"{result.Functions.Count:N0} function(s) with a hit among {result.FunctionsScanned:N0} scanned. " +
+                           "Export the report and send it for the W estimate.";
+        }
+        catch (OperationCanceledException)
+        {
+            WStatus.Text = "Cancelled.";
+        }
+        finally
+        {
+            _wCts.Dispose();
+            _wCts = null;
+            WRunButton.Content = "Run all W searches";
+        }
+    }
+
+    private void WExport_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = _state.CurrentProfile;
+        if (profile is null || _wResult is null) return;
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Text report (*.txt)|*.txt",
+            FileName = $"w-measurement_{profile.Name}.txt"
+        };
+        if (dialog.ShowDialog() != true) return;
+        File.WriteAllText(dialog.FileName, WMeasurement.Report(_wResult, profile.Name));
+        WStatus.Text = $"Saved {dialog.FileName}.";
+    }
+
+    private void WCandidateList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (WCandidateList.SelectedItem is WFunction f) _state.RequestFunction(FunctionView.Explorer, f.FunctionId);
     }
 
     // ------------------------------------------------------------------ findings export

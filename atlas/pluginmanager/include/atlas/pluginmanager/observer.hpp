@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,12 @@ namespace atlas::pluginmanager
         std::uint64_t fileCompileIndex = 0x370;  ///< uint8
         std::uint64_t fileSmallIndex = 0x372;    ///< uint16
         std::uint32_t maxEntries = 8192;         ///< sanity limit for array sizes
+        /// TESDataHandler +0xFB0: BSSimpleList<TESFile*> of every known file (F4SE `modList.modInfoList`, the list
+        /// F4SE's co-save walks, RL-0043). Inline head node: item pointer at +0, next-node pointer at +8.
+        std::uint64_t fileList = 0xFB0;
+        std::uint64_t listItem = 0x0;
+        std::uint64_t listNext = 0x8;
+        std::uint32_t maxListNodes = 16384;      ///< sanity limit; also stops a corrupt (cyclic) list
     };
 
     struct ObservedFile
@@ -57,6 +64,41 @@ namespace atlas::pluginmanager
 
     /// Reads both file arrays of the TESDataHandler at `dataHandler`.
     [[nodiscard]] ObservedState ReadLoadedFiles(const MemoryReader& memory, std::uint64_t dataHandler, const EngineLayout& layout = {});
+
+    struct ListedFile
+    {
+        std::string name;
+        std::uint8_t compileIndex = 0;
+        std::uint16_t smallFileCompileIndex = 0;
+        std::uint32_t recordFlags = 0;
+        [[nodiscard]] bool Active() const noexcept { return compileIndex != 0xFF; }          ///< F4SE ModInfo::IsActive
+        [[nodiscard]] bool Light() const noexcept { return (recordFlags & 0x200) != 0; }     ///< F4SE ModInfo::IsLight
+    };
+
+    struct FileListState
+    {
+        std::vector<ListedFile> files;       ///< in list order (the order F4SE writes its co-save plugin list)
+        std::vector<std::string> problems;
+    };
+
+    /// Reads TESDataHandler's file list (read-only, bounded). Gate G1 evidence: which order F4SE saves plugins in.
+    [[nodiscard]] FileListState ReadFileList(const MemoryReader& memory, std::uint64_t dataHandler, const EngineLayout& layout = {});
+
+    struct FileListReport
+    {
+        std::uint32_t listed = 0;
+        std::uint32_t active = 0;
+        std::uint32_t activeFull = 0;
+        std::uint32_t activeLight = 0;
+        bool fullOrderMatches = false;    ///< active full files appear in the files array's order
+        bool lightOrderMatches = false;   ///< active light files appear in the smallFiles array's order
+        bool fullBeforeLight = false;     ///< every active full file comes before every active light file
+        std::vector<std::string> differences;            ///< first few order differences, readable
+        std::map<std::uint16_t, std::uint32_t> fullSmallIndexValues;   ///< +0x372 on full files: value -> count
+    };
+
+    /// Compares the list with the arrays. Pure; never reads memory.
+    [[nodiscard]] FileListReport CompareFileList(const FileListState& list, const ObservedState& arrays, std::size_t maxDifferences = 10);
 
     /// Usable full-plugin slots: 0x00..0xFD. 0xFE marks light plugins and 0xFF forms created in game (RL-0027).
     inline constexpr std::uint32_t kMaxFullPlugins = 0xFE;

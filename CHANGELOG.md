@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.17: W measurement in one click; F4SE file list order; dry-run timing
+- **FERS: Atlas Research → W measurement.** One button runs every instruction search of `docs/atlas/RESEARCH_TASKS_W.md` (W-1, W-2, W-3, W-5, W-6, W-8) over the whole profile in one pass:
+  - the number of sites and distinct functions per pattern;
+  - the **ID-handler candidates**: functions using 2 or more ID patterns, the likely real form-ID code. Double-click one to open it;
+  - **Export report…** saves everything as one `.txt`.
+
+  It only reads the profile.
+- **AtlasDiagnostics: `File list (G1)`.** At the main menu Atlas now also reads the engine's list of all plugin files, the order F4SE saves its co-save plugin list in (RL-0043). It logs whether that order matches the plugin arrays, whether full plugins come before light ones, and the light-index values found on full plugins. It is read-only and bounded, and a list that looks wrong is reported, not followed.
+- **The A4 dry run reports its own time:** `Took ms` on its last line.
+- Unit tests cover the W patterns (including near misses) and the report, the list reader (order, inactive files, a cyclic list, unreadable memory), and the new log lines.
+
 ## 0.10.16: Gate G1 reviewed in F4SE's source
 - **F4SE's co-save does not wrap at 255 plugins** (RL-0043, from the F4SE 0.6.23 source). New co-saves store the plugin list with a 16-bit count; the 8-bit count only exists in the reader for very old co-saves. Earlier Atlas docs said otherwise; they are corrected.
 - **What F4SE does instead:** it files each plugin under its one-byte index, and a later entry with the same byte replaces an earlier one. Past 254 full plugins this already mixes plugins up today. With A4's index change (C1), every sharing plugin is saved under the slot's byte and resolves back to it, so F4SE plugins' saved forms stay correct. C1 is therefore required.

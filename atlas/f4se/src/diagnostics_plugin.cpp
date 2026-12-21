@@ -650,6 +650,32 @@ namespace atlas::f4se
             m_log->Emit(Channel::PluginIndexing, "Over limit: " + f.name, {
                 { "Position", std::to_string(f.position) }, { "Form ID slot", f.slot }, { "Collides with", f.collidesWith } });
 
+        // Gate G1 evidence (RL-0043): F4SE writes its co-save plugin list in the order of TESDataHandler's file list,
+        // and under A4 the last entry with the slot's index wins. Read the list (read-only, bounded) and compare.
+        const auto listed = pluginmanager::ReadFileList(*m_host.memory, dataHandler);
+        for (const auto& p : listed.problems) m_log->Emit(Channel::PluginIndexing, "File list problem", { { "Detail", p } });
+        if (listed.problems.empty())
+        {
+            const auto report = pluginmanager::CompareFileList(listed, observed);
+            std::string values;
+            for (const auto& [value, count] : report.fullSmallIndexValues)
+            {
+                if (!values.empty()) values += ", ";
+                char b[16];
+                std::snprintf(b, sizeof b, "0x%03X", value);
+                values += std::string(b) + " x" + std::to_string(count);
+            }
+            m_log->Emit(Channel::PluginIndexing, "File list (G1)", {
+                { "Listed", std::to_string(report.listed) }, { "Active", std::to_string(report.active) },
+                { "Active full", std::to_string(report.activeFull) }, { "Active light", std::to_string(report.activeLight) },
+                { "Full order = files array", report.fullOrderMatches ? "yes" : "NO" },
+                { "Light order = smallFiles array", report.lightOrderMatches ? "yes" : "NO" },
+                { "All full before light", report.fullBeforeLight ? "yes" : "no" },
+                { "+0x372 on full files", values.empty() ? "-" : values },
+                { "Note", "the order F4SE 0.6.23 saves its co-save plugin list in; read-only" } });
+            for (const auto& d : report.differences) m_log->Emit(Channel::PluginIndexing, "File list order difference", { { "Detail", d } });
+        }
+
         if (m_settings.loadOrderFile.empty()) return;
         std::ifstream in(m_settings.loadOrderFile);
         if (!in)
@@ -959,6 +985,11 @@ namespace atlas::f4se
     {
         m_a4DryRunDone = true;
         if (!m_settings.a4DryRun) return;
+        const std::uint64_t started = m_host.ticks ? m_host.ticks() : 0;
+        const auto elapsed = [&]() -> std::string {
+            if (!m_host.ticks || !m_host.tickFrequency) return "unavailable";
+            return std::to_string(Milliseconds(started, m_host.ticks()));
+        };
         const char* kNote = "read-only dry run (A4 stage 0): nothing is hooked, changed or written";
         if (m_settings.loadOrderFile.empty() || m_settings.dataDirectory.empty())
         {
@@ -994,7 +1025,7 @@ namespace atlas::f4se
         for (const auto& w : plan.warnings) m_log->Emit(Channel::PluginIndexing, "A4 dry run warning", { { "Detail", w } });
         if (!plan.needed)
         {
-            m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Free full indices", n(plan.limit - plan.fullPlugins) } });
+            m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Free full indices", n(plan.limit - plan.fullPlugins) }, { "Took ms", elapsed() } });
             return;
         }
 
@@ -1037,7 +1068,7 @@ namespace atlas::f4se
                       "(dropped, never misread)" } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
                                                                  { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
-                                                                 { "By unreadable cells", n(unchecked) } });
+                                                                 { "By unreadable cells", n(unchecked) }, { "Took ms", elapsed() } });
     }
 
     void DiagnosticsPlugin::DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls)

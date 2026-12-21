@@ -62,6 +62,18 @@ namespace
         for (std::size_t i = 0; i < files.size(); ++i) m.Put(data + 8 * i, files[i]);
     }
 
+    /// BSSimpleList<TESFile*> with its head node inline at `at`; further nodes at `nodes`, 16 bytes apart.
+    void PutList(FakeMemory& m, std::uint64_t at, std::uint64_t nodes, const std::vector<std::uint64_t>& files)
+    {
+        for (std::size_t i = 0; i < files.size(); ++i)
+        {
+            const std::uint64_t node = i == 0 ? at : nodes + 16 * (i - 1);
+            const std::uint64_t next = i + 1 < files.size() ? nodes + 16 * i : 0;
+            m.Put(node + 0, files[i]);
+            m.Put(node + 8, next);
+        }
+    }
+
     /// Engine state for: Fallout4.esm 0x00, A.esp 0x01, Light.esp FE:000.
     FakeMemory SampleEngine()
     {
@@ -71,6 +83,7 @@ namespace
         PutFile(m, 0x20002000, "Light.esp", 0, 0, 0x200);
         PutArray(m, kHandler + 0xFC0, 0x30000000, { 0x20000000, 0x20001000 });
         PutArray(m, kHandler + 0xFD8, 0x30001000, { 0x20002000 });
+        PutList(m, kHandler + 0xFB0, 0x31000000, { 0x20000000, 0x20001000, 0x20002000 });
         return m;
     }
 
@@ -254,6 +267,41 @@ TEST_CASE("observer reports, never guesses, on bad memory")
     CHECK(!w.Complete());          // ...with the inconsistency flagged
 }
 
+TEST_CASE("file list (G1): read in list order, compared with the arrays; bad lists are reported, not followed")
+{
+    auto m = SampleEngine();
+    PutFile(m, 0x20003000, "Inactive.esp", 0xFF, 0, 0);   // known to the engine, not loaded
+    PutList(m, kHandler + 0xFB0, 0x31000000, { 0x20000000, 0x20003000, 0x20001000, 0x20002000 });
+    const auto list = pluginmanager::ReadFileList(m, kHandler);
+    CHECK(list.problems.empty());
+    CHECK_EQ(list.files.size(), 4u);
+    CHECK(!list.files[1].Active());
+    const auto r = pluginmanager::CompareFileList(list, pluginmanager::ReadLoadedFiles(m, kHandler));
+    CHECK_EQ(r.listed, 4u);
+    CHECK_EQ(r.active, 3u);
+    CHECK_EQ(r.activeFull, 2u);
+    CHECK_EQ(r.activeLight, 1u);
+    CHECK(r.fullOrderMatches);
+    CHECK(r.lightOrderMatches);
+    CHECK(r.fullBeforeLight);
+    CHECK_EQ(r.fullSmallIndexValues.size(), 1u);
+    CHECK_EQ(r.fullSmallIndexValues.at(0), 2u);
+
+    // A.esp listed before Fallout4.esm: the order differs from the files array.
+    PutList(m, kHandler + 0xFB0, 0x31000000, { 0x20001000, 0x20000000, 0x20002000 });
+    const auto swapped = pluginmanager::CompareFileList(pluginmanager::ReadFileList(m, kHandler), pluginmanager::ReadLoadedFiles(m, kHandler));
+    CHECK(!swapped.fullOrderMatches);
+    CHECK_EQ(swapped.differences.size(), 2u);
+
+    // A cycle stops at the node limit; an unreadable node stops the walk.
+    m.Put(0x31000000 + 8, std::uint64_t{ kHandler + 0xFB0 });   // second node points back to the head
+    pluginmanager::EngineLayout small;
+    small.maxListNodes = 10;
+    CHECK(!pluginmanager::ReadFileList(m, kHandler, small).problems.empty());
+    FakeMemory empty;
+    CHECK(!pluginmanager::ReadFileList(empty, kHandler).problems.empty());
+}
+
 TEST_CASE("limit check: within limits, and files past the full and light limits")
 {
     const auto ok = pluginmanager::CheckLimits(pluginmanager::ReadLoadedFiles(SampleEngine(), kHandler));
@@ -430,6 +478,9 @@ TEST_CASE("plugin: located address -> loaded files observed once")
     const auto r = Simulate("located", memory);
     CHECK_EQ(r.observations, 1);
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Observed loaded files | Trigger: GameDataReady | Full: 2 | Light: 1 | Problems: 0"));
+    CHECK(Contains(r.lines, "File list (G1) | Listed: 3 | Active: 3 | Active full: 2 | Active light: 1 | Full order = files array: yes | "
+                            "Light order = smallFiles array: yes | All full before light: yes | +0x372 on full files: 0x000 x2"));
+    CHECK(!Contains(r.lines, "File list problem"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: A.esp | Assigned index: 0x01"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: Light.esp | Assigned index: FE:000"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin limits | Full: 2 of 254 | Light: 1 of 4096"));
@@ -1345,6 +1396,7 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     CHECK(Contains(on.lines, "A4 would share: P5.esp | Position: 5"));
     CHECK(Contains(on.lines, "A4 gate G1 (source reviewed, RL-0043)"));
     CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
+    CHECK(Contains(on.lines, "| Took ms: unavailable"));   // the test host has no clock
     CHECK_EQ(on.observations, 0);   // documented address: no engine read at all
 
     f4se::PluginSettings s;

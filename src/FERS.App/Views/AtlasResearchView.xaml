@@ -113,6 +113,55 @@
                     </DockPanel>
                 </Grid>
             </TabItem>
+            <!-- ============================================================ W measurement -->
+            <TabItem Header="W measurement">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="2*"/>
+                        <RowDefinition Height="8"/>
+                        <RowDefinition Height="3*"/>
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Background="{StaticResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="WRunButton" Content="Run all W searches" Click="WRun_Click" Style="{StaticResource SmallButton}"/>
+                                    <Button x:Name="WExportButton" Content="Export report…" Click="WExport_Click" IsEnabled="False" Style="{StaticResource SmallButton}" Margin="0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="WStatus" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                            <TextBlock FontSize="11" Foreground="{StaticResource FaintBrush}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Text="Runs every instruction search of docs/atlas/RESEARCH_TASKS_W.md (W-1, W-2, W-3, W-5, W-6, W-8) in one pass and counts sites and distinct functions. Read-only. Matches are leads to sample, not findings. W-4 and W-7 start from known functions and RTTI, so they stay manual."/>
+                        </StackPanel>
+                    </Border>
+                    <ListView x:Name="WTotalsList" Grid.Row="1">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Task" Width="70" DisplayMemberBinding="{Binding Task}"/>
+                                <GridViewColumn Header="Pattern" Width="140" DisplayMemberBinding="{Binding Id}"/>
+                                <GridViewColumn Header="Functions" Width="80" DisplayMemberBinding="{Binding Functions}"/>
+                                <GridViewColumn Header="Sites" Width="80" DisplayMemberBinding="{Binding Sites}"/>
+                                <GridViewColumn Header="What it finds" Width="420" DisplayMemberBinding="{Binding Description}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <DockPanel Grid.Row="3">
+                        <TextBlock DockPanel.Dock="Top" x:Name="WCandidatesHeader" Text="ID-HANDLER CANDIDATES (2 OR MORE DISTINCT ID PATTERNS)" Style="{StaticResource SectionLabel}"/>
+                        <ListView x:Name="WCandidateList" MouseDoubleClick="WCandidateList_MouseDoubleClick" ToolTip="Double-click to open the function">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="Entry" Width="125" DisplayMemberBinding="{Binding EntryHex}"/>
+                                    <GridViewColumn Header="Function" Width="260" DisplayMemberBinding="{Binding Name}"/>
+                                    <GridViewColumn Header="ID patterns" Width="80" DisplayMemberBinding="{Binding IdPatterns}"/>
+                                    <GridViewColumn Header="Sites" Width="60" DisplayMemberBinding="{Binding Sites}"/>
+                                    <GridViewColumn Header="Patterns" Width="420" DisplayMemberBinding="{Binding PatternsText}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
             <!-- ============================================================ Hook sites -->
             <TabItem Header="Hook sites">
                 <DockPanel>
