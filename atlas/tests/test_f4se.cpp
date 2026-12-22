@@ -471,6 +471,16 @@ TEST_CASE("plugin: documented address -> engine read refused, no memory touched 
     CHECK(Contains(r.lines, "F4SE message PreSaveGame | Data: Quick.fos"));
 }
 
+TEST_CASE("plugin: the file list is not compared when the plugin arrays were not read completely")
+{
+    auto memory = SampleEngine();
+    memory.Put(std::uint64_t{ 0x140000000 + 0x100 }, kHandler);
+    memory.Put(0x20001000 + 0x370, std::uint8_t{ 5 });   // A.esp's index disagrees with its position: arrays incomplete
+    const auto r = Simulate("located", memory);
+    CHECK(Contains(r.lines, "File list (G1) not compared | Reason: the plugin arrays were not read completely"));
+    CHECK(!Contains(r.lines, "File list (G1) | Listed"));
+}
+
 TEST_CASE("plugin: located address -> loaded files observed once")
 {
     auto memory = SampleEngine();

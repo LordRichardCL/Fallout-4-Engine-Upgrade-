@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.18: Code review fixes
+- **The A4 dry run now fails closed on damaged cells.** Before, a cell whose subrecords did not parse cleanly (one running past the end of the record, or stray bytes after the last one) was still counted as "checked", so a precombine marker after the damage could be missed and the plugin wrongly allowed to share. Such a cell now counts as **not readable**, which excludes the plugin. Form IDs in these messages are now hex.
+- **AtlasDiagnostics: each startup step is guarded on its own.** An unexpected error in one step (the address probe, the code comparison, the dry run, the loaded-file observation, the lookup test or the trace install) is logged as `Internal error; step skipped`, naming the step, and the other steps still run. Before, the DLL's last-resort handler caught it silently and the rest of that message's work was skipped.
+- **`File list (G1)` is only compared when the plugin arrays were read completely.** Otherwise the log says `not compared` instead of reporting a misleading order mismatch.
+- **Dry-run read problems are capped at 10 lines per plugin**, followed by a count of the rest.
+- **FERS W measurement:**
+  - stack-frame operands (`[RSP + …]`, `[RBP + …]`) are no longer counted as object fields. They would otherwise have inflated W-3 (`+0x14`) heavily, and W-1, W-2 and W-5 too;
+  - instructions without a hex value are skipped before any pattern is tried, which makes a run much faster;
+  - a failed search, or a report that cannot be saved, shows its error in the view;
+  - switching profiles cancels a search that is still running, so its result is never shown under the other profile. The same applies to the FormID patterns scan.
+- **Offline builds:** `atlas/README.md` explains how to use a local copy of zlib instead of the download.
+- New tests: malformed and trailing-byte cells, the file-list gate, and the stack-operand cases.
+
 ## 0.10.17: W measurement in one click; F4SE file list order; dry-run timing
 - **FERS: Atlas Research → W measurement.** One button runs every instruction search of `docs/atlas/RESEARCH_TASKS_W.md` (W-1, W-2, W-3, W-5, W-6, W-8) over the whole profile in one pass:
   - the number of sites and distinct functions per pattern;

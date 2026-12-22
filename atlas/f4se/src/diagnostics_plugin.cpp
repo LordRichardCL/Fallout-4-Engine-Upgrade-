@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -58,6 +59,16 @@ namespace atlas::f4se
                 out += buf;
             }
             return out;
+        }
+
+        // Each startup step runs on its own: an exception (an allocation failure, a path the C++ library cannot convert)
+        // is logged and skips only that step. The DLL shell's catch-all stays as the last resort, but it is silent.
+        template <class F>
+        void Guarded(diagnostics::Diagnostics& log, const char* step, F&& f)
+        {
+            try { f(); }
+            catch (const std::exception& e) { log.Emit(Channel::Runtime, "Internal error; step skipped", { { "Step", step }, { "Detail", e.what() } }); }
+            catch (...) { log.Emit(Channel::Runtime, "Internal error; step skipped", { { "Step", step }, { "Detail", "unknown exception" } }); }
         }
 
         const char* RuntimeType(UInt32 packed) noexcept
@@ -334,13 +345,13 @@ namespace atlas::f4se
         else m_log->Emit(Channel::Runtime, text, { { "Data", detail }, { "Clock", clock } });
 
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_probedStartup)
-            ProbeAddresses("PostPostLoad", false);
+            Guarded(*m_log, "address probe", [&] { ProbeAddresses("PostPostLoad", false); });
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_traceAttempted)
-            InstallLookupTrace();
+            Guarded(*m_log, "lookup trace install", [&] { InstallLookupTrace(); });
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_codeCompared)
-            CompareCode();
+            Guarded(*m_log, "code comparison", [&] { CompareCode(); });
         if (message->type == F4SEMessagingInterface::kMessage_PostPostLoad && !m_a4DryRunDone)
-            RunA4DryRun();
+            Guarded(*m_log, "A4 dry run", [&] { RunA4DryRun(); });
 
         // Startup timing: the data load does the same work every start (RL-0017: 23.8 M lookups, within 0.01 %), so
         // comparing it with the trace on and off measures the hook's overhead without depending on a save.
@@ -397,15 +408,17 @@ namespace atlas::f4se
         {
             if (message->data && !m_probedGameData)
             {
-                if (!m_probedStartup) ProbeAddresses("GameDataReady (startup checks)", false);
-                ProbeAddresses("GameDataReady", true);
+                Guarded(*m_log, "address probe", [&] {
+                    if (!m_probedStartup) ProbeAddresses("GameDataReady (startup checks)", false);
+                    ProbeAddresses("GameDataReady", true);
+                });
             }
-            if (message->data) ObserveLoadedFiles("GameDataReady");
-            if (message->data && !m_lookupTested) VerifyLookup();
+            if (message->data) Guarded(*m_log, "loaded-file observation", [&] { ObserveLoadedFiles("GameDataReady"); });
+            if (message->data && !m_lookupTested) Guarded(*m_log, "lookup test", [&] { VerifyLookup(); });
             else m_observedThisSession = false;   // data is being (re)loaded
         }
         else if (message->type == F4SEMessagingInterface::kMessage_GameLoaded && !m_observedThisSession)
-            ObserveLoadedFiles("GameLoaded");
+            Guarded(*m_log, "loaded-file observation", [&] { ObserveLoadedFiles("GameLoaded"); });
     }
 
     void DiagnosticsPlugin::ProbeAddresses(const char* stage, bool gameDataReady)
@@ -654,7 +667,9 @@ namespace atlas::f4se
         // and under A4 the last entry with the slot's index wins. Read the list (read-only, bounded) and compare.
         const auto listed = pluginmanager::ReadFileList(*m_host.memory, dataHandler);
         for (const auto& p : listed.problems) m_log->Emit(Channel::PluginIndexing, "File list problem", { { "Detail", p } });
-        if (listed.problems.empty())
+        if (!observed.Complete())
+            m_log->Emit(Channel::PluginIndexing, "File list (G1) not compared", { { "Reason", "the plugin arrays were not read completely" } });
+        else if (listed.problems.empty())
         {
             const auto report = pluginmanager::CompareFileList(listed, observed);
             std::string values;
@@ -1057,7 +1072,11 @@ namespace atlas::f4se
             for (const auto& a : s.sample)
                 m_log->Emit(Channel::PluginIndexing, "A4 registry sample: " + s.name, { { "File-local", hex6(a.fileLocal) },
                                                                                     { "Packed", diagnostics::Hex2(*plan.slotIndex) + hex6(a.packed) } });
-            for (const auto& p : s.problems) m_log->Emit(Channel::PluginIndexing, "A4 read problem: " + s.name, { { "Detail", p } });
+            constexpr std::size_t kMaxProblems = 10;   // a badly damaged plugin must not flood the log
+            for (std::size_t i = 0; i < std::min(s.problems.size(), kMaxProblems); ++i)
+                m_log->Emit(Channel::PluginIndexing, "A4 read problem: " + s.name, { { "Detail", s.problems[i] } });
+            if (s.problems.size() > kMaxProblems)
+                m_log->Emit(Channel::PluginIndexing, "A4 read problem: " + s.name, { { "Detail", std::to_string(s.problems.size() - kMaxProblems) + " more not shown" } });
         }
         m_log->Emit(Channel::PluginIndexing, "A4 registry", { { "Records", n(plan.registryRecords) }, { "Capacity", n(plan.registryCapacity) },
                                                              { "Fits", plan.registryFits ? "yes" : "NO" }, { "Stored", "nowhere (dry run)" } });

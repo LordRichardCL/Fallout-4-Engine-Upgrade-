@@ -341,6 +341,29 @@ namespace
     }
 }
 
+TEST_CASE("cell scan fails closed: malformed subrecords make a cell unreadable, never 'checked'")
+{
+    const auto dir = kTmp / "cellbad";
+    std::filesystem::remove_all(dir);
+    // 1: a subrecord claims more bytes than the record has (the PCMB after it would be missed).
+    Bytes overrun; Sig(overrun, "EDID"); U16(overrun, 200); Append(overrun, "AB", 2);
+    // 2: two stray bytes after the last subrecord.
+    Bytes trailing = Concat({ Sub("EDID", Str("T")), Bytes{ 1, 2 } });
+    const auto path = Write(dir, "BadCells.esp", Concat({ Tes4({ "Fallout4.esm" }),
+        Group("CELL", Concat({ Record("CELL", 0x01000801, overrun), Record("CELL", 0x01000802, trailing),
+                               Record("CELL", 0x01000803, Concat({ Sub("EDID", Str("OK")), Sub("PCMB", Bytes(4, 0)) })) })) }));
+    ReadOptions ro;
+    ro.scanCells = true;
+    const auto r = ReadPlugin(path, ro);
+    REQUIRE(r.summary.has_value());
+    CHECK_EQ(r.summary->uncheckedCells, 2u);
+    CHECK_EQ(r.summary->newCells.checked, 1u);    // only the well-formed one
+    CHECK_EQ(r.summary->newCells.precombine, 1u);
+    REQUIRE_EQ(r.problems.size(), 2u);
+    CHECK(r.problems[0].find("CELL 01000801 not checked: subrecord EDID overruns the record") != std::string::npos);
+    CHECK(r.problems[1].find("2 trailing byte(s)") != std::string::npos);
+}
+
 TEST_CASE("A4 dry run: under the limit nothing would share")
 {
     const auto dir = kTmp / "a4under";

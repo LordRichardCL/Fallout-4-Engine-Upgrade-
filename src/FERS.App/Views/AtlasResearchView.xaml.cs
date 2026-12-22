@@ -40,6 +40,9 @@ public partial class AtlasResearchView : UserControl
         VerifySummary.Text = "";
         _findings = null;
         FindingsList.ItemsSource = null;
+        // A search still running belongs to the previous profile: stop it so its result is never shown under this one.
+        _scanCts?.Cancel();
+        _wCts?.Cancel();
         _wResult = null;
         WTotalsList.ItemsSource = null;
         WCandidateList.ItemsSource = null;
@@ -220,6 +223,10 @@ public partial class AtlasResearchView : UserControl
         {
             WStatus.Text = "Cancelled.";
         }
+        catch (Exception ex)
+        {
+            WStatus.Text = "The search failed: " + ex.Message;
+        }
         finally
         {
             _wCts.Dispose();
@@ -238,8 +245,15 @@ public partial class AtlasResearchView : UserControl
             FileName = $"w-measurement_{profile.Name}.txt"
         };
         if (dialog.ShowDialog() != true) return;
-        File.WriteAllText(dialog.FileName, WMeasurement.Report(_wResult, profile.Name));
-        WStatus.Text = $"Saved {dialog.FileName}.";
+        try
+        {
+            File.WriteAllText(dialog.FileName, WMeasurement.Report(_wResult, profile.Name));
+            WStatus.Text = $"Saved {dialog.FileName}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            WStatus.Text = "Could not save the report: " + ex.Message;
+        }
     }
 
     private void WCandidateList_MouseDoubleClick(object sender, MouseButtonEventArgs e)

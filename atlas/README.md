@@ -29,6 +29,9 @@ ctest --test-dir atlas/build -C Release --output-on-failure
 
 Visual Studio 2022: *File → Open → CMake…* and pick `atlas/CMakeLists.txt`.
 
+The first configure downloads zlib 1.3.1 (and checks its SHA-256). To build offline, point CMake at an unpacked copy of the
+same release instead: `-DFETCHCONTENT_SOURCE_DIR_ATLAS_ZLIB_SRC=<path>/zlib-1.3.1 -DFETCHCONTENT_FULLY_DISCONNECTED=ON`.
+
 ## atlas-inspect
 
 ```text

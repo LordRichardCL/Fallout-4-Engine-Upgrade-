@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <vector>
@@ -92,8 +93,17 @@ namespace atlas::research
 
     namespace
     {
-        // Subrecords of a record body: 4-byte type, 2-byte size (XXXX gives the next one's 32-bit size).
-        void ScanCellBody(const std::vector<unsigned char>& body, PluginSummary::CellMarkers& m, std::vector<std::string>& problems)
+        std::string HexId(std::uint32_t v)
+        {
+            char b[16];
+            std::snprintf(b, sizeof b, "%08X", v);
+            return b;
+        }
+
+        // Subrecords of a record body: 4-byte type, 2-byte size (XXXX gives the next one's 32-bit size). Returns false,
+        // counting nothing, unless the subrecords cover the body exactly: a marker after a malformed subrecord would
+        // otherwise be missed, and a missed precombine must never let a plugin share (fail closed).
+        bool ScanCellBody(const std::vector<unsigned char>& body, PluginSummary::CellMarkers& m, std::string& problem)
         {
             bool precombine = false, previs = false;
             std::size_t pos = 0;
@@ -106,17 +116,23 @@ namespace atlas::research
                 if (pendingSize != 0) { size = pendingSize; pendingSize = 0; }
                 if (pos + size > body.size())
                 {
-                    problems.push_back("CELL subrecord " + FourCC(type) + " overruns its record");
-                    break;
+                    problem = "subrecord " + FourCC(type) + " overruns the record";
+                    return false;
                 }
                 if (type == kXXXX && size == 4) pendingSize = U32(&body[pos]);
                 if (std::find(kPrecombineMarkers.begin(), kPrecombineMarkers.end(), type) != kPrecombineMarkers.end()) precombine = true;
                 if (std::find(kPrevisMarkers.begin(), kPrevisMarkers.end(), type) != kPrevisMarkers.end()) previs = true;
                 pos += size;
             }
+            if (pos != body.size())
+            {
+                problem = std::to_string(body.size() - pos) + " trailing byte(s) after the last subrecord";
+                return false;
+            }
             ++m.checked;
             if (precombine) ++m.precombine;
             if (previs) ++m.previs;
+            return true;
         }
 
         // A compressed record body is the decompressed size (u32) followed by a zlib stream.
@@ -278,22 +294,20 @@ namespace atlas::research
                         result.problems.push_back("read error in CELL at offset " + std::to_string(pos));
                         break;
                     }
+                    std::string problem;
+                    bool checked = false;
                     if (h.flags & kFlagCompressed)
                     {
                         std::vector<unsigned char> inflated;
-                        std::string problem;
-                        if (Inflate(cell, inflated, problem))
-                        {
-                            ++s.compressedCells;
-                            ScanCellBody(inflated, markers, result.problems);
-                        }
-                        else
-                        {
-                            ++s.uncheckedCells;
-                            result.problems.push_back("CELL " + std::to_string(h.formId) + " not checked: " + problem);
-                        }
+                        checked = Inflate(cell, inflated, problem) && ScanCellBody(inflated, markers, problem);
+                        if (checked) ++s.compressedCells;
                     }
-                    else ScanCellBody(cell, markers, result.problems);
+                    else checked = ScanCellBody(cell, markers, problem);
+                    if (!checked)
+                    {
+                        ++s.uncheckedCells;
+                        result.problems.push_back("CELL " + HexId(h.formId) + " not checked: " + problem);
+                    }
                 }
                 pos = end;
             }

@@ -53,6 +53,8 @@ public class WMeasurementTests : IDisposable
     [InlineData("ADD EAX,0xfe000000", "light-prefix")]
     [InlineData("MOVZX EAX,byte ptr [RCX + 0x370]", "tesfile-index")]
     [InlineData("MOV EDX,dword ptr [RSI + 0x14]", "form-id-field")]
+    [InlineData("MOV dword ptr [R12 + 0x14],EAX", "form-id-field")]
+    [InlineData("MOV RAX,qword ptr [RAX + RCX*0x8 + 0xfc0]", "files-array")]
     [InlineData("MOV RAX,qword ptr [RDI + 0xfc0]", "files-array")]
     [InlineData("MOV RAX,qword ptr [RDI + 0xfd8]", "small-files-array")]
     [InlineData("AND EAX,0x3fffff", "refid-mask")]
@@ -69,6 +71,11 @@ public class WMeasurementTests : IDisposable
     [InlineData("AND EAX,0xfffffff")]
     [InlineData("MOV EAX,dword ptr [RCX + 0x140]")]
     [InlineData("MOV RAX,qword ptr [RDI + 0xfc08]")]
+    [InlineData("MOV EAX,dword ptr [RSP + 0x14]")]          // stack locals, not object fields
+    [InlineData("MOV dword ptr [RBP + 0x14],ECX")]
+    [InlineData("MOVZX EAX,byte ptr [RSP + 0x17]")]
+    [InlineData("MOV RAX,qword ptr [RSP + 0xfc0]")]
+    [InlineData("MOVZX EAX,byte ptr [RBP + 0x370]")]
     public void Near_misses_do_not_match(string instruction)
     {
         Assert.DoesNotContain(WMeasurement.Patterns, p => p.Regex.IsMatch(instruction));

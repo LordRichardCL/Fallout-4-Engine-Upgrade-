@@ -59,7 +59,7 @@ namespace atlas::research
         std::vector<std::uint32_t> newLocalIds;   ///< local IDs (low 24 bits) of the new records, in file order
         struct CellMarkers
         {
-            std::uint64_t checked = 0;      ///< CELL records whose subrecords were read
+            std::uint64_t checked = 0;      ///< CELL records whose subrecords were read completely
             std::uint64_t precombine = 0;   ///< with PCMB (precombined timestamp) or XCRI (combined refs)
             std::uint64_t previs = 0;       ///< with VISI/RVIS (previs) or XPRI (previs refs)
             [[nodiscard]] bool Any() const noexcept { return precombine != 0 || previs != 0; }
@@ -67,7 +67,7 @@ namespace atlas::research
         CellMarkers newCells;        ///< cells this plugin defines (high byte == master count)
         CellMarkers overrideCells;   ///< edits of a master's cells (high byte < master count)
         std::uint64_t compressedCells = 0;   ///< compressed CELL records that were decompressed and checked
-        std::uint64_t uncheckedCells = 0;    ///< CELL records that could not be read (see problems)
+        std::uint64_t uncheckedCells = 0;    ///< CELL records not fully read (zlib error, malformed subrecords; see problems)
 
         /// Light per header flag or .esl extension (documented engine behaviour, unverified by Atlas).
         [[nodiscard]] bool IsLight() const;

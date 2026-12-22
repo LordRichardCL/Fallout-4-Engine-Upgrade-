@@ -46,20 +46,22 @@ public static class WMeasurement
 {
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;
     private const string Reg32 = @"(E[A-Z]{2}|R[0-9]+D)";
+    /// <summary>After "[": excludes stack-frame operands ([RSP + …], [RBP + …]), which are locals, not object fields.</summary>
+    private const string NotStack = @"(?!R[SB]P\b)";
 
     public static readonly IReadOnlyList<WPattern> Patterns = new WPattern[]
     {
         new("shr-24", "W-1", "32-bit SHR by 24: plugin index out of an ID", new Regex($@"^SHR {Reg32},0x18$", Options), true),
         new("sar-24", "W-1", "32-bit SAR by 24 (signed variant)", new Regex($@"^SAR {Reg32},0x18$", Options), true),
-        new("top-byte-read", "W-1", "byte read at +0x17 (top byte of the +0x14 form ID)", new Regex(@"^MOVZX [^,]+,byte ptr \[[^\]]*\+ 0x17\]$", Options), true),
+        new("top-byte-read", "W-1", "byte read at +0x17 (top byte of the +0x14 form ID)", new Regex($@"^MOVZX [^,]+,byte ptr \[{NotStack}[^\]]*\+ 0x17\]$", Options), true),
         new("local-mask", "W-2", "AND 0xFFFFFF: the 24-bit local ID", new Regex($@"^AND {Reg32},0xffffff$", Options), true),
         new("shl-24", "W-2", "32-bit SHL by 24: composing an index into an ID", new Regex($@"^SHL {Reg32},0x18$", Options), true),
         new("index-mask", "W-2/W-8", "0xFF000000: index mask or runtime prefix", new Regex(@"\b0xff000000\b", Options), true),
         new("light-prefix", "W-2", "0xFE000000: light prefix", new Regex(@"\b0xfe000000\b", Options), true),
-        new("tesfile-index", "W-2", "TESFile +0x370 / +0x372 (plugin index fields)", new Regex(@"(byte|word) ptr \[[^\]]*\+ 0x37[02]\]", Options), true),
-        new("form-id-field", "W-3", "dword at +0x14 (TESForm's ID; many other structures too)", new Regex(@"dword ptr \[R[A-Z0-9]+ \+ 0x14\]", Options), false),
-        new("files-array", "W-5", "TESDataHandler +0xFC0 (full-plugin array)", new Regex(@"\+ 0xfc0\]", Options), false),
-        new("small-files-array", "W-5", "TESDataHandler +0xFD8 (light-plugin array)", new Regex(@"\+ 0xfd8\]", Options), false),
+        new("tesfile-index", "W-2", "TESFile +0x370 / +0x372 (plugin index fields)", new Regex($@"(byte|word) ptr \[{NotStack}[^\]]*\+ 0x37[02]\]", Options), true),
+        new("form-id-field", "W-3", "dword at +0x14 (TESForm's ID; many other structures too)", new Regex($@"dword ptr \[{NotStack}R[A-Z0-9]+ \+ 0x14\]", Options), false),
+        new("files-array", "W-5", "TESDataHandler +0xFC0 (full-plugin array)", new Regex($@"\[{NotStack}[^\]]*\+ 0xfc0\]", Options), false),
+        new("small-files-array", "W-5", "TESDataHandler +0xFD8 (light-plugin array)", new Regex($@"\[{NotStack}[^\]]*\+ 0xfd8\]", Options), false),
         new("refid-mask", "W-6", "0x3FFFFF: a 22-bit mask (packed save RefID?)", new Regex(@"\b0x3fffff\b", Options), false),
         new("refid-shift", "W-6", "32-bit SHR by 22 (packed save RefID type?)", new Regex($@"^SHR {Reg32},0x16$", Options), false),
         new("refid-type", "W-6", "0xC00000: the top 2 of 24 bits", new Regex(@"\b0xc00000\b", Options), false),
@@ -84,12 +86,16 @@ public static class WMeasurement
             if (++scanned % 5000 == 0) progress?.Report(scanned);
             Dictionary<string, int>? hits = null;
             foreach (var ins in instructions)
+            {
+                // Every pattern contains a hex immediate or displacement: most instructions are skipped without a regex.
+                if (ins.Text.IndexOf("0x", StringComparison.OrdinalIgnoreCase) < 0) continue;
                 foreach (var p in Patterns)
                     if (p.Regex.IsMatch(ins.Text))
                     {
                         hits ??= new Dictionary<string, int>();
                         hits[p.Id] = hits.GetValueOrDefault(p.Id) + 1;
                     }
+            }
             if (hits is null) continue;
             foreach (var (pattern, n) in hits)
             {
