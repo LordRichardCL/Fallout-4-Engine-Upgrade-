@@ -1448,3 +1448,51 @@ The others (`0x1541F0`, `0x131110`, `0x1304E0`, `0xCDE410`, `0xCDB3E0`, `0xCDB4D
     - the slot never takes `0xFD`: 252 real plugins keep `0x00`–`0xFB` and the slot takes `0xFC`;
     - the limit check (`WARNING: full plugin at index FD`) and the offline projection name a full plugin at `0xFD`;
     - **0.10.20 (also decided by the user):** A4 starts sharing at 254 full plugins instead of 255, so the 254th never gets `0xFD`. With exactly 254, two plugins share (positions 252 and 253) and the slot takes `0xFC`.
+
+## 2026-12-26 · RL-0046 · Gate G3 in the decomp source: top-byte lookups and file-local IDs
+
+- **Source:** f4_decomp `5269ab4` (RL-0044).
+  - Callers come from the decomp's own reference tables with `atlas/tools/w-source-census/callers.py` (new). It catches calls under any name, but not calls through pointers or vtables.
+  - Inlined copies were found by their shape in all engine code: `>> 24`, `== 0xFE`, then `>> 12` with `& 0xFFF`, or an array indexed by a value from `>> 24`.
+- **Status:** the code is CONFIRMED by the byte match; names are the decomp's (STRONG); effects in game are UNVERIFIED. FERS xrefs on the GOG profile are the cross-check.
+
+### A. Top-byte → plugin lookups: 7 functions, the complete set in the source
+
+| Function | What it looks up | Callers | Under A4 (T1) |
+|---|---|---|---|
+| `TESDataHandler::GetCompiledFileForFormID` `0x11AE30` | data handler arrays (inline `TESFileCollection::GetFile`) | `Workshop::GetWorkshopMenuNodeOriginFileIndex` `0xBF7A10`, `0xBF7BB0` | the workshop menu's origin of an item: sharing plugins report the slot. Cosmetic (the origin of mod content), STRONG |
+| `BGSConstructFormsInAllFilesMap::GetFileForFormID` `0x179780` | `GetFile(-1)` of the form if it exists; the top byte only for a form not yet loaded | `AddReference` (cell `0x178FD0`, worldspace `0x1791D0`) | a reference to a not-yet-loaded form of a sharing plugin is filed under the slot. Effect UNKNOWN |
+| `0x1406135D0` (voice path) | data handler arrays, inline | `DialogueResponse` constructor `0xCA1BF0` | **breaks:** the voice folder becomes `Sound\Voice\AtlasSlot01.esp\…` |
+| `PrecombinedCell::0x36A220` | data handler arrays, inline | — | precombine paths. Safe only because plugins with precombines/previs are excluded (decision 3) |
+| `BGSFormStreamer::ReadForm` `0x30C030` | the streamer's own file collection | `TESNPC::LoadSharedPlayerData` `0x5BD020`, `0x5C9590`, `0x5C95C0`, `0x5C95F0` | UNKNOWN: depends on how that collection is filled |
+| `0xCDE410` | the save's plugin table | (RL-0041) | the save path; C3 covers it |
+| `0x128BB0` | an unidentified table (`self+0x18`, count `+0x28`) | none direct | UNKNOWN |
+
+`0x148C40` (`CalcTemplateForRef`) matched the shape but indexes a CRC table: not a lookup.
+
+### B. Top byte compared with a plugin's index: 1 function
+- `TESObjectREFR::InitItemImpl` `0x3ED0F0`: `if ((formID >> 24) != GetFile(-1)->GetCompileIndex() || HasLocationRefType(0))` registers the reference with its location as a special reference.
+- It catches references overridden by another plugin.
+- **Under A4:** when one sharing plugin overrides a reference of another, both indices are `S`, so the registration is skipped. This is a behaviour change (STRONG).
+
+### C. Runtime local ID used as the plugin's own ID: 9 functions (new class)
+All of them take the plugin from the form's file list (`TESForm::GetFile(0)`, the real plugin under T1). Then they take `formID & (light ? 0xFFF : 0xFFFFFF)` as its ID inside that plugin. **Packing changes that value**, so for a sharing plugin:
+- `TESNPC::GetFaceGenGeomFileName` `0x5B8F90`: the FaceGen head mesh (the format string is in `.rdata`, `0x142CBAE18`);
+- `0x5B57F0` and `BSFaceGenUtils::UpdateFaceCustomizationTexturesFunctor` `0x6938A0`: face textures `Textures\Actors\Character\FaceCustomization\<plugin>\<id>_d/_msn/_s.dds`;
+- `0x6124F0`: the voice file name `<id>_<n>`, called by the voice path above (whose folder is also wrong);
+- `BGSStaticCollection::InitItemImpl` `0x2FCE40` and `BuildCreatedNIFName` `0x2FE850`: `SCOL\<plugin>\CM<id>.NIF`;
+- `0x3AE720` and `0x3AE7B0`: the interior cell block (`id % 10`) and sub-block (`id % 100 / 10`), used by `BGSConstructCellBlocksMap` / `BGSConstructCellSubBlocksMap::AddCellForm` and `TESObjectLAND::CreateGroupData`. A new interior cell would be filed under a different block. Effect UNKNOWN;
+- `0xB835D0` (called by `HolotapeMenu::Call` `0xB828A0`): a holotape program path, STRONG.
+
+Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated textures after the full runtime ID with no plugin folder, which already changes with the load order today.
+
+### Verdict
+- **G3 is not passed as designed.** Packing moves form IDs inside the slot's 24-bit space, and the engine names a plugin's assets after the original local IDs.
+- Plugins with NPCs (FaceGen), voiced dialogue, SCOLs or new interior cells would lose or misplace assets. That is most content mods.
+- **Options for the user:**
+  - **(a) a fourth change, C4:** at these 9 sites plus the voice folder, translate a packed ID back to its plugin and file-local ID through the registry. That is about 10 sites, each a hook or patch, each needing its own gate.
+  - **(b) wider exclusions** in the dry run, so only plugins without those records share.
+  - **(c) both:** (b) first, then (a) site by site.
+- **Next, read-only:**
+  - the dry run could count, per sharing plugin, the NPC_, INFO, SCOL and new interior CELL records, to show how many plugins each option would keep;
+  - FERS xrefs on the GOG profile should confirm the caller lists above.
