@@ -4,6 +4,7 @@
 #include "atlas/research/save_scan.hpp"
 #include "atlas_test.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <zlib.h>
 #include <functional>
