@@ -1506,3 +1506,81 @@ Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated text
 - The `A4 dry run done` line says how many would share with C4 (option a), i.e. excluded only by precombines or unreadable data. That shows what C4 would gain on the user's own load order.
 - **Option (a), C4, is a proposal:** `PROPOSAL_A4_INDEX_SHARING.md` §2.7, 10 sites (L1–L10), with gates and a testing strategy. Nothing is hooked.
 - The holotape site `0xB835D0` is left out: its record type and effect are UNKNOWN.
+
+## 2026-12-26 · RL-0047 · Gates G2, G4, G5, the C1–C3 sites, precombines, and a map, from the decomp source
+
+- **Source:** f4_decomp `5269ab4`, read only. Callers come from `callers.py` (RL-0046).
+- **Status:** the code is CONFIRMED for 1.10.163 by the byte match, names are STRONG, and effects in game are UNVERIFIED.
+- The bytes of every site below are not in any log yet. 0.10.22 adds them to the code comparison's default list (`bCompareCode=1`).
+
+### A. How plugins get their index and are loaded (G2)
+- `TESDataHandler::CompileFiles` `0x116C20` is called by `Main::InitTES` `0xD379E0` and `Main::PerformGameReset` `0xD3B800`. It runs in this order:
+  1. walks the file list (`listFiles`, `+0xFB0`, load order). Each checked plugin not yet in the compiled collection is added to `files` (`+0xFC0`) or `smallFiles` (`+0xFD8`);
+  2. sets the plugin's index with `TESFile::SetCompileIndex` `0x1304E0`, to `(uint8)array position`, or `FE` and a 16-bit light index;
+  3. **immediately** calls `RegisterAdditionalArchivesForFile(name, index)` `0x11D410`;
+  4. after the loop: `iNextID = 0xFF000800`, then every compiled file is opened (`OpenTES`) and its form count summed;
+  5. loads the records with `0x120C80`. It walks `listFiles` in **load order** and calls `ConstructObjectList` `0x118750` for each file whose index byte is **not `FF`** (`0x130540`), with the active file last.
+- **G2: passed in the source (STRONG).** The records are loaded by walking the load-order list, not by index, so sharing plugins load in load order like the rest. One condition: a sharing plugin's index must not be `FF`, and under C1 it is the slot's (`FC`). Stage 1 still observes it.
+- `SetCompileIndex` `0x1304E0` also writes the index into the top byte of `+0x330` and passes it to an object at `+0x50` (`0x1B55BD0`, which stores it at `+0x1A8`), except for `FE`. **C1 must use this setter**, never write `+0x370` alone.
+- **Today's behaviour beyond 254 full plugins (new, STRONG):**
+  - the plugin at full position 255 gets `FF`, so **its records are never loaded**. `0x120C80` skips it, and `BGSFormStreamer::ReadHeader` `0x30BC80` also treats `FF` as missing;
+  - the plugin at position 256 gets `00`. Its IDs collide with Fallout4.esm's, and **its BA2 archives are not registered**: `0x11D410` returns at once for index 0, the index meant for Fallout4.esm;
+  - from position 257 on, IDs collide with an earlier plugin's.
+  - The offline projection notes all three since 0.10.22.
+
+### B. C1 moves (correction to the proposal)
+- The proposal put C1 "after `0x116C20`". **That is too late:**
+  - the archives are registered inside the index loop with the index of that moment. A sharing plugin at `00` would keep no archives, and the CDX index (below) would get the wrong byte;
+  - the record load runs inside `0x116C20` too.
+- **C1 is now a hook on `SetCompileIndex` `0x1304E0`.**
+  - For a planned sharing plugin and a full index, it passes the slot's index instead. Everything else gets the original code.
+  - Callers: `CompileFiles`, `HotLoadPlugin` `0x11B8C0` (console hot load) and `TESFile::AddToDataHandler` `0x130570` (via `0x1158C0`).
+  - Only the `CompileFiles` path shares. The other two keep the original value, and Atlas logs it.
+- The slot loads before every sharing plugin (position ≤ keep), so C1 can check that the slot really got index `S` **before its first change**, and refuse everything if not.
+- A second `CompileFiles` (`PerformGameReset`) does not call the setter again for files already in the collection (`IsInCollection`).
+
+### C. C2 and gates G4 and G5
+- **`0x131FA0`, 55 bytes, a leaf (no calls):**
+  - it clears the top byte;
+  - then, if the light flag (`+0x334` bit 9) is set, it writes `FE`, the light index from `+0x372` and the low 12 bits;
+  - otherwise it writes the `+0x370` index into the top byte.
+  - This matches RL-0025.
+- **10 direct callers.** These include `TESFile::ReadFormHeader` `0x132740` (every record) and `TESForm::AddCompileIndex` `0x1549F0`, which has **323 direct callers**: the loaders of form-ID fields.
+- `AddCompileIndex` skips IDs `0x001`–`0x7FF`, so packing from `0x800` never meets them.
+- **G4, cost (estimate):** a call per record plus one per form-ID field. That is millions of calls per start, the same order as the A3 trace, which measured no startup change (RL-0019).
+  - C2's fast path is one byte compare (`+0x370 == S`), true only for the slot and sharing plugins.
+  - Every other plugin pays a jump and a compare, a few ns. At 10–20 million calls that is roughly 20–80 ms per start (estimate, UNVERIFIED). Stage 1 measures it.
+- **G5, hook site:** a 55-byte leaf can be replaced in full by a detour to Atlas code that does the same thing for every other owner.
+  - The refusal rule is as A3's: the entry bytes must equal the bytes read in game, or there is no hook (RL-0042 found another mod's patch elsewhere).
+  - A detail found in the source: a local of `0` (a null reference) should stay `0` (`S << 24`), as it is today, not become the reserved local.
+- **`BGSFormStreamer::ReadForm` `0x30C030`, UNKNOWN in RL-0046, is covered by C2:**
+  - the streamer builds its own table by **name** from the stream header (`0x30BC80`);
+  - the top byte indexes that table;
+  - then it converts through `0x131FA0`.
+  - Its user is `TESNPC::LoadSharedPlayerData` `0x5BD020`.
+
+### D. C3
+- **`SavePluginList` `0xCDF570` writes `(uint8)files.size`, then that many names from `files[0..]`,** then a 16-bit count and the light names.
+  - With 257 full plugins the count is `1`: only Fallout4.esm is written (CONFIRMED in the source, the cause RL-0036 inferred).
+- **`LoadPluginList` `0xCDF6D0`:** looks each name up and keeps compiled files. A missing name gives a null entry and the "missing file" warning.
+- **C3 is therefore only the count:** write `keep + 1`, the kept plugins plus the slot, which are `files[0..keep]` in load order. With the real limit that is 253 entries, `00`–`FC`. The sharing plugins are `files[keep+1..]` and are left out.
+  - On load, a saved packed ID `S|p` is mapped to `files[S]` = the slot, then through `0x131FA0` (owner: the slot, not a sharing plugin) to `S|p` again. That needs the registry to be the same as when saving (§2.5 check).
+- **The patch shape** (count read or entry hook) waits for the bytes. Changing `files.size` around the call is rejected: it would change an engine structure that other threads read.
+
+### E. Precombines and previs (for decision 3 and the runtime baker)
+- **The precombined mesh path** (`PrecombinedCell` `0x36A220`) is `PreCombined\<plugin>\<cell local ID>_<hash>_OC.NIF`, plus `_Physics.NIF`.
+  - The plugin comes from the cell's **runtime ID top byte**, and there is no folder for `00` (Fallout4.esm).
+  - So it is the plugin that **defines** the cell, never the one that edits it.
+- **The previs file** (`TESObjectCELL::GetVisibilityFilename` `0x3BE490`) is `Data\Vis\<GetFile(0)>\<id & 0xFFFFFF>.uvd`.
+  - It uses the defining plugin, and the ID from `+0xE8` (if set) or the cell's own.
+  - That is one more local-ID site (L11). It matters only for new cells, which are excluded.
+- **The CDX geometry index** (`CDX::Register` `0x36DF80`, through `BGSCombinedCellGeometryDB::RegisterResourceIndexList` from `0x11D410`) reads `<plugin> - …cdx` keys.
+  - Keys with top byte `0` (cells of Fallout4.esm) are kept as they are.
+  - Every other key gets the registering plugin's **index**, so under sharing it would get `S`.
+- **Consequence (STRONG, a candidate, not applied):** a plugin that only edits **Fallout4.esm** cells' precombines or previs is reached through Fallout4.esm's name and index everywhere above, so sharing does not move its files.
+  - The open part is the previs readers' index loop (RL-0045: an ID whose byte is not `00`/`FD` is tried at indices 1..max). Do they handle refs of a plugin at `S`?
+  - If an in-game test shows it works, decision 3's "override cells only" exclusion could be narrowed to override cells of masters other than Fallout4.esm.
+- **For a runtime baker:** precombined files are looked up by the defining plugin's name and the cell's file-local ID. The `CDX` keys carry the index, and the previs table uses `FD`-prefixed runtime IDs (RL-0045). A baker that writes new files must name them by those rules.
+
+### F. The map
+`PLUGIN_INDEX_MAP.md` (new) lists every engine function found so far that assigns, stores, converts, compares or looks up a plugin index or a form ID's plugin. It notes the A4 change that covers each, or why none is needed. It is the checklist for future designs.

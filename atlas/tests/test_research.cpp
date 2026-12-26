@@ -236,6 +236,15 @@ TEST_CASE("projection reports plugins beyond the documented 254 full-plugin capa
     CHECK(std::any_of(p.warnings.begin(), p.warnings.end(), [](const std::string& w) {
         return w.find("P253.esp gets full index FD") != std::string::npos; }));
     CHECK(p.plugins[252].notes.empty());
+    // RL-0047: what the engine does with the wrapped byte of each plugin beyond the limit
+    REQUIRE_EQ(p.plugins[254].notes.size(), 2u);
+    CHECK(p.plugins[254].notes[1].find("gets byte FE") != std::string::npos);
+    REQUIRE_EQ(p.plugins[255].notes.size(), 2u);
+    CHECK(p.plugins[255].notes[1].find("gets byte FF") != std::string::npos);
+    CHECK(p.plugins[255].notes[1].find("records are skipped") != std::string::npos);
+    REQUIRE_EQ(p.plugins[256].notes.size(), 2u);
+    CHECK(p.plugins[256].notes[1].find("gets byte 00") != std::string::npos);
+    CHECK(p.plugins[256].notes[1].find("BA2 archives are not registered") != std::string::npos);
 }
 
 namespace

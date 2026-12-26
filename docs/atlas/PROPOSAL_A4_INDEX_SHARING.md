@@ -5,7 +5,7 @@
 - no invented addresses;
 - no silent changes to save files.
 
-Every address below is **located** for the Steam exe `55F57947…9C36` (RL-0042: the running Steam code is byte-identical to the GOG code FERS decompiled). None is **verified** yet, and hooking requires verified. Raising each hook site to verified is part of the plan (§6, stage 1).
+Every address below is **located** for the Steam exe `55F57947…9C36` (RL-0042: the running Steam code is byte-identical to the GOG code FERS decompiled), except those marked *decomp* (RL-0046, RL-0047). Those are from the byte-matched f4_decomp source and are not yet compared with the running game; 0.10.22's code comparison logs them. None is **verified** yet, and hooking requires verified. Raising each hook site to verified is part of the plan (§6, stage 1).
 
 Background and the options considered (W rejected for now, T1 chosen, X as the fallback) are in `DESIGN_A4_IDENTITY_MODEL.md`. This document turns T1 into a concrete mechanism.
 
@@ -55,9 +55,9 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | # | Where | Change | Why |
 |---|---|---|---|
-| C1 | after `0x116C20` (index assignment), before records load | set each sharing plugin's full index (`+0x370`, via the engine's own `0x1304E0`) to the **slot's** index | code that reads the index directly (the F4SE API, reverse lookups) then sees the slot, not a wrapped `FE`/`FF`/`00`. **Required by the F4SE co-save** (RL-0043): without it, files at `FE`/`FF` are mis-keyed or left out |
+| C1 | `TESFile::SetCompileIndex` `0x1304E0` (hook), as `CompileFiles` `0x116C20` assigns each index. **Moved (RL-0047):** "after `0x116C20`" is too late, because archives are registered and records loaded inside it | when `CompileFiles` gives a planned sharing plugin a full index, pass the **slot's** index instead. Any other call: the original value | code that reads the index directly (the F4SE API, reverse lookups) then sees the slot, not a wrapped `FE`/`FF`/`00`. **Required by the F4SE co-save** (RL-0043). It also keeps the records loading (`FF` is skipped) and the BA2 archives registered (`00` is skipped), both RL-0047 |
 | C2 | `0x131FA0` (hook) | if the owner is a sharing plugin: `id = slot << 24 \| registry[owner][id & 0xFFFFFF]`; an ID not in the registry → a reserved local that never exists, so it resolves to null. **Any other owner: the original code, unchanged.** | gives every record and reference of a sharing plugin a unique runtime ID. One site covers record headers, references, Papyrus `GetFormFromFile` and save loading |
-| C3 | `0xCDF570` (save plugin-list writer, hook) | write the list **without the sharing plugins** | otherwise the 1-byte count wraps (257 → 1) and the save is corrupted. Their forms are already saved under `AtlasSlot01.esp` (C2), so they are not needed in the list |
+| C3 | `0xCDF570` (save plugin-list writer, hook) | write the list **without the sharing plugins**: the count becomes `keep + 1`, i.e. `files[0..keep]` (RL-0047) | otherwise the 1-byte count wraps (257 → 1) and the save is corrupted. Their forms are already saved under `AtlasSlot01.esp` (C2), so they are not needed in the list |
 
 | C4 (proposed, RL-0046; **not implemented**) | 10 sites (§2.7): 8 that use the local ID (L1–L4, L6–L9), the voice folder lookup (L5) and the reference comparison (L10) | for a form of a sharing plugin, use its **file-local** ID and **real** plugin from the registry, not the packed ID and the slot | without it a sharing plugin's FaceGen, face textures, voice files, SCOL meshes and interior cell blocks are looked up under the wrong name. Until C4 exists, plugins with those records are excluded (§2.4) |
 
@@ -72,6 +72,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
   - plugins that define NPC_, INFO, SCOL or interior CELL records, whose files or cell blocks the engine names after the local ID that packing changes;
   - plugins that edit placed references of another sharing plugin (`TESObjectREFR::InitItemImpl` compares their index bytes, which would both be the slot's).
   The dry run also says how many would share if C4 existed (option a).
+- **Candidate, not applied (RL-0047 E):** plugins whose precombines or previs are only in edits of **Fallout4.esm** cells may be able to share. The mesh path, the `.uvd` path and the CDX keys all go through Fallout4.esm's name and index. Open: the previs readers' index loop (RL-0045). It needs an in-game test before decision 3 is narrowed.
 - Masters: a sharing plugin may be a master of another sharing plugin. Overrides go through `0x131FA0` with the master as owner, so C2 handles them the same way.
 
 ### 2.5 Saves and Atlas's co-save
@@ -136,15 +137,36 @@ Left out for now:
 
 **Cost.** 10 sites, each its own hook and gate. With C4, the dry run's "Would share with C4" number becomes the real one.
 
+### 2.8 Hook-site proposals for C1–C3 (from the decomp; bytes pending)
+
+**Status:** a proposal for review, like A3 §3 was. Nothing is hooked.
+- The function bodies are from the byte-matched decomp (RL-0047).
+- The **exact entry bytes are not filled in.** They come from the running game: 0.10.22 adds these RVAs to the code comparison (`bCompareCode=1`), which logs the bytes.
+- After that, each site gets its patch bytes and moves to **verified** only with in-game evidence (§6 step 3).
+
+| | C1 | C2 | C3 |
+|---|---|---|---|
+| Site | `TESFile::SetCompileIndex` `0x1304E0` *(located)* | `0x131FA0` *(located)*, 55-byte leaf | `BGSSaveLoadGame::SavePluginList` `0xCDF570` *(located)* |
+| Called by | `CompileFiles` `0x116C20`; `HotLoadPlugin` `0x11B8C0`; `AddToDataHandler` `0x130570` (via `0x1158C0`) | 10 direct: `ReadFormHeader`, `AddCompileIndex` (323 loaders), `ReadForm`, the save table, … | `SaveGame` `0xCDE4F0` only |
+| What it does | writes the index to `+0x370`, the top byte of `+0x330`, and the object at `+0x50` (not for `FE`) | file + local ID → runtime ID: `FE`+light index, or the `+0x370` byte | writes the 8-bit count, the full names, then the 16-bit count and the light names |
+| Patch | entry detour: if called from `CompileFiles` (return address inside `0x116C20`) for a planned sharing plugin with a full index, replace the value with `S`, then run the original | entry detour to an equivalent Atlas function. **Fast path:** `+0x370 != S` or light → the original result. Slot or sharing plugin → `S << 24 \| registry[owner][local]`. Local `0` stays `0`; not in the registry → the reserved local | replace the count with `keep + 1` (patch the count read, or an entry hook that writes the same format; chosen with the bytes) |
+| Refused when | entry bytes ≠ the bytes read in game; no plan; the slot's own call did not get `S` (checked before the first change); a hot-load or `AddToDataHandler` call (the original value is kept, and logged) | entry bytes ≠ the bytes read in game; C1 not active | entry bytes ≠ the bytes read in game; C1 not active |
+| Undo | remove the detour; already-assigned indices stay until the game restarts | remove the detour | remove the hook; saves made meanwhile need Atlas (§2.5) |
+
+**Tests (stage 1 on a copy of the game folder):**
+- C1: with a simulated limit, the log shows each sharing plugin's `+0x370` = `S`, its archives registered, and its records loaded (the lookup test finds one of its forms);
+- C2: the stage-1 timing (G4), and lookups of packed IDs;
+- C3: save, reload and compare the plugin list (stage 2).
+
 ## 3. Open gates (must close before stage 2)
 
 | Gate | Question | How |
 |---|---|---|
 | **G1 · F4SE co-save (E1)** · *source reviewed, RL-0043: not a blocker* | ~~F4SE writes its own plugin list with a `UInt8` count.~~ **Corrected:** 0.6.23 writes `PLGN` with a `UInt16` count. It keys each plugin by its **index byte** (`+0x370`), lets the last entry with a key win, and leaves out files whose byte is `FF`. With **C1** every sharing plugin and the slot are written and read back as `S`, so packed IDs resolve to themselves. **Remaining risk:** if the plugin behind the *last* `S` entry is missing at load, F4SE drops every packed form in every F4SE plugin's co-save data (fail-safe: dropped, never misread). | stage 2: (a) a round trip of F4SE Papyrus registrations on sharing plugins' forms; (b) one sharing plugin removed: forms dropped, with Atlas's warning. The `modInfoList` order and `+0x372` on full files are logged read-only since 0.10.17 (`File list (G1)`) |
-| G2 · which list the record loader walks | sharing plugins must load in load order like the rest | FERS: the per-file loop `0x118750`'s caller; plus stage 1 observation |
+| G2 · which list the record loader walks | sharing plugins must load in load order like the rest | **Passed in the source (RL-0047, STRONG):** `0x120C80` walks the load-order list and loads every file whose index is not `FF`, so sharing plugins at the slot's index load in load order. Stage 1 still observes it |
 | G3 · other reverse lookups | any code that indexes the file arrays by an ID's top byte | **Audited in the decomp source (RL-0046): not passed as designed.** 7 top-byte lookups, 1 index comparison, and 9 places that use the runtime ID's low bits as the plugin's own ID in file names (FaceGen, face textures, voice, SCOL meshes, interior cell blocks). Packing breaks the last kind. Needs a fix (C4) or wider exclusions before stage 1; to be confirmed with FERS xrefs |
-| G4 · hook cost | `0x131FA0` runs for every record and reference (millions per start) | stage-1 measurement; target: no measurable startup change (as the A3 trace, RL-0019) |
-| G5 · `0x131FA0` hook site | it is a 55-byte leaf function | hook-site review in the A3 format: exact entry bytes, the reviewed patch, refusal if another mod already patched it (RL-0042 found one such patch elsewhere) |
+| G4 · hook cost | `0x131FA0` runs for every record and reference (millions per start) | **Estimate from the source (RL-0047):** one call per record plus one per form-ID field (`AddCompileIndex`, 323 loaders). The fast path is one byte compare, so roughly 20–80 ms per start (UNVERIFIED). Stage-1 measurement; target: no measurable startup change (as the A3 trace, RL-0019) |
+| G5 · `0x131FA0` hook site | it is a 55-byte leaf function | **Proposal written (§2.8), bytes pending:** the leaf makes no calls, so a full detour is possible. Exact entry bytes come from the next code comparison. Refused if another mod already patched it (RL-0042 found one such patch elsewhere) |
 
 ---
 

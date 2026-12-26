@@ -10,7 +10,8 @@ namespace atlas::f4se
 {
     const std::vector<CodeTarget>& DefaultCodeTargets()
     {
-        // GOG 1.10.163.0 RVAs from FERS (RL-0025 to RL-0035). Windows for leaf functions are FERS sizes where known.
+        // GOG 1.10.163.0 RVAs from FERS (RL-0025 to RL-0035) and f4_decomp (RL-0046, RL-0047). Windows for leaf functions are
+        // FERS sizes where known; 0 = the function's .pdata range.
         static const std::vector<CodeTarget> kTargets{
             { 0x152C90, 0, "control: TESForm::LookupByID (verified in Steam)" },
             { 0x119D70, 0, "control: per-record check (matched Steam, RL-0029)" },
@@ -28,6 +29,23 @@ namespace atlas::f4se
             { 0x1304E0, 0, "set plugin index (RL-0025)" },
             { 0x30C030, 0, "stored file table: read ID (RL-0035)" },
             { 0xCDE410, 0, "stored file table: convert ID (RL-0035)" },
+            // A4 hook sites and gates, from the f4_decomp source (RL-0047); bytes for the hook-site proposal (A4 2.8).
+            { 0x120C80, 0, "per-plugin record load loop (G2, RL-0047)" },
+            { 0x130540, 0, "plugin index != FF test (G2, RL-0047)" },
+            { 0x11D410, 0, "archive registration by plugin index (C1, RL-0047)" },
+            { 0xCDF570, 0, "save: write plugin list (C3, RL-0036)" },
+            { 0xCDF6D0, 0, "save: read plugin list (C3, RL-0036)" },
+            // C4 sites L1-L10 (A4 2.7, RL-0046)
+            { 0x5B8F90, 0, "C4 L1: FaceGen head mesh name" },
+            { 0x5B57F0, 0, "C4 L2: face texture names" },
+            { 0x6938A0, 0, "C4 L3: face texture update" },
+            { 0x6124F0, 0, "C4 L4: voice file name" },
+            { 0x6135D0, 0, "C4 L5: voice folder" },
+            { 0x2FCE40, 0, "C4 L6: SCOL mesh name" },
+            { 0x2FE850, 0, "C4 L7: SCOL mesh name (create)" },
+            { 0x3AE720, 0, "C4 L8: interior cell block" },
+            { 0x3AE7B0, 0, "C4 L9: interior cell sub-block" },
+            { 0x3ED0F0, 0, "C4 L10: reference edited-by-another-plugin test" },
         };
         return kTargets;
     }

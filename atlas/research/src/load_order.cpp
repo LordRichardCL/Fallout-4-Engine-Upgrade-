@@ -1,6 +1,7 @@
 #include "atlas/research/load_order.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <istream>
 #include <map>
@@ -119,7 +120,24 @@ namespace atlas::research
                     p.warnings.push_back(pp.name + " gets full index FD, shared with the runtime precombined meshes of previs culling (RL-0045)");
                 }
                 if (nextFull <= formid::kMaxFullIndex) pp.slot = formid::RuntimeSlot{ false, nextFull++ };
-                else { ++p.fullOverCapacity; pp.notes.push_back("exceeds the 254 full-plugin capacity (0x00-0xFD)"); }
+                else
+                {
+                    ++p.fullOverCapacity;
+                    pp.notes.push_back("exceeds the 254 full-plugin capacity (0x00-0xFD)");
+                    // What the engine does with the wrapped byte, from the f4_decomp source (RL-0047; not observed in game).
+                    const auto byte = (p.fullPlugins - 1) & 0xFFu;
+                    if (byte == 0xFE)
+                        pp.notes.push_back("gets byte FE, which form IDs use as the light-plugin marker (RL-0027)");
+                    else if (byte == 0xFF)
+                        pp.notes.push_back("gets byte FF, which the engine treats as 'not loaded': its records are skipped (RL-0047)");
+                    else
+                    {
+                        char hex[3];
+                        std::snprintf(hex, sizeof hex, "%02X", static_cast<unsigned>(byte));
+                        pp.notes.push_back(std::string("gets byte ") + hex + ", the index of an earlier plugin: their form IDs collide" +
+                                           (byte == 0 ? " (Fallout4.esm), and its BA2 archives are not registered (RL-0047)" : ""));
+                    }
+                }
             }
 
             positionByName[Lower(pp.name)] = p.plugins.size();

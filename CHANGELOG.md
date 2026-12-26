@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.22: A4 gates and hook sites from the decomp (RL-0047)
+- **Research (RL-0047), from the f4_decomp source:**
+  - **Gate G2 passes in the source:** the engine loads records by walking the load order, so sharing plugins would load in order.
+  - **C1 moves:** it must run as each plugin gets its index, not after, because BA2 archives are registered at that moment. It is now proposed as a hook on the engine's own index setter.
+  - **Gates G4 and G5:** a cost estimate (roughly 20–80 ms per start, unverified) and the hook-site proposal.
+  - **C3:** the source confirms the save's 8-bit plugin count. C3 becomes a change to that count only.
+  - **Precombines:** plugins that only edit Fallout4.esm cells' precombines may be able to share. This is a candidate needing an in-game test, not applied.
+- **Hook-site proposals for C1–C3:** `PROPOSAL_A4_INDEX_SHARING.md` §2.8. The exact bytes are pending your next log.
+- **New map:** `docs/atlas/PLUGIN_INDEX_MAP.md` lists every engine function found so far that handles plugin indices, and what A4 does about each.
+- **Load-order projection (`atlas-inspect`, prediction check):** each plugin beyond the 254 limit now gets a note saying what the engine does with its wrapped index byte, from the decomp (not yet observed in game):
+  - `FE` is read as the light-plugin marker;
+  - **`FF` means its records are never loaded;**
+  - `00` collides with Fallout4.esm, **and its BA2 archives are not registered;**
+  - later bytes collide with earlier plugins.
+- **Code comparison (`bCompareCode=1`):** 15 more functions in the default list, so the log carries their bytes from the running game:
+  - the load loop and its index test;
+  - archive registration;
+  - the save plugin list writer and reader;
+  - the 10 C4 sites.
+
 ## 0.10.21: A4 dry run counts what packing would break (RL-0046)
 - **Why:** the decomp audit of gate G3 (RL-0046) found that the engine names some of a plugin's files after each record's own ID in that plugin, and A4's packing changes that ID:
   - FaceGen head meshes and face textures (NPC_);
