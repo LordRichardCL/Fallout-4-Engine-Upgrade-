@@ -108,16 +108,18 @@
 
 ## Results so far
 
+**Source census (RL-0045):** `atlas/tools/w-source-census/w_source_census.py` over the f4_decomp source (RL-0044). The counts are for engine code (library code excluded) and per function. The FERS binary counts are still to come; send the W measurement report to compare.
+
 | Task | Distinct functions | Sites | Sample checked (form ID / other) | Notes |
 |---|---|---|---|---|
-| W-1 | | | | |
-| W-2 | | | | |
-| W-3 | | | | |
-| W-4 | | | | |
-| W-5 | | | | |
-| W-6 | | | | |
-| W-7 | | | | |
-| W-8 | | | | |
+| W-1 | 76 (`>> 24`), 15 (`+0x17`) | 82, 16 | 8 / 25 | the rest: colours, flags (`iFormFlags >> 24`), byte order |
+| W-2 | 144 (`& 0xFFFFFF`), 56 (`<< 24`), 35 (`0xFF000000`), 5 (`0xFE000000`), 27 (`+0x370/+0x372`) | 188, 66, 46, 5, 88 | 3 / 25, 6 / 25, 8 / 25 | 297 functions have any W-1/W-2 pattern; **68** also use a form ID by name, a TESFile index or the converter. Candidates (2+ patterns): 29, about 11 of 25 sampled are ID code |
+| W-3 | ≥ 1,754 (by name only) | ≥ 5,163 | — | a lower bound: raw `+0x14` reads are not counted |
+| W-4 | **11** | — | all read | map `0x1458D36C8`, lock `0x1458D4130`, CRC32 of the 32-bit ID |
+| W-5 | 19 (`+0xFC0`), 3 (`+0xFD8`) | 62, 5 | all listed | top-byte lookups: `0x11AE30`, `0x179780`, `0x1406135D0` |
+| W-6 | — | — | read | **3-byte RefIDs: CONFIRMED** (`0xCFF4E0`/`0xCFF490`). 2-bit type + 22 bits: `01` = `Fallout4.esm` local ID, `10` = created `FF`, `00` = index into the save's table of 32-bit IDs |
+| W-7 | — | — | read | handle = `PackHandle(formID, 16-bit extra, type)`: the form ID fills the low 32 bits (`0x12E2370`, `0x12E28C0`) |
+| W-8 | 1 | — | read | `GetNextID` `0x115740`: `iNextID` (`+0xFA0`), wraps at `0x3FFFFF` back to `0x800`; released IDs reused after checks |
 
 **Decision rule (proposed):**
 - **W reopens** only if the confirmed ID handlers (W-1/W-2 after sampling) number in the **low hundreds**, the form map has few owners (W-4), and saves do not use 3-byte RefIDs (W-6).

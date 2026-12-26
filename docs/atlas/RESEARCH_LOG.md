@@ -1384,3 +1384,64 @@ The others (`0x1541F0`, `0x131110`, `0x1304E0`, `0xCDE410`, `0xCDB3E0`, `0xCDB4D
 
   So it is a research platform for testing W changes on the user's GOG copy, not a way to ship them.
 - **Address status:** no entry changes. A byte match against the GOG file is strong corroboration of `located`; `verified` still needs a behaviour test in the running game, as for LookupByID.
+
+## 2026-12-26 · RL-0045 · W measurement over the f4_decomp source; index `0xFD` is special in previs culling
+
+- **Source:** f4_decomp `5269ab4` (RL-0044), read with `atlas/tools/w-source-census/w_source_census.py` (new).
+  - The script splits the source into its 268,805 functions.
+  - It removes comments, strings and `#define` lines.
+  - It runs source equivalents of the FERS W patterns, with the same pattern ids. It also recognises TESFile `+0x370/+0x372` and TESDataHandler `+0xFC0/+0xFD8` when a function's own struct copy names them.
+  - It separates library code (Scaleform, Havok, Havok Script, zlib, crypto, expat, DirectXTex, …).
+  - Its output holds only addresses, the decomp's names and counts; no source is copied.
+- **Status:** counts are source counts (UNVERIFIED against the binary until the FERS report comes). The code read below is CONFIRMED by the byte match; the names are the decomp's (STRONG).
+
+### Counts (engine code)
+- **W-1/W-2:** 297 functions contain at least one bit pattern.
+  - 25 random hits per pattern were sorted by hand into "form ID" or "other": `>> 24` 8 of 25, `<< 24` 6 of 25, `& 0xFFFFFF` 3 of 25, `0xFF000000` 8 of 25.
+  - The "other" hits are colours, form flags (`iFormFlags >> 24`), byte order, BGSMod container headers, and Scaleform hash code that the library filter misses.
+  - **68 functions** combine a bit pattern with a form ID by name, a TESFile index or the converter. Estimate of real form-ID bit handlers: **about 60–100**.
+  - The conversion itself is central: `0x131FA0` (10 callers), `0x12F980` (8), and `0x1549F0` (313 functions, 517 calls).
+- **W-3:** at least 1,754 functions use the form ID by name (`iFormID`, `GetFormID`, …), a lower bound.
+- **W-4: 11 functions** use the form map global `0x1458D36C8` directly:
+  - the TESDataHandler constructor and destructor, `ClearData`, `HotLoadPlugin`;
+  - the TESForm constructor, `GetFormByNumericID`, `SetFormID`, `0x153940`, `0x154A50`, `0x154B80`;
+  - a console command and `LoadGameCleanUp`.
+
+  The key is the 32-bit ID, hashed with CRC32 (B4: CONFIRMED).
+- **W-5 (also G3 for T1):** 19 functions use `+0xFC0`, 3 use `+0xFD8`.
+  - Most of them manage the arrays: building, clearing, hot-loading, saving the plugin list.
+  - The top-byte lookups are `GetCompiledFileForFormID` `0x11AE30` (2 callers by name), `BGSConstructFormsInAllFilesMap::GetFileForFormID` `0x179780` (2 callers) and `0x1406135D0`.
+  - The common path from a form to its plugin is `TESForm::GetFile` (`0x153690`, the form's own file list). It does not use the top byte, so under T1 it still names the real plugin. G3 is therefore smaller than feared. The remaining work is the callers of those three top-byte lookups (binary xrefs in FERS, because source names miss callers under other names).
+- **W-6: saves use 3-byte RefIDs (CONFIRMED).** `BGSSaveGameBuffer::SaveFormID` (`0xD09A20`) writes 3 bytes through `BGSNumericIDIndex::SetNumericID` (`0xCFF4E0`):
+  - an ID with byte `00` → type `01` + its 22-bit local ID;
+  - byte `FF` → type `10` + 22 bits;
+  - any other plugin → type `00` + its index in the save's form-ID table (`BGSSaveLoadFormIDMap::AddFormID` `0xCDB160`), whose entries are 32-bit IDs (RL-0041);
+  - `GetNumericID` (`0xCFF490`) reverses it.
+
+  For W this is partly good: plugin references in a save are table indexes, so a wider ID needs only the table entries widened. Saves still change format, though: a new table entry size and a new save version.
+- **W-7:** `GameScript::HandlePolicy::GetHandleForObject` (`0x12E2370`) builds a 64-bit handle as `PackHandle(formID, 16-bit extra, type)`, and `GetObjectForHandle` (`0x12E28C0`) reads the form ID back from the low 32 bits. Papyrus saves write form IDs as 4 bytes (`DataFileHandleReaderWriter::WriteFormID` `0x12E4850`). A wider ID has no room in the handle: W needs a new Papyrus handle format, which F4SE co-saves also use.
+- **W-8:** `TESDataHandler::GetNextID` (`0x115740`):
+  - takes IDs from `iNextID` (`+0xFA0`), keeping the `FF` byte;
+  - wraps at local `0x3FFFFF` back to `0x800`, so created forms never exceed 22 bits, which is what the 3-byte RefID needs;
+  - reuses released IDs after checking that nothing still holds them (the form map, the save tables, one more check `0x153090`).
+
+### Verdict against the decision rule (`RESEARCH_TASKS_W.md`)
+- The real ID bit handlers are well under "low hundreds" ✓, and the form map has few owners ✓.
+- But saves use 3-byte RefIDs, and Papyrus handles have no spare bits. By the rule, **W stays on hold.**
+- The cost of W is not the bit handling, which is small and central. It is the **storage**:
+  - the 32-bit field in every form (W-3, ≥ 1,754 functions);
+  - the save table;
+  - the Papyrus handle;
+  - every F4SE plugin that assumes 32 bits.
+- An implementation via `f4_decomp_exe` would be a research build on the user's GOG copy only (RL-0044).
+
+### New: index `0xFD` is special in previs culling (affects A4 and today's game)
+- `BSPreCulledObjects` keeps one map from ID to 3D object (`UpdateIDto3DMap` `0x2809160`). References are registered by their form ID.
+- The engine's runtime precombined meshes are registered with IDs it makes up: `0xFD000000 | (cellX % 32 << 5 | cellY % 32) << 14 | counter & 0x3FFF`. It does this in `TESObjectCELL::RegisterCombinedObjectVisibility` `0x3B46B0`, and in `0x3B4830`, `0x3CC930` and `0x3CCA00`.
+- `UpdateIDto3DMap` tracks the highest index byte seen, except `0xFD`.
+- The previs readers (`AddToCullingGroup` `0x2809EE0`, `0x280A160`, `0x280A3C0`):
+  - look an ID up directly when its byte is `00` or `0xFD`;
+  - otherwise try it under **every** index from 1 to that maximum, skipping `0xFD`. That is how previs data finds references whatever their plugin's index.
+- **Consequences (CONFIRMED in code; effect in game UNVERIFIED):**
+  - a full plugin that loads at index `0xFD` (today: the 254th full plugin) shares the ID space of the runtime precombined meshes. Its references can collide with them in this map, and previs lookups never try `0xFD` for other plugins' IDs;
+  - **A4:** with 254 or more full plugins, `PlanIndexSharing` puts the slot at `0xFD` (keep = limit − 1). **Proposed (pending the user's decision):** the slot never takes `0xFD`: keep 252 real plugins and put the slot at `0xFC`. The limit check should also warn when a full plugin sits at `0xFD`. The dry run is unchanged until decided.

@@ -11,3 +11,4 @@ publish/
 # Atlas / verification build output
 atlas/build/
 tools/verification/existing_code_probe/espcheck/target/
+__pycache__/

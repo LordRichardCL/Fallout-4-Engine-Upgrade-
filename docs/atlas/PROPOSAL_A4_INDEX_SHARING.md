@@ -102,6 +102,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | Risk | Mitigation |
 |---|---|
+| **Index `0xFD` is special in previs culling (RL-0045, NEW, decision pending).** `BSPreCulledObjects` keys its ID → 3D map by form ID, and the engine registers its runtime precombined meshes there as `0xFD` + cell + counter. With 254 or more full plugins the slot would sit at `0xFD` (keep = limit − 1). Today, unmodified, the 254th full plugin sits there too | proposed: the slot never takes `0xFD` (keep 252 real plugins, slot at `0xFC`), and the limit check warns about a full plugin at `0xFD`. Effect in game UNVERIFIED |
 | A missed conversion path gives wrong forms silently | all 11 direct callers of `0x131FA0` are known; G3; stage-1 diagnostics compare every lookup of a slot ID against the registry |
 | Another mod hooks the same functions | byte checks before any patch (as A3); refuse and log |
 | Save corruption | C3; never write to existing saves; test only on copies; the registry check (§2.5) |
