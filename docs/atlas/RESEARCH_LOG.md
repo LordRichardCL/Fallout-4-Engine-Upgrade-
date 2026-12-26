@@ -1325,3 +1325,62 @@ TESFile* MasterByNumber(TESFile* file, uint n):
   - the `+0x372` values found on full files.
 
   The two open items above are answered by the user's next log. The list layout (`item +0`, `next +8`) is from F4SE `tList` and CommonLibF4 `BSSimpleList` (corroborated, not verified); a wrong layout is reported, not followed.
+
+## 2026-12-26 · RL-0044 · Cross-check against the f4_decomp project (GOG 1.10.163.0, plain code)
+
+- **Source:** `momusdigital/f4_decomp`, commit `5269ab42044e18910d267807a1901dac7073e8aa` (2026-12-26). It is C++ source rebuilt function by function from the 1.10.163 executable with plain code (GOG; Steam's is SteamStub-encrypted). Built with Visual C++ 2012, its listed functions are reported to compile to the same bytes and references as the game: 273,058 of 273,101 matched. It contains no game files. It was read here as a reference only; **none of its source is copied into this repository** (its CC0 covers only the contributors' own work, not the game's code).
+- **What a match proves:** the address, size and machine code of each function. **What it does not prove:** names, types and comments. Those are tagged by source in each file (`PC_PDB_2019`, `PDB`, `RTTI`, `reasoned`, `modding`, and others), and the README says per-function copies of types can disagree. Names below are treated as STRONG hypotheses, not facts.
+
+### All 33 entries of `atlas/data/addresses/1.10.163.0.tsv`
+- **Every `located` and `verified` function is a function start in f4_decomp with its own listed size.** Independent of FERS and of our Steam memory reads (RL-0042).
+- **The three `rejected` entries stay rejected:** `0x3C2F90` and `0x3C2F30` are not function starts; `0x3C2F70` is a function, but an unrelated one.
+- `TESDataHandler::Singleton` `0x58CF080` is `DAT_1458cf080`, the data handler pointer used by its loading code.
+
+| Atlas id | RVA | Size | f4_decomp name |
+|---|---|---|---|
+| TESForm::LookupByID (verified) | `0x152C90` | 169 | `TESForm::GetFormByNumericID` |
+| Research.FormID.LocalToRuntime | `0x131FA0` | 55 | `TESFile::AdjustFormIDFileIndex` (called by that name) |
+| Research.FormID.ConvertReference | `0x1549F0` | 75 | `TESForm::AddCompileIndex` |
+| Research.TESFile.MasterByNumber | `0x12F980` | 39 | called as `TESFile::GetIndexFile` |
+| Research.TESFile.ReadRecordHeader | `0x132740` | 234 | `TESFile::ReadFormHeader` |
+| Research.TESFile.ReadSubrecordHeader | `0x132830` | 242 | `TESFile::ReadChunkHeader` |
+| Research.TESFile.NextRecordSkipIgnored | `0x130F70` | 400 | `TESFile::NextForm` |
+| Research.PluginLoad.AssignIndices | `0x116C20` | 1153 | `TESDataHandler::CompileFiles` |
+| Research.PluginLoad.RecordToForm | `0x118C50` | 4374 | `TESDataHandler::ConstructObject` |
+| Research.PluginLoad.RecordCheck | `0x119D70` | 154 | `TESDataHandler::FormGroupLoadsInGame` |
+| Research.SaveData.ReadFormThroughTable | `0x30C030` | 242 | `BGSFormStreamer::ReadForm` |
+| BGSSaveLoadGame::SaveGame | `0xCDE4F0` | 1262 | `BGSSaveLoadGame::SaveGame` |
+| Research.BGSSaveLoadGame.LoadGame | `0xCDE9F0` | 2924 | `BGSSaveLoadGame::LoadGame` |
+| Research.BGSSaveLoadGame.WritePluginList | `0xCDF570` | 335 | `BGSSaveLoadGame::SavePluginList` |
+| Research.BGSSaveLoadGame.ReadPluginList | `0xCDF6D0` | 981 | `BGSSaveLoadGame::LoadPluginList` |
+| Research.BGSSaveLoadGame.Construct | `0xCDB990` | 391 | `BGSSaveLoadGame` constructor |
+| Research.Cell.ListByEditorID | `0x113520` | 1032 | `ListCells` (the "center on cell" list) |
+| Research.FormID.ResolveList | `0x1558D0` | 624 | `BGSTypedFormValuePair::InitItem` (**our name was too general**) |
+| Research.SaveData.DeserializeObject | `0x5BD020` | 2532 | `TESNPC::LoadSharedPlayerData` (**our name was too general**) |
+| (`0x112FB0`, patched in memory, RL-0042) | `0x112FB0` | 1122 | `TESDataHandler::GetExtCellDataFromFileByEditorID` |
+
+The others (`0x1541F0`, `0x131110`, `0x1304E0`, `0xCDE410`, `0xCDB3E0`, `0xCDB4D0`, `0xCDBC60`, `0xCDBCD0`, `0x153500`, `0x13C10A0`) have placeholder names (`FUN_<address>`).
+
+### Findings that bear on A4
+- **The 0x131FA0 body matches RL-0025:** the ESL flag is `TESFile +0x334` bit 9; light → `FE` + `+0x372` (16-bit) `<< 12` + the low 12 bits; full → `+0x370` (8-bit) `<< 24`. CONFIRMED by the byte match.
+- **Its callers: exactly 10 functions, 11 uses**, the same list as RL-0032, found independently by searching the source for `AdjustFormIDFileIndex` and `FUN_140131fa0`. This strengthens the claim that C2 (one hook on `0x131FA0`) covers every plugin-data conversion.
+- **`0x12F980` (`GetIndexFile`):** 8 functions, 16 uses.
+- **`0x1549F0` (`AddCompileIndex`):** 521 uses in 313 functions in the source, against 647 call sites in RL-0033. The difference is not explained yet (copies the compiler inlined, or calls under other names). It does not change C2, because every copy ends in `0x131FA0`.
+- **`BSSimpleList<T>`:** the header, tagged `PC_PDB_2019`, gives `m_item +0`, `m_pkNext +8`, 16 bytes, with the head node inline. The engine's own list-freeing code (`0x132170`) walks `BSSimpleList<TESFile*>` this way. This is what `File list (G1)` assumes (0.10.17), now corroborated by byte-matched code.
+- **Only two functions read `+0x372` by raw offset:** `0x131FA0` and `0x12D740` (TESFile set-up). Any other light-index reads use named fields (`SetSmallCompileIndex` and similar) and still need a separate count.
+- **Seven functions build `0xFE000000` IDs inline,** and none of them is a plugin-ID conversion:
+  - two (`0x141A26F80`, `0x141A27000`) are an opcode encoder in Havok Script;
+  - three more (`0x1427B0320`, `0x1427B0800`, `0x1427B5740`) set `FE` over the full low 24 bits, so they are not the light layout. Their purpose is UNKNOWN; a lead for W-7.
+
+### What it changes
+- **For A4:** it is another independent confirmation, not a new design.
+- **For W:** source-level searches now cover all ~269,000 functions without Ghidra.
+  - Functions that name a form-ID field or getter: 2,533. This is a lower bound, because many use the raw offset `+0x14` instead.
+  - The companion `f4_decomp_exe` project builds a custom executable from edited source, replacing only the changed functions (with a jump at the old address). It needs the plain-code (GOG) exe and Visual C++ 2012. Its own README says:
+    - the result must not be shared;
+    - F4SE and its plugins will probably not work with it;
+    - copies the compiler inlined do not change with the function;
+    - the full build is not proven stable.
+
+  So it is a research platform for testing W changes on the user's GOG copy, not a way to ship them.
+- **Address status:** no entry changes. A byte match against the GOG file is strong corroboration of `located`; `verified` still needs a behaviour test in the running game, as for LookupByID.
