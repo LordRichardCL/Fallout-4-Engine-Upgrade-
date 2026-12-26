@@ -662,6 +662,9 @@ namespace atlas::f4se
         for (const auto& f : limits.overLimit)
             m_log->Emit(Channel::PluginIndexing, "Over limit: " + f.name, {
                 { "Position", std::to_string(f.position) }, { "Form ID slot", f.slot }, { "Collides with", f.collidesWith } });
+        for (const auto& f : limits.previsIndex)
+            m_log->Emit(Channel::PluginIndexing, "WARNING: full plugin at index FD: " + f.name, {
+                { "Position", std::to_string(f.position) }, { "Form ID slot", f.slot }, { "Effect", pluginmanager::kPrevisIndexEffect } });
 
         // Gate G1 evidence (RL-0043): F4SE writes its co-save plugin list in the order of TESDataHandler's file list,
         // and under A4 the last entry with the slot's index wins. Read the list (read-only, bounded) and compare.

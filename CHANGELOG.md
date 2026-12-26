@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.19: Plugin index FD is kept clear (RL-0045)
+- **Why:** the engine's previs culling registers its runtime precombined meshes under IDs that start with `FD`, and looks those IDs up directly (found in the f4_decomp source, RL-0045). A full plugin that loads at index `FD` shares that ID space. Today that is the 254th full plugin. The effect in game is not yet verified.
+- **New warning:** `WARNING: full plugin at index FD: <name>`, logged with the plugin limits at the main menu. The offline load-order projection (`atlas-inspect`, and the prediction check) names that plugin too.
+- **A4 dry run:** the slot plugin never takes `FD`.
+  - With the real limit, 252 plugins keep `00`–`FB` and the slot takes `FC`, so one more plugin would share than before. The dry run says so in an `A4 dry run warning` line.
+  - An installed `AtlasSlot01.esp` at position 253 or later is planned at `FC` instead, with a warning to move it.
+  - Simulated limits below 254 (`iA4DryRunLimit`) never reach `FD` and are unchanged.
+- **Research (RL-0045):** the W measurement over the decomp source. `atlas/tools/w-source-census/w_source_census.py` reruns it.
+
 ## 0.10.18: Code review fixes
 - **The A4 dry run now fails closed on damaged cells.** Before, a cell whose subrecords did not parse cleanly (one running past the end of the record, or stray bytes after the last one) was still counted as "checked", so a precombine marker after the damage could be missed and the plugin wrongly allowed to share. Such a cell now counts as **not readable**, which excludes the plugin. Form IDs in these messages are now hex.
 - **AtlasDiagnostics: each startup step is guarded on its own.** An unexpected error in one step (the address probe, the code comparison, the dry run, the loaded-file observation, the lookup test or the trace install) is logged as `Internal error; step skipped`, naming the step, and the other steps still run. Before, the DLL's last-resort handler caught it silently and the rest of that message's work was skipped.

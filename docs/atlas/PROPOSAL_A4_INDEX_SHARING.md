@@ -37,7 +37,7 @@ Background and the options considered (W rejected for now, T1 chosen, X as the f
 
 ### 2.1 One dedicated slot plugin
 
-Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin with no records, placed in the load order like any other, so it holds one ordinary index (≤ `0xFD`).
+Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin with no records, placed in the load order like any other, so it holds one ordinary index (≤ `0xFC`; `0xFD` is left unused, RL-0045).
 - Every plugin beyond the 254 limit (a **sharing plugin**) has its own new records packed into this slot's 24-bit local space: `0x000800`–`0xFFFFFF`, about 16.7 M records.
 - Because the slot plugin has no records of its own, **packed IDs can never collide with a real plugin's IDs**.
 - More slots (`AtlasSlot02.esp`, …) are possible later; one is enough for the first target (257 plugins).
@@ -64,7 +64,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 ### 2.4 Which plugins share
 
-- Automatically, **the full plugins past position 253** of the load order, in load order. Plugins 0–253 keep their normal IDs, so DLLs and scripts that compute `index << 24 | local` for them keep working.
+- Automatically, **the full plugins from position 252 on** (not counting the slot), in load order. Plugins 0–251 keep their normal IDs (`0x00`–`0xFB`), the slot takes `0xFC`, and `0xFD` stays unused (RL-0045), so DLLs and scripts that compute `index << 24 | local` for them keep working.
 - **Excluded from sharing (stay below the limit, or Atlas refuses):** plugins with precombined meshes or previs. Precombines are found from the form's plugin through the reverse lookup (`0x36A220`), which would point at the slot. Atlas detects them by scanning the plugin (read-only) and tells the user to move them up the load order.
 - Masters: a sharing plugin may be a master of another sharing plugin. Overrides go through `0x131FA0` with the master as owner, so C2 handles them the same way.
 
@@ -102,7 +102,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | Risk | Mitigation |
 |---|---|
-| **Index `0xFD` is special in previs culling (RL-0045, NEW, decision pending).** `BSPreCulledObjects` keys its ID → 3D map by form ID, and the engine registers its runtime precombined meshes there as `0xFD` + cell + counter. With 254 or more full plugins the slot would sit at `0xFD` (keep = limit − 1). Today, unmodified, the 254th full plugin sits there too | proposed: the slot never takes `0xFD` (keep 252 real plugins, slot at `0xFC`), and the limit check warns about a full plugin at `0xFD`. Effect in game UNVERIFIED |
+| **Index `0xFD` is special in previs culling (RL-0045; decided 2026-12-26).** `BSPreCulledObjects` keys its ID → 3D map by form ID, and the engine registers its runtime precombined meshes there as `0xFD` + cell + counter. With 254 or more full plugins the slot would sit at `0xFD` (keep = limit − 1). Today, unmodified, the 254th full plugin sits there too | **done in 0.10.19:** the slot never takes `0xFD` (252 real plugins keep `0x00`–`0xFB`, the slot takes `0xFC`; an installed slot at `0xFD` or later is planned at `0xFC` with a warning), and the limit check warns about a full plugin at `0xFD` (`WARNING: full plugin at index FD`). Effect in game UNVERIFIED |
 | A missed conversion path gives wrong forms silently | all 11 direct callers of `0x131FA0` are known; G3; stage-1 diagnostics compare every lookup of a slot ID against the registry |
 | Another mod hooks the same functions | byte checks before any patch (as A3); refuse and log |
 | Save corruption | C3; never write to existing saves; test only on copies; the registry check (§2.5) |
@@ -117,7 +117,7 @@ All tests run on a **disposable copy of the game and saves** (TESTING.md).
 
 | Stage | What | Changes the engine? |
 |---|---|---|
-| **0 · dry run** | Atlas reads the load order and plugin files and logs what A4 *would* do: positions past 253, the slot, the registry it would build, record counts, excluded plugins (precombines), and the G1 risk. Unit-tested with fakes. | **No.** Read-only, like the current observer. |
+| **0 · dry run** | Atlas reads the load order and plugin files and logs what A4 *would* do: the plugins that would share, the slot, the registry it would build, record counts, excluded plugins (precombines), and the G1 risk. Unit-tested with fakes. | **No.** Read-only, like the current observer. |
 | 1 · trace on a test install | generated test plugins (a few records each, known IDs, one overriding another) to make 257 full plugins. The existing lookup trace records what loads and which IDs collide today. Then C1 + C2 behind a switch. Each record's ID, form type and editor ID is checked against the registry. | yes (C1, C2), opt-in, test install |
 | 2 · saves | save, reload, compare. Reload with Atlas off: packed forms dropped, nothing else affected. F4SE co-save round-trip (G1). Papyrus `GetFormFromFile` on a sharing plugin. | yes (C3 added) |
 | 3 · real load order | the user's own setup, on a copy, after stages 1–2 pass | yes |
@@ -148,7 +148,7 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
 
 `bA4DryRun=1` in `AtlasDiagnostics.ini`. At PostPostLoad, before game data loads, Atlas:
 1. reads `plugins.txt`, the implicit masters and `Fallout4.ccc`, and projects the load order (the same projection as the prediction check, RL-0014);
-2. if there are more full plugins than the limit, places the slot (its own position if `AtlasSlot01.esp` is installed, otherwise at index limit − 1). The first limit − 1 real full plugins keep their index; the rest would share;
+2. if there are more full plugins than the limit, places the slot (its own position if `AtlasSlot01.esp` is installed early enough, otherwise right after the kept plugins). The first limit − 1 real full plugins keep their index, but never more than 252, so nothing is planned at `0xFD` (RL-0045; with the real limit: `0x00`–`0xFB` kept, slot `0xFC`); the rest would share;
 3. reads each sharing plugin in full (record headers, plus the subrecords of every CELL record, compressed ones inflated with zlib since 0.10.15), and logs:
    - its position and the index byte the engine gives it **today** (`FD`, `FE`, `FF`, `00`, …);
    - its new and override record counts, and any masters that are themselves sharing plugins;
@@ -164,7 +164,8 @@ Nothing is stored: the registry exists only in memory for the log. Nothing is ho
 `iA4DryRunLimit=N` (2–254) **simulates** a lower limit so the plan can be checked on a load order under 254 (e.g. `200` on a 218-plugin setup makes the last 19 full plugins "share"). The log says SIMULATED.
 
 Unit tests (`test_research`, `test_f4se`):
-- 257 full plugins give the slot at `FD`, four sharing plugins, today's bytes `FD`, `FE`, `FF`, `00`, and packing from `0x800`;
+- 257 full plugins give the slot at `FC` (`FD` left unused), five sharing plugins, today's bytes `FC`, `FD`, `FE`, `FF`, `00`, and packing from `0x800`;
+- an installed slot at `FD` is planned at `FC`, with a warning;
 - a plugin defining a PCMB cell is excluded for its new cells, one editing a master's compressed XPRI cell for override cells only, one with a corrupt compressed cell as unreadable;
 - a sharing plugin can be a master of another;
 - a simulated limit with the slot installed;

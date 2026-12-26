@@ -40,9 +40,6 @@ namespace atlas::research
         plan.fullPlugins = static_cast<std::uint32_t>(full.size()) + (plan.slotInstalled ? 1u : 0u);
         plan.needed = plan.fullPlugins > plan.limit;
 
-        if (plan.slotInstalled && *slotPosition >= plan.limit)
-            plan.warnings.push_back(options.slotPlugin + " is at full position " + std::to_string(*slotPosition) +
-                                    ", past the limit; it must load before position " + std::to_string(plan.limit));
         if (!plan.needed)
         {
             plan.keep = static_cast<std::uint32_t>(full.size());
@@ -50,9 +47,19 @@ namespace atlas::research
             return plan;
         }
 
-        // The slot takes one index below the limit, so limit - 1 real plugins keep theirs and the rest share.
-        plan.keep = plan.limit - 1;
-        plan.slotIndex = plan.slotInstalled && *slotPosition < plan.limit ? *slotPosition : plan.keep;
+        // The slot takes one index below the limit, so limit - 1 real plugins keep theirs and the rest share. Index 0xFD
+        // is left unused (RL-0045): with the real limit, 252 plugins keep 0x00-0xFB and the slot takes 0xFC. Either way
+        // the kept plugins and the slot fill indices 0..keep exactly.
+        plan.keep = std::min(plan.limit - 1, kA4HighestUsedIndex);
+        if (plan.keep < plan.limit - 1)
+            plan.warnings.push_back("index FD is left unused: previs culling uses it for the engine's runtime precombined meshes "
+                                    "(RL-0045), so " + std::to_string(plan.keep) + " plugins keep their index, not " +
+                                    std::to_string(plan.limit - 1));
+        const bool slotUsable = plan.slotInstalled && *slotPosition <= plan.keep;
+        if (plan.slotInstalled && !slotUsable)
+            plan.warnings.push_back(options.slotPlugin + " is at full position " + std::to_string(*slotPosition) +
+                                    "; it must load at position " + std::to_string(plan.keep) + " or earlier (planned there instead)");
+        plan.slotIndex = slotUsable ? *slotPosition : plan.keep;
 
         std::vector<std::string> sharingNames;
         for (std::size_t i = plan.keep; i < full.size(); ++i) sharingNames.push_back(Lower(full[i]->name));

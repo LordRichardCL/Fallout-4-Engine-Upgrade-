@@ -207,6 +207,10 @@ namespace atlas::pluginmanager
         check.lightOver = check.lightCount > kMaxLightPlugins;
 
         for (const auto& f : observed.full)
+            if ((f.position & 0xFF) == formid::kPrevisCombinedPrefix)
+                check.previsIndex.push_back({ f.name, false, f.position, SlotText(false, formid::kPrevisCombinedPrefix),
+                                              "the runtime precombined meshes of previs culling" });
+        for (const auto& f : observed.full)
         {
             if (f.position < kMaxFullPlugins) continue;
             LimitFinding finding{ f.name, false, f.position, SlotText(false, f.position & 0xFF), {} };

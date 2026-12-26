@@ -123,7 +123,15 @@ namespace atlas::pluginmanager
         bool fullOver = false;
         bool lightOver = false;
         std::vector<LimitFinding> overLimit;   ///< every file past a limit, in array order (full first)
+        /// Full files whose forms get index 0xFD, the prefix previs culling also uses for the engine's runtime
+        /// precombined meshes (RL-0045). Within the limit this is the 254th full plugin.
+        std::vector<LimitFinding> previsIndex;
     };
+
+    inline constexpr const char* kPrevisIndexEffect =
+        "previs culling also registers the engine's runtime precombined meshes under index FD, and looks FD IDs up "
+        "directly, so this plugin's references share that ID space (RL-0045; effect in game unverified). "
+        "Moving one full plugin earlier, merging or converting one to light (ESL) frees it";
 
     /// Read-only: compares the observed array sizes with the slot limits. Never changes anything.
     [[nodiscard]] LimitCheck CheckLimits(const ObservedState& observed);

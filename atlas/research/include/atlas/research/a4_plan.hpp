@@ -5,6 +5,7 @@
 // the slot plugin's index, the identity registry it would build (in memory only), and which plugins are excluded
 // because they carry precombines or previs. Nothing is hooked, nothing is written: the result is only logged.
 
+#include "atlas/formid/formid.hpp"
 #include "atlas/research/load_order.hpp"
 
 #include <cstdint>
@@ -16,6 +17,9 @@
 namespace atlas::research
 {
     inline constexpr std::uint32_t kA4FullLimit = 254;              ///< full indices 0x00-0xFD (RL-0027)
+    /// Highest index a plugin keeps, or the slot takes, while sharing: 0xFD is avoided because previs culling uses it
+    /// for runtime precombined meshes (RL-0045). With the real limit that is 252 plugins plus the slot at 0xFC.
+    inline constexpr std::uint32_t kA4HighestUsedIndex = formid::kPrevisCombinedPrefix - 1u;
     inline constexpr std::uint32_t kA4FirstPackedLocal = 0x000800;  ///< 0x001-0x7FF are engine-reserved (0x1541F0)
     inline constexpr std::uint32_t kA4ReservedLocal = 0xFFFFFF;     ///< "not in the registry": never assigned
     inline constexpr const char* kA4SlotPlugin = "AtlasSlot01.esp";
@@ -65,7 +69,8 @@ namespace atlas::research
         std::string slotPlugin;
         bool slotInstalled = false;               ///< the slot plugin is in the load order
         std::optional<std::uint32_t> slotIndex;   ///< its index (installed), or where it would go
-        std::uint32_t keep = 0;                   ///< full plugins (excluding the slot) that keep their own index
+        std::uint32_t keep = 0;                   ///< full plugins (excluding the slot) that keep their own index; never
+                                                  ///< more than kA4HighestUsedIndex, so nothing is planned at 0xFD
         std::vector<A4SharingPlugin> sharing;
         std::uint64_t registryRecords = 0;
         std::uint64_t registryCapacity = kA4ReservedLocal - kA4FirstPackedLocal;

@@ -230,6 +230,11 @@ TEST_CASE("projection reports plugins beyond the documented 254 full-plugin capa
     CHECK_EQ(p.fullOverCapacity, 3u);   // 257 full plugins, 254 slots (0x00-0xFD)
     CHECK(p.plugins[253].slot.has_value() && p.plugins[253].slot->index == 0xFD);
     CHECK(!p.plugins[254].slot.has_value());
+    // RL-0045: the plugin at FD is named, in its notes and in the warnings
+    CHECK(!p.plugins[253].notes.empty() && p.plugins[253].notes[0].find("index FD") != std::string::npos);
+    CHECK(std::any_of(p.warnings.begin(), p.warnings.end(), [](const std::string& w) {
+        return w.find("P253.esp gets full index FD") != std::string::npos; }));
+    CHECK(p.plugins[252].notes.empty());
 }
 
 namespace
@@ -375,7 +380,7 @@ TEST_CASE("A4 dry run: under the limit nothing would share")
     CHECK(plan.sharing.empty());
 }
 
-TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed from 0x800, precombines excluded")
+TEST_CASE("A4 dry run: 257 full plugins, slot at FC (FD left unused), five share, registry packed from 0x800, precombines excluded")
 {
     const auto dir = kTmp / "a4over";
     auto order = FullOrder(dir, 256, [](int i) {
@@ -392,14 +397,17 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed
     REQUIRE(plan.needed);
     CHECK_EQ(plan.fullPlugins, 257u);
     CHECK(!plan.slotInstalled);
-    CHECK_EQ(*plan.slotIndex, 0xFDu);
-    CHECK_EQ(plan.keep, 253u);
-    REQUIRE_EQ(plan.sharing.size(), 4u);
-    CHECK_EQ(plan.sharing[0].name, std::string("P253.esp"));
-    CHECK_EQ(plan.sharing[0].indexToday, 0xFDu);
-    CHECK_EQ(plan.sharing[1].indexToday, 0xFEu);   // today: the light marker
-    CHECK_EQ(plan.sharing[2].indexToday, 0xFFu);   // today: runtime forms
-    CHECK_EQ(plan.sharing[3].indexToday, 0x00u);   // today: collides with Fallout4.esm
+    CHECK_EQ(*plan.slotIndex, 0xFCu);   // not FD: previs culling uses FD (RL-0045)
+    CHECK_EQ(plan.keep, 252u);           // 0x00-0xFB keep their index
+    REQUIRE_EQ(plan.warnings.size(), 1u);
+    CHECK(plan.warnings[0].find("index FD is left unused") != std::string::npos);
+    REQUIRE_EQ(plan.sharing.size(), 5u);
+    CHECK_EQ(plan.sharing[0].name, std::string("P252.esp"));
+    CHECK_EQ(plan.sharing[0].indexToday, 0xFCu);
+    CHECK_EQ(plan.sharing[1].indexToday, 0xFDu);   // today: shares the previs ID space of precombined meshes
+    CHECK_EQ(plan.sharing[2].indexToday, 0xFEu);   // today: the light marker
+    CHECK_EQ(plan.sharing[3].indexToday, 0xFFu);   // today: runtime forms
+    CHECK_EQ(plan.sharing[4].indexToday, 0x00u);   // today: collides with Fallout4.esm
 
     CHECK(!plan.sharing[0].excluded);
     CHECK_EQ(plan.sharing[0].newRecords, 2u);
@@ -408,16 +416,18 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FD, four share, registry packed
     CHECK_EQ(plan.sharing[0].sample[0].fileLocal, 0x805u);   // sorted by file-local ID
     CHECK_EQ(plan.sharing[0].sample[0].packed, 0x800u);
     CHECK_EQ(plan.sharing[0].sample[1].packed, 0x801u);
+    CHECK_EQ(*plan.sharing[1].packedFirst, 0x802u);
 
-    CHECK(plan.sharing[1].excluded);
-    CHECK_EQ(plan.sharing[1].newCells.precombine, 1u);
-    CHECK(plan.sharing[1].exclusionReason.find("new cells it defines") != std::string::npos);
-    CHECK(!plan.sharing[1].packedFirst.has_value());
+    CHECK(plan.sharing[2].excluded);
+    CHECK_EQ(plan.sharing[2].newCells.precombine, 1u);
+    CHECK(plan.sharing[2].exclusionReason.find("new cells it defines") != std::string::npos);
+    CHECK(plan.sharing[2].exclusionReason.find("before full position 252") != std::string::npos);
+    CHECK(!plan.sharing[2].packedFirst.has_value());
 
-    CHECK_EQ(*plan.sharing[2].packedFirst, 0x802u);   // continues after P253; the excluded P254 takes nothing
-    CHECK((plan.sharing[3].sharingMasters == std::vector<std::string>{ "P253.esp" }));
-    CHECK_EQ(*plan.sharing[3].packedFirst, 0x804u);
-    CHECK_EQ(plan.registryRecords, 5u);
+    CHECK_EQ(*plan.sharing[3].packedFirst, 0x804u);   // continues after P253; the excluded P254 takes nothing
+    CHECK((plan.sharing[4].sharingMasters == std::vector<std::string>{ "P253.esp" }));
+    CHECK_EQ(*plan.sharing[4].packedFirst, 0x806u);
+    CHECK_EQ(plan.registryRecords, 7u);
     CHECK(plan.registryFits);
 }
 
@@ -443,6 +453,35 @@ TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude to
     CHECK(plan.sharing[2].excluded);
     CHECK_EQ(plan.sharing[2].uncheckedCells, 1u);
     CHECK(plan.sharing[2].exclusionReason.find("could not be read") != std::string::npos);
+}
+
+TEST_CASE("A4 dry run: the slot plugin installed at FD is planned at FC instead, with a warning")
+{
+    const auto dir = kTmp / "a4slotfd";
+    auto order = FullOrder(dir, 256, [](int) { return Bytes{}; });   // Fallout4.esm + P1-P255
+    Write(dir, "AtlasSlot01.esp", Tes4({ "Fallout4.esm" }));
+    order.insert(order.begin() + 253, { "AtlasSlot01.esp" });       // full position 253 = FD
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir);
+    REQUIRE(plan.needed);
+    CHECK(plan.slotInstalled);
+    CHECK_EQ(*plan.slotIndex, 0xFCu);
+    CHECK_EQ(plan.keep, 252u);
+    REQUIRE_EQ(plan.warnings.size(), 2u);
+    CHECK(plan.warnings[1].find("AtlasSlot01.esp is at full position 253; it must load at position 252 or earlier") != std::string::npos);
+    REQUIRE_EQ(plan.sharing.size(), 4u);   // P252-P255 (the slot is not one of them)
+    CHECK_EQ(plan.sharing[0].name, std::string("P252.esp"));
+    CHECK_EQ(plan.sharing[1].position, 254u);   // P253, after the slot at 253
+
+    // A slot installed at FC or earlier keeps its place, and the kept plugins fill 0x00-0xFC around it.
+    auto early = order;
+    early.erase(early.begin() + 253);
+    early.insert(early.begin() + 10, { "AtlasSlot01.esp" });
+    const auto ok = PlanIndexSharing(ProjectLoadOrder(early, dir), dir);
+    CHECK_EQ(*ok.slotIndex, 10u);
+    CHECK_EQ(ok.keep, 252u);
+    REQUIRE_EQ(ok.warnings.size(), 1u);   // only the FD note
+    CHECK_EQ(ok.sharing[0].name, std::string("P252.esp"));
+    CHECK_EQ(ok.sharing[0].position, 253u);
 }
 
 TEST_CASE("A4 dry run: a simulated limit, with the slot plugin installed, keeps the slot's own position")

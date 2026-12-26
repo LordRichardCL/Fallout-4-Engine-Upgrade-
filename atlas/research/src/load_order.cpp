@@ -113,6 +113,11 @@ namespace atlas::research
             else
             {
                 ++p.fullPlugins;
+                if (nextFull == formid::kPrevisCombinedPrefix)
+                {
+                    pp.notes.push_back("gets index FD, which previs culling also uses for the engine's runtime precombined meshes (RL-0045)");
+                    p.warnings.push_back(pp.name + " gets full index FD, shared with the runtime precombined meshes of previs culling (RL-0045)");
+                }
                 if (nextFull <= formid::kMaxFullIndex) pp.slot = formid::RuntimeSlot{ false, nextFull++ };
                 else { ++p.fullOverCapacity; pp.notes.push_back("exceeds the 254 full-plugin capacity (0x00-0xFD)"); }
             }

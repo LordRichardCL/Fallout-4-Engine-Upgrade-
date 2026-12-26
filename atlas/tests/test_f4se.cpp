@@ -310,6 +310,7 @@ TEST_CASE("limit check: within limits, and files past the full and light limits"
     CHECK(!ok.fullOver);
     CHECK(!ok.lightOver);
     CHECK(ok.overLimit.empty());
+    CHECK(ok.previsIndex.empty());
 
     pluginmanager::ObservedState s;
     for (std::uint32_t i = 0; i < 257; ++i)
@@ -343,6 +344,11 @@ TEST_CASE("limit check: within limits, and files past the full and light limits"
     CHECK(over.overLimit[3].light);
     CHECK_EQ(over.overLimit[3].slot, std::string("FE:000"));
     CHECK_EQ(over.overLimit[3].collidesWith, std::string("L0.esl"));
+    CHECK_EQ(over.previsIndex.size(), 1u);   // RL-0045: the 254th full plugin gets index FD
+    if (over.previsIndex.size() != 1) return;
+    CHECK_EQ(over.previsIndex[0].name, std::string("P253.esp"));
+    CHECK_EQ(over.previsIndex[0].slot, std::string("0xFD"));
+    CHECK(over.previsIndex[0].collidesWith.find("precombined") != std::string::npos);
 
     pluginmanager::ObservedState exact;   // 254 full plugins: the last usable slot is 0xFD
     for (std::uint32_t i = 0; i < 254; ++i) { pluginmanager::ObservedFile f; f.name = "X"; f.position = i; exact.full.push_back(f); }
@@ -495,6 +501,7 @@ TEST_CASE("plugin: located address -> loaded files observed once")
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: Light.esp | Assigned index: FE:000"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin limits | Full: 2 of 254 | Light: 1 of 4096"));
     CHECK(!Contains(r.lines, "WARNING: over"));
+    CHECK(!Contains(r.lines, "WARNING: full plugin at index FD"));
 }
 
 TEST_CASE("plugin: probe collects evidence for documented addresses but never enables engine reads")

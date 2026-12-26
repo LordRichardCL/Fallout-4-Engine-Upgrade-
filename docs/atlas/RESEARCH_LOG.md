@@ -1444,4 +1444,6 @@ The others (`0x1541F0`, `0x131110`, `0x1304E0`, `0xCDE410`, `0xCDB3E0`, `0xCDB4D
   - otherwise try it under **every** index from 1 to that maximum, skipping `0xFD`. That is how previs data finds references whatever their plugin's index.
 - **Consequences (CONFIRMED in code; effect in game UNVERIFIED):**
   - a full plugin that loads at index `0xFD` (today: the 254th full plugin) shares the ID space of the runtime precombined meshes. Its references can collide with them in this map, and previs lookups never try `0xFD` for other plugins' IDs;
-  - **A4:** with 254 or more full plugins, `PlanIndexSharing` puts the slot at `0xFD` (keep = limit − 1). **Proposed (pending the user's decision):** the slot never takes `0xFD`: keep 252 real plugins and put the slot at `0xFC`. The limit check should also warn when a full plugin sits at `0xFD`. The dry run is unchanged until decided.
+  - **A4:** with 254 or more full plugins, `PlanIndexSharing` put the slot at `0xFD` (keep = limit − 1). **Decided by the user (2026-12-26), done in 0.10.19:**
+    - the slot never takes `0xFD`: 252 real plugins keep `0x00`–`0xFB` and the slot takes `0xFC`;
+    - the limit check (`WARNING: full plugin at index FD`) and the offline projection name a full plugin at `0xFD`.

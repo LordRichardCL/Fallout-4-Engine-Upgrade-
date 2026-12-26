@@ -27,6 +27,10 @@ namespace atlas::formid
     /// Highest full-plugin index under the documented model (0xFE and 0xFF are reserved) => 254 full plugins.
     inline constexpr std::uint8_t kMaxFullIndex = 0xFD;
     inline constexpr std::uint32_t kFullPluginCapacity = kMaxFullIndex + 1u;      // 254
+    /// A usable full index, but the previs culling map (BSPreCulledObjects) also registers the engine's runtime
+    /// precombined meshes under 0xFD | cell | counter, and its readers never try 0xFD for other IDs (RL-0045). A full
+    /// plugin at 0xFD shares that ID space. [CONFIRMED in code, effect in game UNVERIFIED]
+    inline constexpr std::uint8_t kPrevisCombinedPrefix = 0xFD;
     inline constexpr std::uint16_t kMaxLightIndex = 0xFFF;
     inline constexpr std::uint32_t kLightPluginCapacity = kMaxLightIndex + 1u;    // 4096
     inline constexpr std::uint32_t kMaxFullLocalId = 0x00FFFFFF;
