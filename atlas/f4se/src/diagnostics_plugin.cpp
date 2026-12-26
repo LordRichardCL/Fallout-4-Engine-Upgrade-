@@ -1038,12 +1038,13 @@ namespace atlas::f4se
         };
 
         m_log->Emit(Channel::PluginIndexing, "A4 dry run", { { "Full plugins", n(plan.fullPlugins) }, { "Limit", n(plan.limit) },
+                                                            { "Usable", n(plan.usable) + (plan.usable < plan.limit ? " (FD kept free, RL-0045)" : "") },
                                                             { "Mode", plan.simulated ? "SIMULATED limit (iA4DryRunLimit); the real limit is 254" : "real limit" },
                                                             { "Sharing", plan.needed ? "would be needed" : "not needed" }, { "Note", kNote } });
         for (const auto& w : plan.warnings) m_log->Emit(Channel::PluginIndexing, "A4 dry run warning", { { "Detail", w } });
         if (!plan.needed)
         {
-            m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Free full indices", n(plan.limit - plan.fullPlugins) }, { "Took ms", elapsed() } });
+            m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Free full indices", n(plan.usable - plan.fullPlugins) }, { "Took ms", elapsed() } });
             return;
         }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.20: A4 starts sharing at 254 full plugins
+- **The A4 dry run now plans sharing from 254 full plugins on, not 255,** so no plugin is ever planned at index `FD` (RL-0045).
+  - With exactly 254 full plugins, 252 keep their index, the slot takes `FC`, and two plugins would share: the ones at positions 252 and 253.
+  - With 253 or fewer, nothing changes.
+- The `A4 dry run` line has a new `Usable` field: 253 with the real limit (`FD kept free`), or the simulated limit. `Free full indices` counts from it.
+- Simulated limits (`iA4DryRunLimit` 2–253) are unchanged.
+
 ## 0.10.19: Plugin index FD is kept clear (RL-0045)
 - **Why:** the engine's previs culling registers its runtime precombined meshes under IDs that start with `FD`, and looks those IDs up directly (found in the f4_decomp source, RL-0045). A full plugin that loads at index `FD` shares that ID space. Today that is the 254th full plugin. The effect in game is not yet verified.
 - **New warning:** `WARNING: full plugin at index FD: <name>`, logged with the plugin limits at the main menu. The offline load-order projection (`atlas-inspect`, and the prediction check) names that plugin too.

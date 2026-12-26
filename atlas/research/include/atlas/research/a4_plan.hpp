@@ -64,8 +64,11 @@ namespace atlas::research
     {
         std::uint32_t fullPlugins = 0;
         std::uint32_t limit = kA4FullLimit;
+        /// Full indices A4 lets plugins use: the limit, but never index 0xFD (RL-0045). 253 with the real limit, so
+        /// sharing starts at 254 full plugins, where the 254th would otherwise get 0xFD.
+        std::uint32_t usable = kA4FullLimit;
         bool simulated = false;
-        bool needed = false;
+        bool needed = false;   ///< fullPlugins > usable
         std::string slotPlugin;
         bool slotInstalled = false;               ///< the slot plugin is in the load order
         std::optional<std::uint32_t> slotIndex;   ///< its index (installed), or where it would go

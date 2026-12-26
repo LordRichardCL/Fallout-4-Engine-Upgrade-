@@ -102,7 +102,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | Risk | Mitigation |
 |---|---|
-| **Index `0xFD` is special in previs culling (RL-0045; decided 2026-12-26).** `BSPreCulledObjects` keys its ID → 3D map by form ID, and the engine registers its runtime precombined meshes there as `0xFD` + cell + counter. With 254 or more full plugins the slot would sit at `0xFD` (keep = limit − 1). Today, unmodified, the 254th full plugin sits there too | **done in 0.10.19:** the slot never takes `0xFD` (252 real plugins keep `0x00`–`0xFB`, the slot takes `0xFC`; an installed slot at `0xFD` or later is planned at `0xFC` with a warning), and the limit check warns about a full plugin at `0xFD` (`WARNING: full plugin at index FD`). Effect in game UNVERIFIED |
+| **Index `0xFD` is special in previs culling (RL-0045; decided 2026-12-26).** `BSPreCulledObjects` keys its ID → 3D map by form ID, and the engine registers its runtime precombined meshes there as `0xFD` + cell + counter. With 254 or more full plugins the slot would sit at `0xFD` (keep = limit − 1). Today, unmodified, the 254th full plugin sits there too | **done in 0.10.19:** the slot never takes `0xFD` (252 real plugins keep `0x00`–`0xFB`, the slot takes `0xFC`; an installed slot at `0xFD` or later is planned at `0xFC` with a warning), and the limit check warns about a full plugin at `0xFD` (`WARNING: full plugin at index FD`). **0.10.20:** sharing starts at 254 full plugins, so under A4 no plugin ever gets `0xFD`. Effect in game UNVERIFIED |
 | A missed conversion path gives wrong forms silently | all 11 direct callers of `0x131FA0` are known; G3; stage-1 diagnostics compare every lookup of a slot ID against the registry |
 | Another mod hooks the same functions | byte checks before any patch (as A3); refuse and log |
 | Save corruption | C3; never write to existing saves; test only on copies; the registry check (§2.5) |
@@ -148,7 +148,7 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
 
 `bA4DryRun=1` in `AtlasDiagnostics.ini`. At PostPostLoad, before game data loads, Atlas:
 1. reads `plugins.txt`, the implicit masters and `Fallout4.ccc`, and projects the load order (the same projection as the prediction check, RL-0014);
-2. if there are more full plugins than the limit, places the slot (its own position if `AtlasSlot01.esp` is installed early enough, otherwise right after the kept plugins). The first limit − 1 real full plugins keep their index, but never more than 252, so nothing is planned at `0xFD` (RL-0045; with the real limit: `0x00`–`0xFB` kept, slot `0xFC`); the rest would share;
+2. if there are more full plugins than A4 lets use (the limit, without `0xFD`: 253 with the real limit, so from 254 full plugins on), places the slot (its own position if `AtlasSlot01.esp` is installed early enough, otherwise right after the kept plugins). The first limit − 1 real full plugins keep their index, but never more than 252, so nothing is planned at `0xFD` (RL-0045; with the real limit: `0x00`–`0xFB` kept, slot `0xFC`); the rest would share;
 3. reads each sharing plugin in full (record headers, plus the subrecords of every CELL record, compressed ones inflated with zlib since 0.10.15), and logs:
    - its position and the index byte the engine gives it **today** (`FD`, `FE`, `FF`, `00`, …);
    - its new and override record counts, and any masters that are themselves sharing plugins;

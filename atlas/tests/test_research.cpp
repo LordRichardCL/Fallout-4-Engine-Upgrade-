@@ -402,6 +402,8 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FC (FD left unused), five share
     CHECK_EQ(plan.keep, 252u);           // 0x00-0xFB keep their index
     REQUIRE_EQ(plan.warnings.size(), 1u);
     CHECK(plan.warnings[0].find("index FD is left unused") != std::string::npos);
+    CHECK(plan.warnings[0].find("sharing starts at 254 full plugins") != std::string::npos);
+    CHECK_EQ(plan.usable, 253u);
     REQUIRE_EQ(plan.sharing.size(), 5u);
     CHECK_EQ(plan.sharing[0].name, std::string("P252.esp"));
     CHECK_EQ(plan.sharing[0].indexToday, 0xFCu);
@@ -454,6 +456,26 @@ TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude to
     CHECK(plan.sharing[2].excluded);
     CHECK_EQ(plan.sharing[2].uncheckedCells, 1u);
     CHECK(plan.sharing[2].exclusionReason.find("could not be read") != std::string::npos);
+}
+
+TEST_CASE("A4 dry run: sharing starts at 254 full plugins, so the 254th never gets FD")
+{
+    const auto dir = kTmp / "a4at254";
+    auto order = FullOrder(dir, 254, [](int) { return Group("WEAP", Record("WEAP", 0x01000800, Sub("EDID", Str("A")))); });
+    auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir);   // Fallout4.esm + P1-P253: 254 full plugins
+    CHECK_EQ(plan.fullPlugins, 254u);
+    REQUIRE(plan.needed);
+    CHECK_EQ(*plan.slotIndex, 0xFCu);
+    CHECK_EQ(plan.keep, 252u);
+    REQUIRE_EQ(plan.sharing.size(), 2u);   // P252 (today FC) and P253 (today FD)
+    CHECK_EQ(plan.sharing[0].indexToday, 0xFCu);
+    CHECK_EQ(plan.sharing[1].indexToday, 0xFDu);
+
+    order.pop_back();   // 253 full plugins: 00-FC, nothing at FD, no sharing
+    plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir);
+    CHECK_EQ(plan.fullPlugins, 253u);
+    CHECK(!plan.needed);
+    CHECK(plan.sharing.empty());
 }
 
 TEST_CASE("A4 dry run: the slot plugin installed at FD is planned at FC instead, with a warning")

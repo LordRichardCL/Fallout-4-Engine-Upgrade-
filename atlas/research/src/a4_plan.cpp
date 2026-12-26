@@ -38,7 +38,8 @@ namespace atlas::research
         }
         plan.slotInstalled = slotPosition.has_value();
         plan.fullPlugins = static_cast<std::uint32_t>(full.size()) + (plan.slotInstalled ? 1u : 0u);
-        plan.needed = plan.fullPlugins > plan.limit;
+        plan.usable = std::min(plan.limit, kA4HighestUsedIndex + 1);
+        plan.needed = plan.fullPlugins > plan.usable;
 
         if (!plan.needed)
         {
@@ -50,11 +51,12 @@ namespace atlas::research
         // The slot takes one index below the limit, so limit - 1 real plugins keep theirs and the rest share. Index 0xFD
         // is left unused (RL-0045): with the real limit, 252 plugins keep 0x00-0xFB and the slot takes 0xFC. Either way
         // the kept plugins and the slot fill indices 0..keep exactly.
-        plan.keep = std::min(plan.limit - 1, kA4HighestUsedIndex);
-        if (plan.keep < plan.limit - 1)
+        plan.keep = plan.usable - 1;
+        if (plan.usable < plan.limit)
             plan.warnings.push_back("index FD is left unused: previs culling uses it for the engine's runtime precombined meshes "
                                     "(RL-0045), so " + std::to_string(plan.keep) + " plugins keep their index, not " +
-                                    std::to_string(plan.limit - 1));
+                                    std::to_string(plan.limit - 1) + ", and sharing starts at " + std::to_string(plan.usable + 1) +
+                                    " full plugins");
         const bool slotUsable = plan.slotInstalled && *slotPosition <= plan.keep;
         if (plan.slotInstalled && !slotUsable)
             plan.warnings.push_back(options.slotPlugin + " is at full position " + std::to_string(*slotPosition) +

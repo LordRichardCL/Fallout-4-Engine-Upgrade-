@@ -1446,4 +1446,5 @@ The others (`0x1541F0`, `0x131110`, `0x1304E0`, `0xCDE410`, `0xCDB3E0`, `0xCDB4D
   - a full plugin that loads at index `0xFD` (today: the 254th full plugin) shares the ID space of the runtime precombined meshes. Its references can collide with them in this map, and previs lookups never try `0xFD` for other plugins' IDs;
   - **A4:** with 254 or more full plugins, `PlanIndexSharing` put the slot at `0xFD` (keep = limit − 1). **Decided by the user (2026-12-26), done in 0.10.19:**
     - the slot never takes `0xFD`: 252 real plugins keep `0x00`–`0xFB` and the slot takes `0xFC`;
-    - the limit check (`WARNING: full plugin at index FD`) and the offline projection name a full plugin at `0xFD`.
+    - the limit check (`WARNING: full plugin at index FD`) and the offline projection name a full plugin at `0xFD`;
+    - **0.10.20 (also decided by the user):** A4 starts sharing at 254 full plugins instead of 255, so the 254th never gets `0xFD`. With exactly 254, two plugins share (positions 252 and 253) and the slot takes `0xFC`.

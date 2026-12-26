@@ -1407,7 +1407,7 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     };
     const auto on = Simulate("documented", memory);
     g_tweakSettings = nullptr;
-    CHECK(Contains(on.lines, "A4 dry run | Full plugins: 6 | Limit: 4 | Mode: SIMULATED"));
+    CHECK(Contains(on.lines, "A4 dry run | Full plugins: 6 | Limit: 4 | Usable: 4 | Mode: SIMULATED"));
     CHECK(Contains(on.lines, "A4 slot | Plugin: AtlasSlot01.esp | Installed: no (it would be added here) | Index: 0x03 | Keep own index: 3 full plugins"));
     CHECK(Contains(on.lines, "A4 would share: P3.esp | Position: 3 | Index today: 0x03 | New records: 0"));
     CHECK(Contains(on.lines, "A4 would share: P5.esp | Position: 5"));
