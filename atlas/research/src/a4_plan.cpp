@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 
 namespace atlas::research
 {
@@ -66,7 +67,15 @@ namespace atlas::research
         std::vector<std::string> sharingNames;
         for (std::size_t i = plan.keep; i < full.size(); ++i) sharingNames.push_back(Lower(full[i]->name));
 
-        std::uint64_t next = kA4FirstPackedLocal;
+        // Pass 1: read each plugin; decision 3, unreadable files and local-ID-named records (RL-0046 C) exclude it.
+        const std::string move = ": move it before full position " + std::to_string(plan.keep);
+        struct Read
+        {
+            std::vector<std::string> masters;
+            std::map<std::uint32_t, std::uint64_t> refOverrides;
+            std::vector<std::uint32_t> newLocalIds;
+        };
+        std::vector<Read> reads;
         for (std::size_t i = plan.keep; i < full.size(); ++i)
         {
             const auto& p = *full[i];
@@ -76,15 +85,21 @@ namespace atlas::research
             const auto position = static_cast<std::uint32_t>(i) + (plan.slotInstalled && *slotPosition <= i ? 1u : 0u);
             s.position = position;
             s.indexToday = position & 0xFF;
+            const auto exclude = [&](A4Exclusion why, std::string reason) {
+                s.excluded = true;
+                s.exclusion = why;
+                s.exclusionReason = std::move(reason);
+            };
 
             ReadOptions ro;
             ro.collectNewLocalIds = true;
             ro.scanCells = true;
             auto read = ReadPlugin(dataDir / p.name, ro);
             s.problems = std::move(read.problems);
+            Read r;
             if (read.summary)
             {
-                const auto& sum = *read.summary;
+                auto& sum = *read.summary;
                 s.read = true;
                 s.newRecords = sum.newRecords;
                 s.overrideRecords = sum.overrideRecords;
@@ -95,50 +110,99 @@ namespace atlas::research
                 s.uncheckedCells = sum.uncheckedCells;
                 for (const auto& m : sum.header.masters)
                     if (std::find(sharingNames.begin(), sharingNames.end(), Lower(m)) != sharingNames.end()) s.sharingMasters.push_back(m);
+                const auto count = [&](const char* type) {
+                    const auto it = sum.newRecordsByType.find(type);
+                    return it == sum.newRecordsByType.end() ? std::uint64_t{ 0 } : it->second;
+                };
+                s.localIdNamed.npcs = count("NPC_");
+                s.localIdNamed.dialogue = count("INFO");
+                s.localIdNamed.staticCollections = count("SCOL");
+                s.localIdNamed.interiorCells = sum.newCells.interior;
+                r.masters = sum.header.masters;
+                r.refOverrides = std::move(sum.overrideRefsByMaster);
+                r.newLocalIds = std::move(sum.newLocalIds);
 
                 // Decision 3: any precombine/previs data excludes the plugin. The reason says which kind of cell, because
                 // they differ: a new cell's files are named after this plugin (they would have to move to the slot's
                 // name), an override's are named after the master. Cells that could not be read exclude it too.
-                const std::string move = ": move it before full position " + std::to_string(plan.keep);
                 if (s.newCells.Any())
-                {
-                    s.excluded = true;
-                    s.exclusionReason = "precombines/previs in new cells it defines" + move;
-                }
+                    exclude(A4Exclusion::NewCellPrecombines, "precombines/previs in new cells it defines" + move);
                 else if (s.overrideCells.Any())
-                {
-                    s.excluded = true;
-                    s.exclusionReason = "precombines/previs in override cells only (none in new cells)" + move;
-                }
+                    exclude(A4Exclusion::OverrideCellPrecombines, "precombines/previs in override cells only (none in new cells)" + move);
                 else if (s.uncheckedCells)
-                {
-                    s.excluded = true;
-                    s.exclusionReason = std::to_string(s.uncheckedCells) + " CELL record(s) could not be read, so precombines are not ruled out" + move;
-                }
+                    exclude(A4Exclusion::UnreadableCells, std::to_string(s.uncheckedCells) + " CELL record(s) could not be read, so precombines are not ruled out" + move);
                 else
                 {
-                    auto ids = sum.newLocalIds;
-                    std::sort(ids.begin(), ids.end());
-                    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-                    if (ids.size() != sum.newLocalIds.size())
-                        s.problems.push_back(std::to_string(sum.newLocalIds.size() - ids.size()) + " duplicate new form IDs");
-                    for (const auto id : ids)
+                    ++plan.sharableWithC4;
+                    if (s.localIdNamed.Any())
                     {
-                        if (next >= kA4ReservedLocal) { plan.registryFits = false; break; }
-                        const auto packed = static_cast<std::uint32_t>(next++);
-                        if (!s.packedFirst) s.packedFirst = packed;
-                        s.packedLast = packed;
-                        if (s.sample.size() < options.sampleAssignments) s.sample.push_back({ id, packed });
+                        const auto& l = s.localIdNamed;
+                        std::string what;
+                        const auto add = [&](std::uint64_t n, const char* label) {
+                            if (n) what += (what.empty() ? "" : ", ") + std::to_string(n) + " " + label;
+                        };
+                        add(l.npcs, "NPC_ (FaceGen, face textures)");
+                        add(l.dialogue, "INFO (voice files)");
+                        add(l.staticCollections, "SCOL (collection meshes)");
+                        add(l.interiorCells, "interior CELL (cell blocks)");
+                        exclude(A4Exclusion::LocalIdNames, "new records named after their local ID, which packing changes: " + what +
+                                                               " (RL-0046; needs C4)" + move);
                     }
-                    plan.registryRecords += ids.size();
                 }
             }
             else
-            {
-                s.excluded = true;
-                s.exclusionReason = "unreadable; Atlas would refuse to share it";
-            }
+                exclude(A4Exclusion::Unreadable, "unreadable; Atlas would refuse to share it");
             plan.sharing.push_back(std::move(s));
+            reads.push_back(std::move(r));
+        }
+
+        // Pass 2 (RL-0046 B): a plugin that edits placed references of another plugin that still shares is excluded,
+        // because both would have the slot's index. Checked once, against the plugins still sharing after pass 1: an
+        // exclusion here can make another one here unnecessary, so this may over-exclude (fail closed), never under.
+        std::vector<bool> sharesNow(plan.sharing.size());
+        for (std::size_t k = 0; k < plan.sharing.size(); ++k) sharesNow[k] = !plan.sharing[k].excluded;
+        for (std::size_t k = 0; k < plan.sharing.size(); ++k)
+        {
+            auto& s = plan.sharing[k];
+            for (const auto& [masterIndex, n] : reads[k].refOverrides)
+            {
+                if (masterIndex >= reads[k].masters.size()) continue;
+                const auto& master = reads[k].masters[masterIndex];
+                for (std::size_t j = 0; j < plan.sharing.size(); ++j)
+                    if (j != k && sharesNow[j] && Lower(plan.sharing[j].name) == Lower(master))
+                        s.sharedReferenceOverrides.push_back(master + " (" + std::to_string(n) + ")");
+            }
+            if (!s.excluded && !s.sharedReferenceOverrides.empty())
+            {
+                std::string list;
+                for (const auto& m : s.sharedReferenceOverrides) list += (list.empty() ? "" : ", ") + m;
+                s.excluded = true;
+                s.exclusion = A4Exclusion::SharedReferenceOverrides;
+                s.exclusionReason = "edits placed references of sharing plugins: " + list +
+                                    "; both would have the slot's index (RL-0046; needs C4)" + move;
+            }
+        }
+
+        // Pass 3: the registry, for the plugins that would share.
+        std::uint64_t next = kA4FirstPackedLocal;
+        for (std::size_t k = 0; k < plan.sharing.size(); ++k)
+        {
+            auto& s = plan.sharing[k];
+            if (s.excluded) continue;
+            auto ids = reads[k].newLocalIds;
+            std::sort(ids.begin(), ids.end());
+            ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+            if (ids.size() != reads[k].newLocalIds.size())
+                s.problems.push_back(std::to_string(reads[k].newLocalIds.size() - ids.size()) + " duplicate new form IDs");
+            for (const auto id : ids)
+            {
+                if (next >= kA4ReservedLocal) { plan.registryFits = false; break; }
+                const auto packed = static_cast<std::uint32_t>(next++);
+                if (!s.packedFirst) s.packedFirst = packed;
+                s.packedLast = packed;
+                if (s.sample.size() < options.sampleAssignments) s.sample.push_back({ id, packed });
+            }
+            plan.registryRecords += ids.size();
         }
         if (!plan.registryFits) plan.warnings.push_back("the sharing plugins' new records do not fit one slot's 24-bit space");
         return plan;

@@ -26,6 +26,10 @@ namespace atlas::research
         constexpr std::uint32_t kMAST = Sig("MAST");
         constexpr std::uint32_t kXXXX = Sig("XXXX");
         constexpr std::uint32_t kCELL = Sig("CELL");
+        constexpr std::uint32_t kDATA = Sig("DATA");
+        // Placed reference types (xEdit wbDefinitionsFO4): TESObjectREFR::InitItemImpl compares their top byte (RL-0046 B).
+        constexpr std::array<std::uint32_t, 10> kReferenceTypes = { Sig("REFR"), Sig("ACHR"), Sig("PGRE"), Sig("PMIS"), Sig("PARW"),
+                                                                     Sig("PBAR"), Sig("PBEA"), Sig("PCON"), Sig("PFLA"), Sig("PHZD") };
         constexpr std::array kPrecombineMarkers{ Sig("PCMB"), Sig("XCRI") };
         constexpr std::array kPrevisMarkers{ Sig("VISI"), Sig("RVIS"), Sig("XPRI") };
         constexpr std::array kWorldTypes{ Sig("WRLD"), Sig("CELL"), Sig("LAND"), Sig("NAVM"), Sig("REFR"),
@@ -105,7 +109,7 @@ namespace atlas::research
         // otherwise be missed, and a missed precombine must never let a plugin share (fail closed).
         bool ScanCellBody(const std::vector<unsigned char>& body, PluginSummary::CellMarkers& m, std::string& problem)
         {
-            bool precombine = false, previs = false;
+            bool precombine = false, previs = false, hasData = false, interior = false;
             std::size_t pos = 0;
             std::uint32_t pendingSize = 0;
             while (pos + 6 <= body.size())
@@ -122,6 +126,11 @@ namespace atlas::research
                 if (type == kXXXX && size == 4) pendingSize = U32(&body[pos]);
                 if (std::find(kPrecombineMarkers.begin(), kPrecombineMarkers.end(), type) != kPrecombineMarkers.end()) precombine = true;
                 if (std::find(kPrevisMarkers.begin(), kPrevisMarkers.end(), type) != kPrevisMarkers.end()) previs = true;
+                if (type == kDATA && !hasData)
+                {
+                    hasData = true;
+                    interior = size == 0 || (body[pos] & 1u) != 0;   // flags; empty DATA counts as interior (fail closed)
+                }
                 pos += size;
             }
             if (pos != body.size())
@@ -132,6 +141,7 @@ namespace atlas::research
             ++m.checked;
             if (precombine) ++m.precombine;
             if (previs) ++m.previs;
+            if (interior || !hasData) ++m.interior;
             return true;
         }
 
@@ -273,10 +283,16 @@ namespace atlas::research
 
                 const std::uint32_t masterIndex = h.formId >> 24;
                 const std::uint32_t local = h.formId & 0x00FFFFFFu;
-                if (masterIndex < masterCount) ++s.overrideRecords;
+                if (masterIndex < masterCount)
+                {
+                    ++s.overrideRecords;
+                    if (std::find(kReferenceTypes.begin(), kReferenceTypes.end(), h.type) != kReferenceTypes.end())
+                        ++s.overrideRefsByMaster[masterIndex];
+                }
                 else if (masterIndex == masterCount)
                 {
                     ++s.newRecords;
+                    ++s.newRecordsByType[FourCC(h.type)];
                     s.minNewLocalId = std::min(s.minNewLocalId, local);
                     s.maxNewLocalId = std::max(s.maxNewLocalId, local);
                     if (local > 0xFFF) ++s.newRecordsAboveLightRange;

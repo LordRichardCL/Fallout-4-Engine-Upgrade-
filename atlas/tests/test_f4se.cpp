@@ -1413,6 +1413,8 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     CHECK(Contains(on.lines, "A4 would share: P5.esp | Position: 5"));
     CHECK(Contains(on.lines, "A4 gate G1 (source reviewed, RL-0043)"));
     CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
+    CHECK(Contains(on.lines, "Named by local ID: NPC_ 0, INFO 0, SCOL 0, interior CELL 0 | Status: would share"));
+    CHECK(Contains(on.lines, "By local-ID names (RL-0046): 0 | By edits of shared references (RL-0046): 0 | Would share with C4: 3 (C4 not implemented)"));
     CHECK(Contains(on.lines, "| Took ms: unavailable"));   // the test host has no clock
     CHECK_EQ(on.observations, 0);   // documented address: no engine read at all
 

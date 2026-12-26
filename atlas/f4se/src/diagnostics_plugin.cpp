@@ -1052,13 +1052,20 @@ namespace atlas::f4se
                                                          { "Installed", plan.slotInstalled ? "yes" : "no (it would be added here)" },
                                                          { "Index", diagnostics::Hex2(*plan.slotIndex) },
                                                          { "Keep own index", n(plan.keep) + " full plugins" } });
-        std::uint64_t excluded = 0, byNewCells = 0, byOverridesOnly = 0, unchecked = 0;
+        std::uint64_t excluded = 0, byNewCells = 0, byOverridesOnly = 0, unchecked = 0, byLocalIds = 0, byRefs = 0;
         for (const auto& s : plan.sharing)
         {
             if (s.excluded) ++excluded;
-            if (s.newCells.Any()) ++byNewCells;
-            else if (s.overrideCells.Any()) ++byOverridesOnly;
-            else if (s.uncheckedCells) ++unchecked;
+            switch (s.exclusion)
+            {
+            case research::A4Exclusion::NewCellPrecombines: ++byNewCells; break;
+            case research::A4Exclusion::OverrideCellPrecombines: ++byOverridesOnly; break;
+            case research::A4Exclusion::UnreadableCells: ++unchecked; break;
+            case research::A4Exclusion::LocalIdNames: ++byLocalIds; break;
+            case research::A4Exclusion::SharedReferenceOverrides: ++byRefs; break;
+            default: break;
+            }
+            const auto& l = s.localIdNamed;
             m_log->Emit(Channel::PluginIndexing, "A4 would share: " + s.name, {
                 { "Position", n(s.position) }, { "Index today", diagnostics::Hex2(s.indexToday) },
                 { "New records", n(s.newRecords) }, { "Overrides", n(s.overrideRecords) },
@@ -1066,7 +1073,15 @@ namespace atlas::f4se
                 { "New cells", n(s.newCells.checked) + " (precombine " + n(s.newCells.precombine) + ", previs " + n(s.newCells.previs) + ")" },
                 { "Override cells", n(s.overrideCells.checked) + " (precombine " + n(s.overrideCells.precombine) + ", previs " + n(s.overrideCells.previs) + ")" },
                 { "Compressed cells checked", n(s.compressedCells) }, { "Cells not readable", n(s.uncheckedCells) },
+                { "Named by local ID", "NPC_ " + n(l.npcs) + ", INFO " + n(l.dialogue) + ", SCOL " + n(l.staticCollections) +
+                                           ", interior CELL " + n(l.interiorCells) },
                 { "Status", s.excluded ? "EXCLUDED: " + s.exclusionReason : "would share" } });
+            if (!s.sharedReferenceOverrides.empty())
+            {
+                std::string masters;
+                for (const auto& m : s.sharedReferenceOverrides) masters += (masters.empty() ? "" : ", ") + m;
+                m_log->Emit(Channel::PluginIndexing, "A4 edits references of sharing plugins: " + s.name, { { "Masters", masters } });
+            }
             if (!s.sharingMasters.empty())
             {
                 std::string masters;
@@ -1091,7 +1106,11 @@ namespace atlas::f4se
                       "(dropped, never misread)" } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
                                                                  { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
-                                                                 { "By unreadable cells", n(unchecked) }, { "Took ms", elapsed() } });
+                                                                 { "By unreadable cells", n(unchecked) },
+                                                                 { "By local-ID names (RL-0046)", n(byLocalIds) },
+                                                                 { "By edits of shared references (RL-0046)", n(byRefs) },
+                                                                 { "Would share with C4", n(plan.sharableWithC4) + " (C4 not implemented)" },
+                                                                 { "Took ms", elapsed() } });
     }
 
     void DiagnosticsPlugin::DumpOutOfRangeCaller(std::uint64_t returnAddress, std::uint64_t outOfRangeCalls)

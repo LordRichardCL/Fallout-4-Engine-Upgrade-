@@ -3,7 +3,8 @@
 //
 // Works out, from a projected load order and the plugin files, what A4 T1 WOULD do: which full plugins would share
 // the slot plugin's index, the identity registry it would build (in memory only), and which plugins are excluded
-// because they carry precombines or previs. Nothing is hooked, nothing is written: the result is only logged.
+// because they carry precombines or previs, or records the engine names files after by local ID (RL-0046). Nothing is
+// hooked, nothing is written: the result is only logged.
 
 #include "atlas/formid/formid.hpp"
 #include "atlas/research/load_order.hpp"
@@ -39,6 +40,29 @@ namespace atlas::research
         std::uint32_t packed = 0;      ///< the slot-local ID it would get
     };
 
+    /// Why a plugin would not share. The order is the order they are checked in; the first that applies is reported.
+    enum class A4Exclusion
+    {
+        None,
+        Unreadable,
+        NewCellPrecombines,        ///< decision 3
+        OverrideCellPrecombines,   ///< decision 3
+        UnreadableCells,           ///< precombines not ruled out (fail closed)
+        LocalIdNames,              ///< RL-0046 C: records whose files or cell blocks are named after their local ID
+        SharedReferenceOverrides,  ///< RL-0046 B: edits references of another sharing plugin
+    };
+
+    /// New records the engine names files (or files cell blocks) after by their file-local ID, which packing changes
+    /// (RL-0046 C). Without C4 a plugin with any of them would lose or misplace those assets, so it is excluded.
+    struct A4LocalIdNamed
+    {
+        std::uint64_t npcs = 0;               ///< NPC_: FaceGen head mesh and face textures (0x5B8F90, 0x5B57F0, 0x6938A0)
+        std::uint64_t dialogue = 0;           ///< INFO: voice file name and folder (0x6124F0, 0x6135D0)
+        std::uint64_t staticCollections = 0;  ///< SCOL: SCOL\<plugin>\CM<id>.NIF (0x2FCE40, 0x2FE850)
+        std::uint64_t interiorCells = 0;      ///< new interior CELLs: cell block and sub-block (0x3AE720, 0x3AE7B0)
+        [[nodiscard]] bool Any() const noexcept { return npcs || dialogue || staticCollections || interiorCells; }
+    };
+
     struct A4SharingPlugin
     {
         std::string name;
@@ -54,8 +78,14 @@ namespace atlas::research
         std::uint64_t compressedCells = 0;          ///< compressed CELLs inflated and checked
         std::uint64_t uncheckedCells = 0;           ///< CELLs that could not be read: the plugin is excluded (fail closed)
         std::vector<std::string> sharingMasters;   ///< masters that are themselves sharing plugins
+        A4LocalIdNamed localIdNamed;
+        /// Sharing masters whose placed references this plugin edits, with the count ("P253.esp (2)"). Both would have
+        /// the slot's index, so TESObjectREFR::InitItemImpl (0x3ED0F0) would skip the location special-reference
+        /// registration it does for an edited reference (RL-0046 B).
+        std::vector<std::string> sharedReferenceOverrides;
         bool excluded = false;
-        std::string exclusionReason;   ///< names what triggered it: new cells, override cells only, or unreadable cells
+        A4Exclusion exclusion = A4Exclusion::None;
+        std::string exclusionReason;   ///< names what triggered it, and what to do
         std::optional<std::uint32_t> packedFirst, packedLast;
         std::vector<A4Assignment> sample;
     };
@@ -75,6 +105,9 @@ namespace atlas::research
         std::uint32_t keep = 0;                   ///< full plugins (excluding the slot) that keep their own index; never
                                                   ///< more than kA4HighestUsedIndex, so nothing is planned at 0xFD
         std::vector<A4SharingPlugin> sharing;
+        /// How many of `sharing` could share if C4 existed (RL-0046 option a): only decision 3 and unreadable files
+        /// exclude. C4 is not implemented, so the plan itself uses option b (the exclusions above).
+        std::uint32_t sharableWithC4 = 0;
         std::uint64_t registryRecords = 0;
         std::uint64_t registryCapacity = kA4ReservedLocal - kA4FirstPackedLocal;
         bool registryFits = true;

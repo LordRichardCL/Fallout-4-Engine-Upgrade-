@@ -1496,3 +1496,13 @@ Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated text
 - **Next, read-only:**
   - the dry run could count, per sharing plugin, the NPC_, INFO, SCOL and new interior CELL records, to show how many plugins each option would keep;
   - FERS xrefs on the GOG profile should confirm the caller lists above.
+
+### RL-0046 follow-up (0.10.21): options (b) and (c) started, (a) proposed
+- **The dry run now applies option (b).** For each sharing plugin it counts:
+  - new NPC_, INFO and SCOL records;
+  - new interior cells. A cell's interior flag is read from its DATA subrecord. A cell without DATA counts as interior, which fails closed;
+  - edits of placed references (REFR, ACHR, PGRE, PMIS, PARW, PBAR, PBEA, PCON, PFLA, PHZD), by master.
+- A plugin with any of the local-ID records, or one that edits references of another plugin that still shares, is excluded and told to move up.
+- The `A4 dry run done` line says how many would share with C4 (option a), i.e. excluded only by precombines or unreadable data. That shows what C4 would gain on the user's own load order.
+- **Option (a), C4, is a proposal:** `PROPOSAL_A4_INDEX_SHARING.md` §2.7, 10 sites (L1–L10), with gates and a testing strategy. Nothing is hooked.
+- The holotape site `0xB835D0` is left out: its record type and effect are UNKNOWN.

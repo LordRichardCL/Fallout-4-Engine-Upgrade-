@@ -53,6 +53,10 @@ namespace atlas::research
         std::uint64_t newRecordsAboveLightRange = 0;   ///< local ID > 0xFFF: cannot be addressed if light
         std::uint64_t newRecordsBelow0x800 = 0;        ///< informational, see COMPATIBILITY.md (ESL range)
         std::map<std::string, std::uint64_t> recordsByType;
+        std::map<std::string, std::uint64_t> newRecordsByType;   ///< records this plugin defines, by type
+        /// Override records of placed references (REFR, ACHR, PGRE, PMIS, PARW, PBAR, PBEA, PCON, PFLA, PHZD), by the
+        /// master index of the reference they edit (RL-0046 B).
+        std::map<std::uint32_t, std::uint64_t> overrideRefsByMaster;
         bool touchesWorldData = false;   ///< WRLD/CELL/LAND/NAVM/REFR/ACHR/PGRE/PMIS/PHZD present
 
         // Filled only with ReadOptions::collectNewLocalIds / scanCells.
@@ -62,6 +66,9 @@ namespace atlas::research
             std::uint64_t checked = 0;      ///< CELL records whose subrecords were read completely
             std::uint64_t precombine = 0;   ///< with PCMB (precombined timestamp) or XCRI (combined refs)
             std::uint64_t previs = 0;       ///< with VISI/RVIS (previs) or XPRI (previs refs)
+            /// Interior cells: DATA flag bit 0 set, or no DATA subrecord (counted as interior, fail closed). The engine
+            /// files an interior cell into its block by its local ID (RL-0046 C).
+            std::uint64_t interior = 0;
             [[nodiscard]] bool Any() const noexcept { return precombine != 0 || previs != 0; }
         };
         CellMarkers newCells;        ///< cells this plugin defines (high byte == master count)

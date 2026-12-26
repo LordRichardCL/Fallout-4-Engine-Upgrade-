@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.21: A4 dry run counts what packing would break (RL-0046)
+- **Why:** the decomp audit of gate G3 (RL-0046) found that the engine names some of a plugin's files after each record's own ID in that plugin, and A4's packing changes that ID:
+  - FaceGen head meshes and face textures (NPC_);
+  - voice files (INFO), whose folder would also become the slot's;
+  - SCOL meshes;
+  - the block an interior cell is filed under.
+  It also found one check that compares a reference's index byte with its plugin's, which two sharing plugins would fail.
+- **The A4 dry run now excludes those plugins**, with the reason and the counts:
+  - plugins that define NPC_, INFO, SCOL or interior CELL records (new `Named by local ID` field);
+  - plugins that edit placed references of another sharing plugin (new `A4 edits references of sharing plugins` line).
+- **`A4 dry run done`** now gives the count for each kind of exclusion, and `Would share with C4`: how many could share if the proposed fix C4 existed.
+- **C4 is proposed, not implemented:** `PROPOSAL_A4_INDEX_SHARING.md` §2.7 lists its 10 sites, the gates and the test plan.
+- **New tool:** `atlas/tools/w-source-census/callers.py` lists an engine function's callers from the f4_decomp source.
+- New tests: each new exclusion, an exterior cell that still shares, and a cell without DATA counting as interior.
+
 ## 0.10.20: A4 starts sharing at 254 full plugins
 - **The A4 dry run now plans sharing from 254 full plugins on, not 255,** so no plugin is ever planned at index `FD` (RL-0045).
   - With exactly 254 full plugins, 252 keep their index, the slot takes `FC`, and two plugins would share: the ones at positions 252 and 253.

@@ -458,6 +458,78 @@ TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude to
     CHECK(plan.sharing[2].exclusionReason.find("could not be read") != std::string::npos);
 }
 
+TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharing plugin's references, exclude (RL-0046)")
+{
+    const auto dir = kTmp / "a4localid";
+    const auto cell = [](std::uint32_t id, std::uint16_t flags) {
+        Bytes data;
+        U16(data, flags);
+        return Record("CELL", id, Concat({ Sub("EDID", Str("C")), Sub("DATA", data) }));
+    };
+    auto order = FullOrder(dir, 7, [&](int i) {
+        switch (i)
+        {
+        case 2: return Group("WEAP", Record("WEAP", 0x01000800, Sub("EDID", Str("A"))));   // shares
+        case 3: return Concat({ Group("NPC_", Record("NPC_", 0x01000800, Sub("EDID", Str("N")))),
+                                Group("INFO", Concat({ Record("INFO", 0x01000801, Bytes{}), Record("INFO", 0x01000802, Bytes{}) })),
+                                Group("NPC_", Record("NPC_", 0x00012345, Sub("EDID", Str("Override")))) });   // an override does not count
+        case 4: return Group("CELL", cell(0x01000800, 0x0001));   // a new interior cell
+        case 5: return Group("CELL", cell(0x01000800, 0x0002));   // a new exterior cell: shares
+        default: return Bytes{};
+        }
+    });
+    // P6 edits a reference of P2 (a sharing plugin) and one of Fallout4.esm (keeps its index).
+    Write(dir, "P6.esp", Concat({ Tes4({ "Fallout4.esm", "P2.esp" }),
+                                  Group("REFR", Concat({ Record("REFR", 0x01000900, Bytes{}), Record("REFR", 0x00001000, Bytes{}) })) }));
+    A4PlanOptions options;
+    options.fullLimit = 3;
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    REQUIRE_EQ(plan.sharing.size(), 5u);   // P2-P6
+    CHECK_EQ(plan.sharableWithC4, 5u);
+
+    CHECK(!plan.sharing[0].excluded);
+    CHECK(!plan.sharing[0].localIdNamed.Any());
+
+    const auto& npc = plan.sharing[1];
+    CHECK(npc.excluded);
+    CHECK(npc.exclusion == A4Exclusion::LocalIdNames);
+    CHECK_EQ(npc.localIdNamed.npcs, 1u);
+    CHECK_EQ(npc.localIdNamed.dialogue, 2u);
+    CHECK(npc.exclusionReason.find("1 NPC_ (FaceGen, face textures), 2 INFO (voice files)") != std::string::npos);
+    CHECK(!npc.packedFirst.has_value());
+
+    CHECK(plan.sharing[2].excluded);
+    CHECK_EQ(plan.sharing[2].localIdNamed.interiorCells, 1u);
+    CHECK(plan.sharing[2].exclusionReason.find("1 interior CELL (cell blocks)") != std::string::npos);
+
+    CHECK(!plan.sharing[3].excluded);
+    CHECK_EQ(plan.sharing[3].newCells.checked, 1u);
+    CHECK_EQ(plan.sharing[3].localIdNamed.interiorCells, 0u);
+
+    const auto& refs = plan.sharing[4];
+    CHECK(refs.excluded);
+    CHECK(refs.exclusion == A4Exclusion::SharedReferenceOverrides);
+    CHECK((refs.sharedReferenceOverrides == std::vector<std::string>{ "P2.esp (1)" }));
+    CHECK(refs.exclusionReason.find("edits placed references of sharing plugins: P2.esp (1)") != std::string::npos);
+
+    CHECK_EQ(*plan.sharing[0].packedFirst, 0x800u);
+    CHECK_EQ(*plan.sharing[3].packedFirst, 0x801u);   // the excluded P3 and P4 take nothing
+    CHECK_EQ(plan.registryRecords, 2u);
+}
+
+TEST_CASE("cell scan: a cell without DATA counts as interior (fail closed)")
+{
+    const auto dir = kTmp / "celldata";
+    std::filesystem::remove_all(dir);
+    const auto path = Write(dir, "NoData.esp", Concat({ Tes4({ "Fallout4.esm" }), Group("CELL", Record("CELL", 0x01000801, Sub("EDID", Str("X")))) }));
+    ReadOptions ro;
+    ro.scanCells = true;
+    const auto r = ReadPlugin(path, ro);
+    REQUIRE(r.summary.has_value());
+    CHECK_EQ(r.summary->newCells.interior, 1u);
+    CHECK_EQ(r.summary->newRecordsByType.at("CELL"), 1u);
+}
+
 TEST_CASE("A4 dry run: sharing starts at 254 full plugins, so the 254th never gets FD")
 {
     const auto dir = kTmp / "a4at254";
