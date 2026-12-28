@@ -303,6 +303,7 @@ namespace atlas::research
                 if (options.scanCells && h.type == kCELL)
                 {
                     auto& markers = masterIndex < masterCount ? s.overrideCells : s.newCells;
+                    const auto before = markers;
                     std::vector<unsigned char> cell(h.size);
                     in.seekg(static_cast<std::streamoff>(pos + kHeaderSize));
                     if (!cell.empty() && !in.read(reinterpret_cast<char*>(cell.data()), static_cast<std::streamsize>(cell.size())))
@@ -319,6 +320,15 @@ namespace atlas::research
                         if (checked) ++s.compressedCells;
                     }
                     else checked = ScanCellBody(cell, markers, problem);
+                    if (checked && masterIndex == 0 && masterCount > 0)
+                    {
+                        // Same cell, counted again for the first master: copy what this scan added.
+                        auto& first = s.overrideCellsOfFirstMaster;
+                        ++first.checked;
+                        first.precombine += markers.precombine - before.precombine;
+                        first.previs += markers.previs - before.previs;
+                        first.interior += markers.interior - before.interior;
+                    }
                     if (!checked)
                     {
                         ++s.uncheckedCells;

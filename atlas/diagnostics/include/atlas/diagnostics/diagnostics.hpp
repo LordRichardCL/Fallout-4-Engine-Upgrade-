@@ -60,6 +60,13 @@ namespace atlas::diagnostics
     /// Appends lines to a file (created if missing). Flushes on every line so a crash keeps the evidence.
     [[nodiscard]] std::unique_ptr<Sink> MakeFileSink(const std::filesystem::path& path);
 
+    /// Passes on only the lines that contain one of `needles` (e.g. a short test summary next to the full log).
+    [[nodiscard]] std::unique_ptr<Sink> MakeFilterSink(std::shared_ptr<Sink> inner, std::vector<std::string> needles);
+
+    /// The lines AtlasDiagnostics.summary.log keeps: the results a test report needs (TESTING.md), without the
+    /// per-plugin and per-lookup detail.
+    [[nodiscard]] const std::vector<std::string>& SummaryNeedles();
+
     /// Keeps lines in memory (tests, in-game console).
     class MemorySink final : public Sink
     {

@@ -1584,3 +1584,10 @@ Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated text
 
 ### F. The map
 `PLUGIN_INDEX_MAP.md` (new) lists every engine function found so far that assigns, stores, converts, compares or looks up a plugin index or a form ID's plugin. It notes the A4 change that covers each, or why none is needed. It is the checklist for future designs.
+
+### RL-0047 follow-up (0.10.23): the candidate and the save count are measured
+- **The dry run now measures the RL-0047 E candidate.** For each sharing plugin it counts the edits of Fallout4.esm cells (its first master, by name) apart from other edits.
+  - A plugin excluded only for precombines/previs, all in Fallout4.esm cells, is flagged as a candidate. It stays excluded.
+  - `A4 dry run done` gives the number of candidates, and how many of them also have no local-ID records. Those would share if the candidate is proven in game.
+- **New line `A4 save plugin list (C3, RL-0047)`:** the 8-bit count the save writes today (`full plugins & 0xFF`), and `keep + 1` with C3.
+- Nothing else changed: the exclusions, the packing and the registry are as in 0.10.21.

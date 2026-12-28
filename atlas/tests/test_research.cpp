@@ -462,6 +462,15 @@ TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude to
     CHECK_EQ(plan.sharing[1].overrideCells.previs, 1u);
     CHECK_EQ(plan.sharing[1].compressedCells, 1u);
     CHECK(plan.sharing[1].exclusionReason.find("override cells only") != std::string::npos);
+    // RL-0047 E: it only edits a Fallout4.esm cell, so it is a candidate (still excluded)
+    CHECK(plan.sharing[1].baseGameCellCandidate);
+    CHECK_EQ(plan.sharing[1].overrideCellsOfBaseGame.previs, 1u);
+    CHECK(plan.sharing[1].exclusionReason.find("all of them Fallout4.esm cells") != std::string::npos);
+    CHECK_EQ(plan.baseGameCellCandidates, 1u);
+    CHECK_EQ(plan.baseGameCellCandidatesWithoutLocalIds, 1u);
+    CHECK(!plan.sharing[2].baseGameCellCandidate);   // unreadable cells: never a candidate
+    CHECK_EQ(plan.savedFullCountToday, 5u);
+    CHECK_EQ(plan.savedFullCountWithC3, 3u);   // limit 3: two kept plugins and the slot
     CHECK(plan.sharing[2].excluded);
     CHECK_EQ(plan.sharing[2].uncheckedCells, 1u);
     CHECK(plan.sharing[2].exclusionReason.find("could not be read") != std::string::npos);
@@ -537,6 +546,35 @@ TEST_CASE("cell scan: a cell without DATA counts as interior (fail closed)")
     REQUIRE(r.summary.has_value());
     CHECK_EQ(r.summary->newCells.interior, 1u);
     CHECK_EQ(r.summary->newRecordsByType.at("CELL"), 1u);
+}
+
+TEST_CASE("A4 dry run: precombines in edits of a cell from another master are not a Fallout4.esm-cell candidate (RL-0047 E)")
+{
+    const auto dir = kTmp / "a4basecells";
+    auto order = FullOrder(dir, 5, [](int) { return Bytes{}; });
+    // P3: edits P1's cell (master index 1) with PCMB, and a Fallout4.esm cell without markers.
+    Write(dir, "P3.esp", Concat({ Tes4({ "Fallout4.esm", "P1.esp" }),
+        Group("CELL", Concat({ Record("CELL", 0x01000801, Concat({ Sub("EDID", Str("M")), Sub("PCMB", Bytes(4, 0)) })),
+                               Record("CELL", 0x00001234, Sub("EDID", Str("B"))) })) }));
+    // P4: edits a Fallout4.esm cell with PCMB, and defines NPCs: a candidate, but local-ID records would still exclude it.
+    Write(dir, "P4.esp", Concat({ Tes4({ "Fallout4.esm" }),
+        Group("CELL", Record("CELL", 0x00001234, Concat({ Sub("EDID", Str("B")), Sub("PCMB", Bytes(4, 0)) }))),
+        Group("NPC_", Record("NPC_", 0x01000800, Sub("EDID", Str("N")))) }));
+    A4PlanOptions options;
+    options.fullLimit = 3;
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    REQUIRE_EQ(plan.sharing.size(), 3u);   // P2, P3, P4
+    const auto& p3 = plan.sharing[1];
+    CHECK(p3.exclusion == A4Exclusion::OverrideCellPrecombines);
+    CHECK_EQ(p3.overrideCells.checked, 2u);
+    CHECK_EQ(p3.overrideCellsOfBaseGame.checked, 1u);
+    CHECK_EQ(p3.overrideCellsOfBaseGame.precombine, 0u);
+    CHECK(!p3.baseGameCellCandidate);
+    const auto& p4 = plan.sharing[2];
+    CHECK(p4.baseGameCellCandidate);
+    CHECK_EQ(p4.localIdNamed.npcs, 1u);
+    CHECK_EQ(plan.baseGameCellCandidates, 1u);
+    CHECK_EQ(plan.baseGameCellCandidatesWithoutLocalIds, 0u);
 }
 
 TEST_CASE("A4 dry run: sharing starts at 254 full plugins, so the 254th never gets FD")

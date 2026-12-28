@@ -137,6 +137,24 @@ Design and risks: `PROPOSAL_A3_LOOKUP_TRACING.md` (approved 2026-12-13). Decisio
      - Every lookup in `index >= loaded count` returns null.
      - The load-time difference against Run 3 is recorded. More than +10 % has to be explained before any further hook.
 
+### 4.5 A4 dry run and code comparison (0.10.21+)
+
+1. In `AtlasDiagnostics.ini`, set `bA4DryRun=1`, `iA4DryRunLimit=200` (below the number of full plugins, so some plugins act as sharing), `bCompareCode=1`, and leave `sCompareCode=` empty, so that the built-in list is used. The release zip's INI has all of these off, so set them again after each install.
+2. Start through `f4se_loader.exe`, reach the main menu, then quit.
+3. **Send `AtlasDiagnostics.summary.log`** (0.10.23+), next to the full log. It holds only the lines a test report needs:
+   - the version and executable;
+   - the plugin limits and the prediction;
+   - the File list (G1);
+   - every `A4 …` line;
+   - every `Code …` line, with the bytes;
+   - warnings, errors and refusals.
+   The per-plugin and lookup-trace detail stays in the full log. The previous run's summary is kept as `AtlasDiagnostics.summary.previous.log`.
+4. **Optional:** run `atlas\tools\code-compare\Compare-AtlasCode.ps1 -GogExe <GOG Fallout4.exe> -Log <the log>`, and send its MATCH/DIFFER output.
+5. **What to look for:**
+   - `A4 dry run done`: the counts per exclusion, `Would share with C4`, and `Fallout4.esm-cell candidates`;
+   - `A4 save plugin list (C3, RL-0047)`: how many names the save would keep today, and with C3;
+   - `Code comparison done`: how many functions were fingerprinted.
+
 ## 5. FERS tests
 
 FERS (same repository, `tests/FERS.Core.Tests`) has its own suite, including an end-to-end run with real Ghidra 11.4.2.

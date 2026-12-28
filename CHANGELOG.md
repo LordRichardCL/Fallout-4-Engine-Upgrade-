@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.23: Test summary log, and two more A4 dry-run measures
+- **New `AtlasDiagnostics.summary.log`** next to the full log. It holds only the lines a test report needs: the version and executable, plugin limits, the prediction, File list (G1), every `A4 …` and `Code …` line, warnings, errors and refusals. Send this one instead of filtering the full log. The previous run's copy is kept as `.summary.previous.log`. See TESTING.md §4.5.
+- **A4 dry run:**
+  - each sharing plugin shows how many of its cell edits are of **Fallout4.esm cells**;
+  - a plugin excluded only for precombines in Fallout4.esm cells is flagged as a candidate for sharing (RL-0047 E). It is still excluded until an in-game test shows it works;
+  - `A4 dry run done` counts these candidates;
+  - new `A4 save plugin list (C3, RL-0047)` line: how many plugin names the save would keep today (8-bit count) and with C3.
+- New tests: the summary filter, a Fallout4.esm-cell candidate, an edit of another master's cell that is not a candidate, and the save counts.
+
 ## 0.10.22: A4 gates and hook sites from the decomp (RL-0047)
 - **Research (RL-0047), from the f4_decomp source:**
   - **Gate G2 passes in the source:** the engine loads records by walking the load order, so sharing plugins would load in order.

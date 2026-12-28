@@ -230,6 +230,9 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
      - **override cells only:** the files are named after the master, which keeps its index. What would change is the numbering of the previs ID table, which follows the winning plugin (Multiplexer P2b). **UNVERIFIED** for A4: whether the game resolves these paths from the defining plugin under sharing. Until that is shown in game, these plugins stay excluded;
    - CELL records that could not be read (a corrupt compressed record). Such a plugin is excluded too (fail closed), since its precombines are not ruled out;
    - since 0.10.21, its new NPC_, INFO, SCOL and interior CELL records (`Named by local ID`), and the sharing plugins whose references it edits (RL-0046). Either excludes it until C4 exists;
+   - since 0.10.23:
+     - for the edits of cells, how many are of Fallout4.esm cells. A plugin excluded only for precombines in Fallout4.esm cells is flagged as an RL-0047 E candidate (still excluded), and `A4 dry run done` counts them;
+     - the `A4 save plugin list (C3, RL-0047)` line: the 8-bit count the game writes today, and the count with C3;
    - the packed range it would get and three sample assignments (`file-local → slot-local`, from `0x000800`, in load order then by file-local ID);
 4. logs the registry size against the slot's capacity, and the G1 result (RL-0043).
 

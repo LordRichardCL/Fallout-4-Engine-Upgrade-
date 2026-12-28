@@ -180,6 +180,11 @@ namespace
             std::filesystem::rename(log, std::filesystem::path(log).replace_extension(".previous.log"), ec);
             std::vector<std::shared_ptr<diagnostics::Sink>> sinks;
             sinks.push_back(std::shared_ptr<diagnostics::Sink>(diagnostics::MakeFileSink(log)));
+            // The short version for test reports: the same lines, filtered (TESTING.md).
+            const auto summary = std::filesystem::path(log).replace_extension(".summary.log");
+            std::filesystem::rename(summary, std::filesystem::path(log).replace_extension(".summary.previous.log"), ec);
+            sinks.push_back(diagnostics::MakeFilterSink(std::shared_ptr<diagnostics::Sink>(diagnostics::MakeFileSink(summary)),
+                                                        diagnostics::SummaryNeedles()));
             g_plugin = std::make_unique<f4se::DiagnosticsPlugin>(std::move(sinks));
         }
         return *g_plugin;

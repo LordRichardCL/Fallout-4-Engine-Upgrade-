@@ -41,6 +41,8 @@ namespace atlas::research
         plan.fullPlugins = static_cast<std::uint32_t>(full.size()) + (plan.slotInstalled ? 1u : 0u);
         plan.usable = std::min(plan.limit, kA4HighestUsedIndex + 1);
         plan.needed = plan.fullPlugins > plan.usable;
+        plan.savedFullCountToday = plan.fullPlugins & 0xFFu;   // SavePluginList writes (uint8)files.size (RL-0047 D)
+        plan.savedFullCountWithC3 = plan.savedFullCountToday;
 
         if (!plan.needed)
         {
@@ -63,6 +65,7 @@ namespace atlas::research
             plan.warnings.push_back(options.slotPlugin + " is at full position " + std::to_string(*slotPosition) +
                                     "; it must load at position " + std::to_string(plan.keep) + " or earlier (planned there instead)");
         plan.slotIndex = slotUsable ? *slotPosition : plan.keep;
+        plan.savedFullCountWithC3 = plan.keep + 1;   // the kept plugins and the slot: files[0..keep]
 
         std::vector<std::string> sharingNames;
         for (std::size_t i = plan.keep; i < full.size(); ++i) sharingNames.push_back(Lower(full[i]->name));
@@ -106,6 +109,8 @@ namespace atlas::research
                 s.compressedRecords = sum.compressedRecords;
                 s.newCells = sum.newCells;
                 s.overrideCells = sum.overrideCells;
+                if (!sum.header.masters.empty() && Lower(sum.header.masters[0]) == "fallout4.esm")
+                    s.overrideCellsOfBaseGame = sum.overrideCellsOfFirstMaster;
                 s.compressedCells = sum.compressedCells;
                 s.uncheckedCells = sum.uncheckedCells;
                 for (const auto& m : sum.header.masters)
@@ -128,7 +133,14 @@ namespace atlas::research
                 if (s.newCells.Any())
                     exclude(A4Exclusion::NewCellPrecombines, "precombines/previs in new cells it defines" + move);
                 else if (s.overrideCells.Any())
-                    exclude(A4Exclusion::OverrideCellPrecombines, "precombines/previs in override cells only (none in new cells)" + move);
+                {
+                    const auto& all = s.overrideCells;
+                    const auto& base = s.overrideCellsOfBaseGame;
+                    s.baseGameCellCandidate = !s.uncheckedCells && base.precombine == all.precombine && base.previs == all.previs;
+                    exclude(A4Exclusion::OverrideCellPrecombines,
+                            std::string("precombines/previs in override cells only (none in new cells)") +
+                                (s.baseGameCellCandidate ? ", all of them Fallout4.esm cells (candidate RL-0047 E, not yet allowed)" : "") + move);
+                }
                 else if (s.uncheckedCells)
                     exclude(A4Exclusion::UnreadableCells, std::to_string(s.uncheckedCells) + " CELL record(s) could not be read, so precombines are not ruled out" + move);
                 else
@@ -152,6 +164,11 @@ namespace atlas::research
             }
             else
                 exclude(A4Exclusion::Unreadable, "unreadable; Atlas would refuse to share it");
+            if (s.baseGameCellCandidate)
+            {
+                ++plan.baseGameCellCandidates;
+                if (!s.localIdNamed.Any()) ++plan.baseGameCellCandidatesWithoutLocalIds;
+            }
             plan.sharing.push_back(std::move(s));
             reads.push_back(std::move(r));
         }

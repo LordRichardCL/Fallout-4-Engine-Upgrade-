@@ -67,6 +67,40 @@ namespace atlas::diagnostics
 
     std::unique_ptr<Sink> MakeFileSink(const std::filesystem::path& path) { return std::make_unique<FileSink>(path); }
 
+    namespace
+    {
+        class FilterSink final : public Sink
+        {
+        public:
+            FilterSink(std::shared_ptr<Sink> inner, std::vector<std::string> needles) : m_inner(std::move(inner)), m_needles(std::move(needles)) {}
+            void Write(std::string_view line) override
+            {
+                if (!m_inner) return;
+                for (const auto& n : m_needles)
+                    if (line.find(n) != std::string_view::npos) { m_inner->Write(line); return; }
+            }
+            void Flush() override { if (m_inner) m_inner->Flush(); }
+        private:
+            std::shared_ptr<Sink> m_inner;
+            std::vector<std::string> m_needles;
+        };
+    }
+
+    std::unique_ptr<Sink> MakeFilterSink(std::shared_ptr<Sink> inner, std::vector<std::string> needles)
+    {
+        return std::make_unique<FilterSink>(std::move(inner), std::move(needles));
+    }
+
+    const std::vector<std::string>& SummaryNeedles()
+    {
+        // Message names follow "[ATLAS] [Channel] ", so "] X" matches a message that starts with X.
+        static const std::vector<std::string> kNeedles{
+            "] Query", "] Executable", "] Address database", "] Plugin limits", "] Prediction", "] Over limit",
+            "] File list", "] Startup timing", "] A4 ", "] Code ", "WARNING", "Internal error", "refused", "skipped", "error",
+        };
+        return kNeedles;
+    }
+
     void MemorySink::Write(std::string_view line)
     {
         std::lock_guard lock(m_mutex);

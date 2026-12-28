@@ -75,6 +75,10 @@ namespace atlas::research
         std::uint64_t compressedRecords = 0;
         PluginSummary::CellMarkers newCells;        ///< cells it defines: their precombine/previs files carry its name
         PluginSummary::CellMarkers overrideCells;   ///< edits of a master's cells
+        PluginSummary::CellMarkers overrideCellsOfBaseGame;   ///< the part that edits Fallout4.esm cells (first master)
+        /// Excluded only for precombines/previs in edits of Fallout4.esm cells: the RL-0047 E candidate. If an in-game
+        /// test shows such plugins can share, this one could (subject to the other checks, see localIdNamed).
+        bool baseGameCellCandidate = false;
         std::uint64_t compressedCells = 0;          ///< compressed CELLs inflated and checked
         std::uint64_t uncheckedCells = 0;           ///< CELLs that could not be read: the plugin is excluded (fail closed)
         std::vector<std::string> sharingMasters;   ///< masters that are themselves sharing plugins
@@ -108,6 +112,13 @@ namespace atlas::research
         /// How many of `sharing` could share if C4 existed (RL-0046 option a): only decision 3 and unreadable files
         /// exclude. C4 is not implemented, so the plan itself uses option b (the exclusions above).
         std::uint32_t sharableWithC4 = 0;
+        /// Plugins excluded only for precombines/previs in edits of Fallout4.esm cells (RL-0047 E, a candidate), and of
+        /// those, the ones with no local-ID-named records, which would share under today's rules if the candidate holds.
+        std::uint32_t baseGameCellCandidates = 0;
+        std::uint32_t baseGameCellCandidatesWithoutLocalIds = 0;
+        /// The save's plugin list (RL-0047 D): the 8-bit full-plugin count the game writes today, and with C3.
+        std::uint32_t savedFullCountToday = 0;
+        std::uint32_t savedFullCountWithC3 = 0;
         std::uint64_t registryRecords = 0;
         std::uint64_t registryCapacity = kA4ReservedLocal - kA4FirstPackedLocal;
         bool registryFits = true;

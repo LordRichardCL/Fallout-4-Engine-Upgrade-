@@ -73,6 +73,9 @@ namespace atlas::research
         };
         CellMarkers newCells;        ///< cells this plugin defines (high byte == master count)
         CellMarkers overrideCells;   ///< edits of a master's cells (high byte < master count)
+        /// The part of overrideCells that edits cells of the first master (high byte 0; Fallout4.esm in practice).
+        /// Their precombine/previs files are named after that master (RL-0047 E).
+        CellMarkers overrideCellsOfFirstMaster;
         std::uint64_t compressedCells = 0;   ///< compressed CELL records that were decompressed and checked
         std::uint64_t uncheckedCells = 0;    ///< CELL records not fully read (zlib error, malformed subrecords; see problems)
 

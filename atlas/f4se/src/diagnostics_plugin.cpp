@@ -1052,6 +1052,9 @@ namespace atlas::f4se
                                                          { "Installed", plan.slotInstalled ? "yes" : "no (it would be added here)" },
                                                          { "Index", diagnostics::Hex2(*plan.slotIndex) },
                                                          { "Keep own index", n(plan.keep) + " full plugins" } });
+        m_log->Emit(Channel::PluginIndexing, "A4 save plugin list (C3, RL-0047)", {
+            { "Today", "the save stores " + n(plan.savedFullCountToday) + " of " + n(plan.fullPlugins) + " full plugin names (8-bit count)" },
+            { "With C3", n(plan.savedFullCountWithC3) + " (the kept plugins and the slot; sharing plugins are saved under the slot)" } });
         std::uint64_t excluded = 0, byNewCells = 0, byOverridesOnly = 0, unchecked = 0, byLocalIds = 0, byRefs = 0;
         for (const auto& s : plan.sharing)
         {
@@ -1072,6 +1075,8 @@ namespace atlas::f4se
                 { "Packed", s.packedFirst ? hex6(*s.packedFirst) + "-" + hex6(*s.packedLast) : "-" },
                 { "New cells", n(s.newCells.checked) + " (precombine " + n(s.newCells.precombine) + ", previs " + n(s.newCells.previs) + ")" },
                 { "Override cells", n(s.overrideCells.checked) + " (precombine " + n(s.overrideCells.precombine) + ", previs " + n(s.overrideCells.previs) + ")" },
+                { "Of them Fallout4.esm cells", n(s.overrideCellsOfBaseGame.checked) + " (precombine " + n(s.overrideCellsOfBaseGame.precombine) +
+                                                    ", previs " + n(s.overrideCellsOfBaseGame.previs) + ")" },
                 { "Compressed cells checked", n(s.compressedCells) }, { "Cells not readable", n(s.uncheckedCells) },
                 { "Named by local ID", "NPC_ " + n(l.npcs) + ", INFO " + n(l.dialogue) + ", SCOL " + n(l.staticCollections) +
                                            ", interior CELL " + n(l.interiorCells) },
@@ -1110,6 +1115,8 @@ namespace atlas::f4se
                                                                  { "By local-ID names (RL-0046)", n(byLocalIds) },
                                                                  { "By edits of shared references (RL-0046)", n(byRefs) },
                                                                  { "Would share with C4", n(plan.sharableWithC4) + " (C4 not implemented)" },
+                                                                 { "Fallout4.esm-cell candidates (RL-0047 E)", n(plan.baseGameCellCandidates) + " (" +
+                                                                       n(plan.baseGameCellCandidatesWithoutLocalIds) + " without local-ID records; not yet allowed)" },
                                                                  { "Took ms", elapsed() } });
     }
 
