@@ -18,9 +18,11 @@ The "Known constraint" column lists what is already established from source revi
 | LOOT / libloadorder | untested | unknown | sort a more-than-254 list |
 | FO4Edit (xEdit) | untested | unknown (E4) | open more than 254 plugins |
 | Creation Kit | untested | unknown | load more than 254 masters (expected to fail) |
+| Game versions (RL-0048) | 1.10.163 only | AtlasDiagnostics and every engine address are for 1.10.163 (Old Gen), and the decomp is of that build. The scene's current build is **1.11.240** (Anniversary, August 2026, F4SE 0.7.9). On it the DLL is not supported (other addresses, other F4SE plugin interface). `atlas-inspect loadorder`, `a4plan` and `plugin` read only plugin files and plugins.txt, so they work for any version | the offline A4 dry run on a 1.11.240 load order; an engine port needs its own research |
+| Runtime precombine/previs mods (RL-0048) | untested | Runtime Precombines (Precombines Baker), Batched Runtime Object Combiner (BROC), Precombine And Previs Guardian and Runtime Previs Breaker change precombine/previs handling at runtime. Supported versions unknown (their pages refuse automated reads). Two effects: (1) they may patch functions Atlas fingerprints (a code comparison DIFFER, or an identity mismatch); (2) if precombines are built in memory, the A4 precombine exclusion (decision 3) might be revisited for plugins they cover | code comparison with each installed; then the A4 dry run's candidates with and without them |
 | Original aSWMultiplexer | **do not combine** | hooks quarantined by default since RL-0005; an `ASW_ENABLE_LEGACY_HOOKS=1` build patches unverified addresses (H3/H4) | — |
 
 ## Unsupported / out of scope (current)
 
-- Next Gen runtimes: a separate address database; no claims until verified on that runtime.
+- Next Gen (1.10.984) and Anniversary (1.11.x) runtimes: a separate address database each; no claims until verified on that runtime. The offline tools are version-independent (row above).
 - Any runtime modification: none exists yet.

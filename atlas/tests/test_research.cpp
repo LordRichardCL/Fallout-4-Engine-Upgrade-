@@ -533,6 +533,16 @@ TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharin
     CHECK_EQ(*plan.sharing[0].packedFirst, 0x800u);
     CHECK_EQ(*plan.sharing[3].packedFirst, 0x801u);   // the excluded P3 and P4 take nothing
     CHECK_EQ(plan.registryRecords, 2u);
+
+    // atlas-inspect a4plan prints the same plan offline
+    const auto text = FormatA4Plan(plan);
+    CHECK(text.find("7 full plugins, limit 3 (SIMULATED), usable 3") != std::string::npos);
+    CHECK(text.find("Slot AtlasSlot01.esp at index 02 (would be added); 2 plugins keep their index") != std::string::npos);
+    CHECK(text.find("the save stores 7 of 7 full plugin names today; 3 with C3") != std::string::npos);
+    CHECK(text.find("EXCL") != std::string::npos && text.find("P3.esp") != std::string::npos);
+    CHECK(text.find("Would share 2, excluded 3:") != std::string::npos);
+    CHECK(text.find("local-ID names 2, edits of shared references 1") != std::string::npos);
+    CHECK(text.find("Would share with C4: 5") != std::string::npos);
 }
 
 TEST_CASE("cell scan: a cell without DATA counts as interior (fail closed)")

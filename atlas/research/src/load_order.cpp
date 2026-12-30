@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <istream>
 #include <map>
 
@@ -151,5 +153,47 @@ namespace atlas::research
         if (!p.plugins.empty() && Lower(p.plugins.front().name) != "fallout4.esm")
             p.warnings.push_back("first active plugin is not Fallout4.esm");
         return p;
+    }
+
+    const std::vector<std::string>& ImplicitMasters()
+    {
+        static const std::vector<std::string> kList{ "Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm",
+                                                     "DLCworkshop02.esm", "DLCworkshop03.esm", "DLCNukaWorld.esm",
+                                                     "DLCUltraHighResolution.esm" };
+        return kList;
+    }
+
+    std::vector<std::string> ReadCreationClubList(const std::filesystem::path& cccFile)
+    {
+        std::vector<std::string> names;
+        std::ifstream in(cccFile);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            line = Trim(line);
+            if (!line.empty() && line[0] != '#') names.push_back(line);
+        }
+        return names;
+    }
+
+    std::vector<LoadOrderEntry> WithImplicitMasters(std::vector<LoadOrderEntry> order, const std::filesystem::path& dataDir,
+                                                              const std::vector<std::string>& creationClub)
+    {
+        std::vector<LoadOrderEntry> result;
+        auto already = [&](const std::string& name) {
+            return std::any_of(result.begin(), result.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
+        };
+        auto addEarly = [&](const std::string& name) {
+            std::error_code ec;
+            if (already(name) || !std::filesystem::exists(dataDir / name, ec)) return;
+            // Keep the spelling plugins.txt uses, if it lists the plugin.
+            const auto listed = std::find_if(order.begin(), order.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
+            result.push_back({ listed != order.end() ? listed->name : name, true });
+        };
+        for (const auto& name : ImplicitMasters()) addEarly(name);
+        for (const auto& name : creationClub) addEarly(name);
+        for (const auto& e : order)
+            if (!already(e.name)) result.push_back(e);
+        return result;
     }
 }

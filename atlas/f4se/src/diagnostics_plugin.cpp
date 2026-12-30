@@ -169,48 +169,6 @@ namespace atlas::f4se
         return type < std::size(kNames) ? kNames[type] : "Unknown";
     }
 
-    const std::vector<std::string>& ImplicitMasters()
-    {
-        static const std::vector<std::string> kList{ "Fallout4.esm", "DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm",
-                                                     "DLCworkshop02.esm", "DLCworkshop03.esm", "DLCNukaWorld.esm",
-                                                     "DLCUltraHighResolution.esm" };
-        return kList;
-    }
-
-    std::vector<std::string> ReadCreationClubList(const std::filesystem::path& cccFile)
-    {
-        std::vector<std::string> names;
-        std::ifstream in(cccFile);
-        std::string line;
-        while (std::getline(in, line))
-        {
-            line = Trim(line);
-            if (!line.empty() && line[0] != '#') names.push_back(line);
-        }
-        return names;
-    }
-
-    std::vector<research::LoadOrderEntry> WithImplicitMasters(std::vector<research::LoadOrderEntry> order, const std::filesystem::path& dataDir,
-                                                              const std::vector<std::string>& creationClub)
-    {
-        std::vector<research::LoadOrderEntry> result;
-        auto already = [&](const std::string& name) {
-            return std::any_of(result.begin(), result.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
-        };
-        auto addEarly = [&](const std::string& name) {
-            std::error_code ec;
-            if (already(name) || !std::filesystem::exists(dataDir / name, ec)) return;
-            // Keep the spelling plugins.txt uses, if it lists the plugin.
-            const auto listed = std::find_if(order.begin(), order.end(), [&](const auto& e) { return Lower(e.name) == Lower(name); });
-            result.push_back({ listed != order.end() ? listed->name : name, true });
-        };
-        for (const auto& name : ImplicitMasters()) addEarly(name);
-        for (const auto& name : creationClub) addEarly(name);
-        for (const auto& e : order)
-            if (!already(e.name)) result.push_back(e);
-        return result;
-    }
-
     DiagnosticsPlugin::DiagnosticsPlugin(std::vector<std::shared_ptr<diagnostics::Sink>> sinks)
         : m_log(std::make_unique<diagnostics::Diagnostics>(PluginSettings::DefaultDiagnostics())), m_sinks(std::move(sinks))
     {
@@ -705,11 +663,11 @@ namespace atlas::f4se
         if (!m_settings.creationClubFile.empty())
         {
             std::error_code ec;
-            if (std::filesystem::exists(m_settings.creationClubFile, ec)) creationClub = ReadCreationClubList(m_settings.creationClubFile);
+            if (std::filesystem::exists(m_settings.creationClubFile, ec)) creationClub = research::ReadCreationClubList(m_settings.creationClubFile);
             m_log->Emit(Channel::PluginIndexing, "Creation Club list", { { "File", m_settings.creationClubFile.string() },
                                                                        { "Entries", std::to_string(creationClub.size()) } });
         }
-        const auto order = WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
+        const auto order = research::WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
         const auto comparison = pluginmanager::Compare(research::ProjectLoadOrder(order, m_settings.dataDirectory), observed);
         for (const auto& line : comparison.lines)
             if (!line.match)
@@ -997,6 +955,17 @@ namespace atlas::f4se
             }
         }
         m_log->Emit(Channel::Runtime, "Code comparison done", { { "Fingerprinted", std::to_string(ok) + " of " + std::to_string(targets.size()) } });
+
+        // Identity: the decomp's own fingerprints of the plain 1.10.163 code, checked in this game (no GOG file needed).
+        const auto identity = CheckCodeIdentity(*m_host.memory, m_host.imageBase, image, DecompImageProbes());
+        const bool plain = identity.matched >= kDecompImageProbesNeeded;
+        m_log->Emit(Channel::Runtime, "Code identity check (f4_decomp image_check)", {
+            { "Matched", std::to_string(identity.matched) + " of " + std::to_string(identity.total) },
+            { "Needed", std::to_string(kDecompImageProbesNeeded) },
+            { "Result", plain ? "the running code is the plain 1.10.163 code the decomp describes"
+                              : "NOT the code the decomp describes (another build, or patched by other mods)" } });
+        for (const auto& m : identity.mismatches)
+            m_log->Emit(Channel::Runtime, "Code identity mismatch", { { "Detail", m } });
     }
 
     void DiagnosticsPlugin::RunA4DryRun()
@@ -1023,8 +992,8 @@ namespace atlas::f4se
         std::vector<std::string> creationClub;
         std::error_code ec;
         if (!m_settings.creationClubFile.empty() && std::filesystem::exists(m_settings.creationClubFile, ec))
-            creationClub = ReadCreationClubList(m_settings.creationClubFile);
-        const auto order = WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
+            creationClub = research::ReadCreationClubList(m_settings.creationClubFile);
+        const auto order = research::WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
         const auto projection = research::ProjectLoadOrder(order, m_settings.dataDirectory);
 
         research::A4PlanOptions options;

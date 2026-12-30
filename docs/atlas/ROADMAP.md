@@ -10,9 +10,15 @@ Each stage has an exit gate. Nothing proceeds on hope: a stage that cannot meet 
 | **A1 Executable research** | Phase 1 answers (§R below), driven by FERS on 1.10.163 | each §R question answered with evidence, or marked "unknown" with what was tried; FN-0001 reaches `located` | **in progress**: the file analysis of the Steam exe is unusable (SteamStub, RL-0011); the in-game probe and lookup test replace it. FN-0001 is **verified** (RL-0016); FN-0002 is located |
 | **A2 Passive diagnostics** | F4SE plugin `AtlasDiagnostics.dll`: runtime detection, read-only dump of the file arrays and indices, comparison with `atlas-inspect loadorder` | runs on a disposable install without changing gameplay or saves; predicted vs observed indices match, or the differences are explained | **criterion met** (RL-0015): the loaded-file observation and the load-order prediction agree on all 951 plugins of a real 218 + 733 load order on 1.10.163 Steam |
 | **A3 Traced diagnostics** | lookup/translation tracing via hooks on `verified` addresses only | each hook verified (§TESTING 3); no crashes across the test protocol; switchable per channel | **done (RL-0019)**: stable in every hook-on run; measured cost 0.03 % of a save load: read-only tracing hook on `TESForm::LookupByID` (`PROPOSAL_A3_LOOKUP_TRACING.md`, approved; 0.10.0; TESTING §4.4) |
-| **A4 Identity model** | Phase 3 design document: translation layer vs widening, with every boundary from `BOTTLENECKS.md` addressed | design reviewed with evidence for every boundary | **draft started** (`DESIGN_A4_IDENTITY_MODEL.md`): W rejected, T1 index sharing as the candidate, X (no engine change) as the fallback; 6 research gates open |
+| **A4 Identity model** | Phase 3 design document: translation layer vs widening, with every boundary from `BOTTLENECKS.md` addressed | design reviewed with evidence for every boundary | **design chosen (T1 index sharing), stage 0 done:** read-only dry run in game (0.10.14+) and offline (`atlas-inspect a4plan`, 0.10.24). Gates: G1 not a blocker (RL-0043), G2 passed in the source, G3 audited with C4 or exclusions (RL-0046), G4 estimated, G5 and the C1–C3 hook sites proposed with bytes pending (RL-0047). Next: the bytes from a code comparison run, then the stage-1 hook-site review |
 | **A5 Proof of concept** | 255+ full plugins (target 257, i.e. 3 beyond the documented 254) on a disposable install | Atlas spec §8 success criteria, incrementally | after A4 is approved |
 | **A6 Compatibility** | `COMPATIBILITY.md` matrix filled by testing | no claim without a test | ongoing from A5 |
+
+## Keeping pace (RL-0048)
+
+- **The decomp moves daily.** `atlas/tools/w-source-census/decomp_sync.py` checks every address Atlas cites against a newer f4_decomp commit: names, name sources, and function starts. Run it whenever the decomp has moved, before relying on a name.
+- **The game moved on:** the scene's current build is 1.11.240 (F4SE 0.7.9). Atlas stays on 1.10.163, where the evidence is. The offline tools work for any version. Porting the engine side is a separate decision (it needs its own addresses, and there is no decomp of that build).
+- **Runtime precombine tools exist** (RL-0048). They are tracked in `COMPATIBILITY.md`, as they bear on decision 3.
 
 ## FERS re-plan (executable-analysis side of Atlas.Research)
 

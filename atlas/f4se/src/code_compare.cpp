@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <optional>
 #include <sstream>
 
 namespace atlas::f4se
@@ -123,8 +124,14 @@ namespace atlas::f4se
         const auto* section = image.SectionOf(target.rva);
         if (!section || !section->Executable()) { r.problem = "RVA is not in an executable section"; return r; }
 
-        const auto f = FindFunction(memory, imageBase, image, target.rva);
-        if (f && f->begin == target.rva && !f->chained && f->end > f->begin)
+        const auto f = target.exact ? std::nullopt : FindFunction(memory, imageBase, image, target.rva);
+        if (target.exact)
+        {
+            r.begin = target.rva;
+            r.end = target.rva + std::min(target.window ? target.window : kDefaultCompareWindow, kMaxCompareBytes);
+            r.source = "exact range";
+        }
+        else if (f && f->begin == target.rva && !f->chained && f->end > f->begin)
         {
             r.begin = f->begin;
             r.end = std::min<std::uint32_t>(f->end, f->begin + kMaxCompareBytes);
@@ -149,6 +156,58 @@ namespace atlas::f4se
         }
         r.sha256 = Sha256Hex(r.bytes);
         r.ok = true;
+        return r;
+    }
+
+    const std::vector<KnownCodeHash>& DecompImageProbes()
+    {
+        // f4_decomp build/image_check.json ("Fallout 4 PC 1.10.163 (plain code)", need 15 of 16).
+        static const std::vector<KnownCodeHash> kProbes{
+            { 0x2B110, 365, "50404adcf0552582a06562cdd0da2fd10fa72c2b37132a0a0ec1dcb35536508a" },
+            { 0x2EBD00, 212, "87967b6b6365b20ddf4db1eae9ef541f92e9c116dafa66fbc723af9d0ed50a33" },
+            { 0x357890, 251, "46a1d6a189f1ac7c9072613fca88e6ec3c1c359f701c0e15f98c1481ffcfd180" },
+            { 0x695B50, 293, "7ef24415d6d8e41832090f0030fa2eea119eec12103427f7dc2aafc87ce4fe5d" },
+            { 0x758C40, 201, "7f25088e42414488ef15b93ee30f638c6687e22a2c1643f278511477e2031087" },
+            { 0x7993C0, 211, "83960d894aeb79edd1c6da59d2c80ed38408823b29f554b5ae117dae3b2affbf" },
+            { 0xC26C40, 548, "7a7308e472aeaeab2728762f510f3bde6ef0f9b86ee67b43c6960aabc1728a77" },
+            { 0xE495D0, 430, "e7aea4c0f1b83de7924a49b54c5de5bb80e29073f037b388f5998d532e98cc9c" },
+            { 0xEE3230, 216, "a05b3489e16306f22a107eb7b5d087e081c5b1c6d1bc9cfd6dc5eed9795e752a" },
+            { 0xEF6620, 405, "2c8e747f6375b88ea2e294737486651a7e3ad7ee56d5c483f8c7c31feea90775" },
+            { 0xF5BE50, 271, "1c2300aa9370702b0f10a38626daac17406317491a210a34c00ff496c5e52bd1" },
+            { 0x1635860, 273, "d6bc4385c07278fd95754e7922505993736e6f312b463c6e1e539c7396e09d5c" },
+            { 0x1A7AA50, 256, "13cb5bff74a3381189e38fc64d0b985a37e65b84a5007f02530f8ebcb99914b8" },
+            { 0x22441E0, 282, "f87c03863d44257a99df48405b9e287d5af2c42a8236498886c7987c05a2581c" },
+            { 0x28EA3D0, 228, "201ea97b84263528ed5c6b36186dc058dc6b9ca376b8bc01a788266e2da03194" },
+            { 0x2968210, 346, "1eead20a966a4216b7fa642067b390ff33974861facf985e4183a279610b4bf9" },
+        };
+        return kProbes;
+    }
+
+    CodeIdentity CheckCodeIdentity(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
+                                   const ImageInfo& image, const std::vector<KnownCodeHash>& known)
+    {
+        CodeIdentity r;
+        r.total = known.size();
+        for (const auto& k : known)
+        {
+            char rva[16];
+            std::snprintf(rva, sizeof rva, "0x%08X", k.rva);
+            CodeTarget t;
+            t.rva = k.rva;
+            t.window = k.size;
+            t.exact = true;
+            const auto fp = FingerprintCode(memory, imageBase, image, t);
+            if (!fp.ok || fp.bytes.size() != k.size)
+            {
+                r.mismatches.push_back(std::string(rva) + ": unreadable" + (fp.problem.empty() ? "" : " (" + fp.problem + ")"));
+                continue;
+            }
+            ++r.read;
+            std::string expected = k.sha256;
+            std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+            if (fp.sha256 == expected) ++r.matched;
+            else r.mismatches.push_back(std::string(rva) + ": expected " + expected.substr(0, 16) + "…, got " + fp.sha256.substr(0, 16) + "…");
+        }
         return r;
     }
 

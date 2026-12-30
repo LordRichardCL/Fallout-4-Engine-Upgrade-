@@ -127,4 +127,8 @@ namespace atlas::research
 
     /// `projection` from ProjectLoadOrder (load order, with headers). Sharing plugins are read in full from `dataDir`.
     [[nodiscard]] A4Plan PlanIndexSharing(const Projection& projection, const std::filesystem::path& dataDir, const A4PlanOptions& options = {});
+
+    /// The plan as plain text, one table row per sharing plugin (atlas-inspect a4plan). Version-independent: it needs
+    /// only plugins.txt and the Data folder, so it also runs for game versions Atlas's DLL does not support.
+    [[nodiscard]] std::string FormatA4Plan(const A4Plan& plan);
 }

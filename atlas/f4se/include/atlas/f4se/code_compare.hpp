@@ -31,6 +31,7 @@ namespace atlas::f4se
         std::uint32_t rva = 0;
         std::uint32_t window = 0;   ///< bytes to hash when there is no .pdata entry; 0 = kDefaultCompareWindow
         std::string name;           ///< research label, e.g. "local->runtime ID (RL-0025)"
+        bool exact = false;         ///< hash exactly `window` bytes from the RVA, whatever .pdata says
     };
 
     struct CodeFingerprint
@@ -54,6 +55,31 @@ namespace atlas::f4se
 
     [[nodiscard]] CodeFingerprint FingerprintCode(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
                                                   const ImageInfo& image, const CodeTarget& target);
+
+    /// A published fingerprint of a byte range of the plain 1.10.163 code.
+    struct KnownCodeHash
+    {
+        std::uint32_t rva = 0;
+        std::uint32_t size = 0;
+        std::string sha256;   ///< hex, any case
+    };
+
+    /// The f4_decomp project's own image check (`build/image_check.json`, commit 5269ab4 and later): 16 ranges of the
+    /// plain 1.10.163 code with their SHA-256, of which it requires 15 to match. Hashes of game code are facts, not
+    /// the decomp's source. In the running game they confirm, without the GOG file, that the code Atlas reads is the
+    /// code the decomp (and so RL-0044 to RL-0047) describes.
+    [[nodiscard]] const std::vector<KnownCodeHash>& DecompImageProbes();
+    inline constexpr std::size_t kDecompImageProbesNeeded = 15;
+
+    struct CodeIdentity
+    {
+        std::size_t total = 0, read = 0, matched = 0;
+        std::vector<std::string> mismatches;   ///< "0x0002B110: expected …, got …" or "…: unreadable"
+    };
+
+    /// Hashes each known range in the running image and compares it with the published hash. Read-only.
+    [[nodiscard]] CodeIdentity CheckCodeIdentity(const pluginmanager::MemoryReader& memory, std::uint64_t imageBase,
+                                                 const ImageInfo& image, const std::vector<KnownCodeHash>& known);
 
     /// SHA-256 as uppercase hex (FIPS 180-4). Portable, so the log and the PowerShell script agree.
     [[nodiscard]] std::string Sha256Hex(std::span<const std::uint8_t> data);

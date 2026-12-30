@@ -3,6 +3,7 @@
 #include "atlas/pluginmanager/observer.hpp"
 #include "atlas_test.hpp"
 
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -1265,6 +1266,43 @@ TEST_CASE("code comparison: SHA-256 test vectors")
              std::string("248D6A61D20638B8E5C026930C3E6039A33CE45964FF2167F6ECEDD419DB06C1"));
     CHECK_EQ(hex("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"),
              std::string("CF5B16A778AF8380036CE59E7B0492370B249B11E8F07A51AFAC45037AFEE9D1"));
+}
+
+TEST_CASE("code identity: exact ranges are hashed and compared with published hashes, in any case")
+{
+    FakeMemory m;
+    PutImage(m);
+    std::vector<std::uint8_t> code(0x400);
+    for (std::size_t i = 0; i < code.size(); ++i) code[i] = static_cast<std::uint8_t>(i * 7);
+    m.PutBytes(kBase + 0x2000, code.data(), code.size());
+    const auto image = f4se::ReadImage(m, kBase);
+
+    // An exact range ignores the .pdata entry that starts at 0x2000.
+    f4se::CodeTarget exact;
+    exact.rva = 0x2000;
+    exact.window = 0x20;
+    exact.exact = true;
+    const auto fp = f4se::FingerprintCode(m, kBase, image, exact);
+    CHECK(fp.ok);
+    CHECK_EQ(fp.source, std::string("exact range"));
+    CHECK_EQ(fp.end, 0x2020u);
+
+    std::string lower = f4se::Sha256Hex(std::span<const std::uint8_t>(code.data(), 0x20));
+    for (auto& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const std::vector<f4se::KnownCodeHash> known{ { 0x2000, 0x20, lower },
+                                                  { 0x2020, 0x10, std::string(64, '0') },   // wrong hash
+                                                  { 0x9000, 0x10, std::string(64, '0') } };  // not readable
+    const auto r = f4se::CheckCodeIdentity(m, kBase, image, known);
+    CHECK_EQ(r.total, 3u);
+    CHECK_EQ(r.read, 2u);
+    CHECK_EQ(r.matched, 1u);
+    CHECK_EQ(r.mismatches.size(), 2u);
+    if (r.mismatches.size() != 2) return;
+    CHECK(r.mismatches[0].find("0x00002020: expected 0000") != std::string::npos);
+    CHECK(r.mismatches[1].find("0x00009000: unreadable") != std::string::npos);
+
+    CHECK_EQ(f4se::DecompImageProbes().size(), 16u);
+    CHECK_EQ(f4se::kDecompImageProbesNeeded, 15u);
 }
 
 TEST_CASE("code comparison: range rule and parsing")

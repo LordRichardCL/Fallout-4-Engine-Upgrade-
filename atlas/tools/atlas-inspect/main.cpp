@@ -4,6 +4,8 @@
 //   atlas-inspect plugin <file.esp|esm|esl>             header, masters, record/override counts, light-range checks
 //   atlas-inspect loadorder <DataDir> <plugins.txt>     project runtime indices; flags capacity and ordering issues
 //                [--all-active]                         treat every line as active (loadorder.txt style)
+//   atlas-inspect a4plan <DataDir> <plugins.txt>        the A4 dry run offline (any game version; nothing written)
+//                [--limit N] [--ccc Fallout4.ccc] [--all-active]
 //   atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]
 //                                                       show what the address policy allows
 //   atlas-inspect version <Fallout4.exe>                read the runtime version from the executable
@@ -16,14 +18,17 @@
 #include "atlas/core/signatures.hpp"
 #include "atlas/core/hook_gate.hpp"
 #include "atlas/formid/formid.hpp"
+#include "atlas/research/a4_plan.hpp"
 #include "atlas/research/load_order.hpp"
 #include "atlas/research/plugin_file.hpp"
 #include "atlas/research/save_scan.hpp"
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -33,6 +38,7 @@ namespace
                   "  atlas-inspect formid <hex>\n"
                   "  atlas-inspect plugin <file>\n"
                   "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
+                  "  atlas-inspect a4plan <DataDir> <plugins.txt> [--limit N] [--ccc Fallout4.ccc] [--all-active]\n"
                   "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]\n"
                   "  atlas-inspect version <Fallout4.exe>\n"
                   "  atlas-inspect savescan <copy of a .fos save>\n"
@@ -101,6 +107,31 @@ namespace
                     p.lightPlugins, atlas::formid::kLightPluginCapacity, p.lightOverCapacity);
         for (const auto& w : p.warnings) std::printf("WARNING: %s\n", w.c_str());
         std::puts("\nModel: documented assignment rules (F4SE 0.6.23, CommonLibF4, libloadorder); matched the engine on one 1.10.163 Steam load order (951/951, RL-0015).");
+        return 0;
+    }
+
+    int CmdA4Plan(int argc, char** argv)
+    {
+        const std::filesystem::path dataDir = argv[2];
+        std::ifstream list(argv[3]);
+        if (!list) { std::printf("cannot open %s\n", argv[3]); return 1; }
+        atlas::research::A4PlanOptions options;
+        std::filesystem::path ccc = dataDir.parent_path() / "Fallout4.ccc";
+        bool allActive = false;
+        for (int i = 4; i < argc; ++i)
+        {
+            const std::string a = argv[i];
+            if (a == "--limit" && i + 1 < argc) options.fullLimit = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+            else if (a == "--ccc" && i + 1 < argc) ccc = argv[++i];
+            else if (a == "--all-active") allActive = true;
+            else { std::printf("unknown option %s\n", a.c_str()); return Usage(); }
+        }
+        std::error_code ec;
+        const auto creationClub = std::filesystem::exists(ccc, ec) ? atlas::research::ReadCreationClubList(ccc) : std::vector<std::string>{};
+        const auto order = atlas::research::WithImplicitMasters(atlas::research::ParseLoadOrder(list, !allActive), dataDir, creationClub);
+        const auto plan = atlas::research::PlanIndexSharing(atlas::research::ProjectLoadOrder(order, dataDir), dataDir, options);
+        std::printf("Creation Club list: %s (%zu entries)\n", ccc.string().c_str(), creationClub.size());
+        std::fputs(atlas::research::FormatA4Plan(plan).c_str(), stdout);
         return 0;
     }
 
@@ -232,6 +263,7 @@ int main(int argc, char** argv)
     if (cmd == "plugin") return CmdPlugin(argv[2]);
     if (cmd == "version") return CmdVersion(argv[2]);
     if (cmd == "savescan") return CmdSaveScan(argv[2]);
+    if (cmd == "a4plan" && argc >= 4) return CmdA4Plan(argc, argv);
     if (cmd == "loadorder" && argc >= 4) return CmdLoadOrder(argv[2], argv[3], argc >= 5 && std::string(argv[4]) == "--all-active");
     if (cmd == "hookgate" && argc >= 6) return CmdHookGate(argv[2], argv[3], argv[4], argv[5], argc >= 7 ? argv[6] : nullptr);
     if (cmd == "signature" && argc >= 5) return CmdSignature(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);

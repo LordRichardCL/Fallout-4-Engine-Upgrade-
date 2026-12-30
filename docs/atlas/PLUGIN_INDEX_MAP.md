@@ -4,7 +4,7 @@
 
 **Sources:**
 - FERS on the GOG exe (RL-0025 to RL-0041);
-- the byte-matched f4_decomp source (RL-0044 to RL-0047), searched in full by pattern (`atlas/tools/w-source-census/`), with callers from its reference tables (`callers.py`).
+- the byte-matched f4_decomp source (RL-0044 to RL-0047), searched in full by pattern (`atlas/tools/w-source-census/`), with callers from its reference tables (`callers.py`). `decomp_sync.py` re-checks every address here against newer decomp commits (RL-0048: all still hold at `cd27b1b`).
 
 **Limits:**
 - calls through pointers and vtables are not in the caller lists;

@@ -1,6 +1,7 @@
 #include "atlas/research/a4_plan.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <map>
 
@@ -223,5 +224,53 @@ namespace atlas::research
         }
         if (!plan.registryFits) plan.warnings.push_back("the sharing plugins' new records do not fit one slot's 24-bit space");
         return plan;
+    }
+
+    std::string FormatA4Plan(const A4Plan& plan)
+    {
+        std::string out;
+        char line[512];
+        const auto add = [&](const char* fmt, auto... args) {
+            std::snprintf(line, sizeof line, fmt, args...);
+            out += line;
+        };
+        add("A4 dry run (offline, read-only): %u full plugins, limit %u (%s), usable %u\n", plan.fullPlugins, plan.limit,
+            plan.simulated ? "SIMULATED" : "real", plan.usable);
+        for (const auto& w : plan.warnings) add("WARNING: %s\n", w.c_str());
+        if (!plan.needed)
+        {
+            add("Sharing not needed: %u full indices free.\n", plan.usable - plan.fullPlugins);
+            return out;
+        }
+        add("Slot %s at index %02X (%s); %u plugins keep their index\n", plan.slotPlugin.c_str(), *plan.slotIndex,
+            plan.slotInstalled ? "installed" : "would be added", plan.keep);
+        add("Save plugin list (C3): the save stores %u of %u full plugin names today; %u with C3\n\n", plan.savedFullCountToday,
+            plan.fullPlugins, plan.savedFullCountWithC3);
+        add("%-4s %-5s %-7s %6s %6s %5s %5s %5s %5s  %s\n", "pos", "today", "status", "new", "ovr", "NPC_", "INFO", "SCOL", "int", "plugin");
+        std::uint32_t counts[7] = {};
+        for (const auto& s : plan.sharing)
+        {
+            ++counts[static_cast<int>(s.exclusion)];
+            const auto& l = s.localIdNamed;
+            add("%-4u %-5.2X %-7s %6llu %6llu %5llu %5llu %5llu %5llu  %s\n", s.position, s.indexToday, s.excluded ? "EXCL" : "share",
+                static_cast<unsigned long long>(s.newRecords), static_cast<unsigned long long>(s.overrideRecords),
+                static_cast<unsigned long long>(l.npcs), static_cast<unsigned long long>(l.dialogue),
+                static_cast<unsigned long long>(l.staticCollections), static_cast<unsigned long long>(l.interiorCells), s.name.c_str());
+            if (s.excluded) add("                 %s\n", s.exclusionReason.c_str());
+            if (s.baseGameCellCandidate) out += "                 candidate (RL-0047 E): precombines only in Fallout4.esm cells\n";
+        }
+        const auto excluded = plan.sharing.size() - counts[0];
+        add("\nWould share %zu, excluded %zu: precombines in new cells %u, in override cells only %u, unreadable cells %u, "
+            "unreadable file %u, local-ID names %u, edits of shared references %u\n",
+            plan.sharing.size() - excluded, excluded, counts[static_cast<int>(A4Exclusion::NewCellPrecombines)],
+            counts[static_cast<int>(A4Exclusion::OverrideCellPrecombines)], counts[static_cast<int>(A4Exclusion::UnreadableCells)],
+            counts[static_cast<int>(A4Exclusion::Unreadable)], counts[static_cast<int>(A4Exclusion::LocalIdNames)],
+            counts[static_cast<int>(A4Exclusion::SharedReferenceOverrides)]);
+        add("Would share with C4: %u (C4 not implemented). Fallout4.esm-cell candidates: %u (%u without local-ID records)\n",
+            plan.sharableWithC4, plan.baseGameCellCandidates, plan.baseGameCellCandidatesWithoutLocalIds);
+        add("Registry: %llu records, capacity %llu, fits %s. Nothing is hooked, changed or written.\n",
+            static_cast<unsigned long long>(plan.registryRecords), static_cast<unsigned long long>(plan.registryCapacity),
+            plan.registryFits ? "yes" : "NO");
+        return out;
     }
 }

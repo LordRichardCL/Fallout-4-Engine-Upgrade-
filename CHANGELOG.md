@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.24: Keeping pace with the decomp and the scene (RL-0048)
+- **Code identity check (`bCompareCode=1`):** the game's code is now checked against the f4_decomp project's own 16 published hashes of the 1.10.163 code. New line `Code identity check (f4_decomp image_check)`:
+  - 15 or more matches: the running code is the code our research describes. No GOG file is needed for this;
+  - fewer: each mismatch is logged. It means another build, or a mod that patched that code.
+- **New offline command `atlas-inspect a4plan <Data> <plugins.txt> [--limit N]`:** the A4 dry run without starting the game. It reads only plugin files, so it works for any game version, including 1.11.240.
+- **New tool `decomp_sync.py`:** checks every address Atlas cites against a newer decomp commit. After the decomp's latest 72 commits, all 94 citations still hold (RL-0048).
+- **Docs:**
+  - COMPATIBILITY.md: the 1.11.240 build, and the new runtime precombine/previs mods;
+  - ROADMAP.md: a "Keeping pace" section;
+  - RL-0048, with the scene review and the decision on 1.11.240.
+- New tests: the identity check (match, mismatch, unreadable), and the offline plan's text.
+
 ## 0.10.23: Test summary log, and two more A4 dry-run measures
 - **New `AtlasDiagnostics.summary.log`** next to the full log. It holds only the lines a test report needs: the version and executable, plugin limits, the prediction, File list (G1), every `A4 …` and `Code …` line, warnings, errors and refusals. Send this one instead of filtering the full log. The previous run's copy is kept as `.summary.previous.log`. See TESTING.md §4.5.
 - **A4 dry run:**

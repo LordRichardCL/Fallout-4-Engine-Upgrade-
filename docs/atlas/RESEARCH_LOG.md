@@ -1591,3 +1591,67 @@ Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated text
   - `A4 dry run done` gives the number of candidates, and how many of them also have no local-ID records. Those would share if the candidate is proven in game.
 - **New line `A4 save plugin list (C3, RL-0047)`:** the 8-bit count the save writes today (`full plugins & 0xFF`), and `keep + 1` with C3.
 - Nothing else changed: the exclusions, the packing and the registry are as in 0.10.21.
+
+## 2026-12-30 · RL-0048 · Review: keeping pace with the decomp and the scene
+
+**Why:** the decomp is renamed by many people every day, and the modding scene has moved to a new game build. This entry checks that our evidence still holds, and records what changed around us.
+
+### A. The decomp moved 72 commits; our citations still hold (CONFIRMED)
+- **New tool:** `atlas/tools/w-source-census/decomp_sync.py <atlas repo> <old clone> <new clone>`.
+  - It collects every RVA Atlas cites: the address database, the code comparison's default list, the map and the A4 proposal.
+  - For each RVA it compares the old and new commit: the function's name, its name source (`// src:`), and whether it is still a function start.
+  - It prints names and addresses only, never decomp code.
+- **Run:** pin `5269ab4` against `cd27b1b` (2026-12-30), 94 cited RVAs:
+  - 91 unchanged in name and source;
+  - none renamed;
+  - 3 not function starts, all as expected:
+    - `0x3C2F30` and `0x3C2F90`, the Multiplexer's rejected `LookupModByName` and `LookupByID`. In the decomp they fall inside unrelated functions: `TESObjectCELL::ActivateAllSubmergedReferencesIslands` (`0x3C2DA0`, +0x190) and `FUN_1403c2f70` (+0x20). That is independent support for RL-0005's rejection;
+    - `0x58D36C8`, a global (the form map), not a function.
+- **New pin:** `cd27b1b2ed6682f63bcf45d86d1a9aa11750cd2b`. Re-run the tool whenever the decomp has moved, before relying on one of its names.
+
+### B. A code identity check that needs no GOG file
+- The decomp publishes its own check of the plain 1.10.163 code (`build/image_check.json`): 16 byte ranges with SHA-256 hashes, of which 15 must match.
+- With `bCompareCode=1`, AtlasDiagnostics now hashes the same 16 ranges in the running game. It logs `Code identity check (f4_decomp image_check)` with `Matched N of 16`.
+  - 15 or more: the running code is the code the decomp, and so RL-0044 to RL-0047, describes.
+  - Otherwise each mismatch is logged. Causes: another build, or a mod that patched that code.
+- This replaces the GOG comparison for the question "is this the code we studied?". The GOG comparison is still needed for the per-function bytes of the hook sites.
+- **Status:** UNVERIFIED until the next in-game log.
+
+### C. The A4 dry run works offline and for any game version
+- `atlas-inspect a4plan <Data> <plugins.txt> [--limit N] [--ccc Fallout4.ccc]` runs the same plan as the in-game dry run.
+- It reads only plugin files and plugins.txt, so it needs neither the game nor 1.10.163.
+- The helpers that put the implicit masters and Creation Club plugins first moved into Atlas.Research, so both use the same load-order model.
+
+### D. The scene (web search, 2026-12-30; sources below)
+- **Current build: 1.11.240** (Anniversary, August 2026), with F4SE 0.7.9, and Address Library for 1.11.240 since 2026-08-21. Many new mods support only that build.
+- **No mod found that raises the 254 full-plugin limit.** ESL flagging and merging remain the community's answer, so A4's goal is still open.
+- **Runtime precombine/previs tools now exist:**
+  - Runtime Precombines (Precombines Baker), tested on 1.11.240;
+  - Batched Runtime Object Combiner (BROC), which combines objects in memory;
+  - Precombine And Previs Guardian F4SE;
+  - Runtime Previs Breaker.
+  - Their pages refuse automated reads, so how they work and which builds they support is UNKNOWN.
+  - Two effects on Atlas:
+    - they may patch functions we fingerprint;
+    - if precombines are built in memory, decision 3's precombine exclusion might be relaxed for plugins they cover. That needs a test, not an assumption.
+- **Belief, UNVERIFIED:** F4SE 0.7.x loads only plugins that export `F4SEPlugin_Version`. Our DLL exports only `F4SEPlugin_Query` and `F4SEPlugin_Load`, so it would not load on 1.11.240. This does not matter for 1.10.163, which uses F4SE 0.6.23.
+
+### E. Decision for the user
+Atlas's evidence (the decomp, the GOG analysis, the 951-plugin match) is all for 1.10.163. A port to 1.11.240 would need:
+- its own address database (rule: one per version);
+- its own verification, with no decomp of that build;
+- the `F4SEPlugin_Version` export.
+
+The offline tools already work there. Whether to start that port is the user's decision, not a research result.
+
+**Sources:**
+- https://www.nexusmods.com/fallout4/articles/6251
+- https://steamcommunity.com/app/377160/discussions/0/3195868146177980162/?l=english
+- https://www.nexusmods.com/fallout4/mods/111987
+- https://www.nexusmods.com/fallout4/mods/109796
+- https://www.nexusmods.com/fallout4/mods/107272
+- https://www.nexusmods.com/fallout4/mods/112003
+- https://www.nexusmods.com/fallout4/mods/46403
+- https://github.com/ianpatt/f4se/releases
+- https://modlag.com/fallout4
+- https://en.univers-simu.com/news/fallout-4-update-aout-2026-mods-f4se-126359/

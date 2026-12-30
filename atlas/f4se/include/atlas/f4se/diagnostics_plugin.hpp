@@ -128,19 +128,10 @@ namespace atlas::f4se
     [[nodiscard]] core::RuntimeVersion DecodeRuntime(UInt32 packed) noexcept;
     [[nodiscard]] const char* MessageName(UInt32 type) noexcept;
 
-    /// Plugins Fallout 4 loads without listing them in plugins.txt, in load order. DOCUMENTED model
-    /// (libloadorder / LOOT); the in-engine observation is what decides.
-    [[nodiscard]] const std::vector<std::string>& ImplicitMasters();
-
-    /// Creation Club plugins listed in Fallout4.ccc (game root), in file order. Blank lines and '#' comments are ignored.
-    [[nodiscard]] std::vector<std::string> ReadCreationClubList(const std::filesystem::path& cccFile);
-
-    /// Early loaders first, then the rest of `order`. DOCUMENTED model (libloadorder): the implicit masters and the
-    /// Creation Club plugins listed in Fallout4.ccc are always active and load first, in that order, if their file
-    /// exists in `dataDir`; a plugins.txt line naming one of them does not move it. The engine observation decides.
-    [[nodiscard]] std::vector<research::LoadOrderEntry> WithImplicitMasters(std::vector<research::LoadOrderEntry> order,
-                                                                            const std::filesystem::path& dataDir,
-                                                                            const std::vector<std::string>& creationClub = {});
+    // The load-order helpers live in Atlas.Research since 0.10.24, so atlas-inspect uses the same model.
+    using research::ImplicitMasters;
+    using research::ReadCreationClubList;
+    using research::WithImplicitMasters;
 
     class DiagnosticsPlugin
     {
