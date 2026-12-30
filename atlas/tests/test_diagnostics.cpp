@@ -94,11 +94,13 @@ TEST_CASE("the summary sink keeps the test-report lines and drops the per-plugin
     d.Emit(Channel::PluginIndexing, "WARNING: full plugin at index FD: X.esp");
     d.Emit(Channel::Runtime, "Lookup trace thread", { { "Id", "1" } });
     d.Emit(Channel::Runtime, "Internal error; step skipped", { { "Step", "A4 dry run" } });
-    CHECK_EQ(all->Lines().size(), static_cast<std::size_t>(6));
+    d.Emit(Channel::Runtime, "Code identity check (f4_decomp image_check)", { { "Matched", "16 of 16" } });
+    CHECK_EQ(all->Lines().size(), static_cast<std::size_t>(7));
     const auto lines = kept->Lines();
-    CHECK_EQ(lines.size(), static_cast<std::size_t>(4));
-    CHECK(lines.size() == 4 && lines[0].find("A4 dry run done") != std::string::npos);
-    CHECK(lines.size() == 4 && lines[1].find("Code fingerprint bytes") != std::string::npos);
-    CHECK(lines.size() == 4 && lines[2].find("WARNING") != std::string::npos);
-    CHECK(lines.size() == 4 && lines[3].find("Internal error") != std::string::npos);
+    CHECK_EQ(lines.size(), static_cast<std::size_t>(5));
+    CHECK(lines.size() == 5 && lines[0].find("A4 dry run done") != std::string::npos);
+    CHECK(lines.size() == 5 && lines[1].find("Code fingerprint bytes") != std::string::npos);
+    CHECK(lines.size() == 5 && lines[2].find("WARNING") != std::string::npos);
+    CHECK(lines.size() == 5 && lines[3].find("Internal error") != std::string::npos);
+    CHECK(lines.size() == 5 && lines[4].find("Code identity check") != std::string::npos);
 }

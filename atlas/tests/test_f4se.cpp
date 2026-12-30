@@ -1375,6 +1375,9 @@ TEST_CASE("code comparison: off by default; on, it logs fingerprints and bytes w
     CHECK(Contains(on.lines, "Code fingerprint bytes | RVA: 0x00002000 | At: 0x000023E0 | Bytes: 90 90"));
     CHECK(Contains(on.lines, "Code fingerprint | RVA: 0x00009000 | Problem: code unreadable"));
     CHECK(Contains(on.lines, "Code comparison done | Fingerprinted: 1 of 2"));
+    // The decomp's ranges are not in this small fake image: none match, each is listed, and the result says so.
+    CHECK(Contains(on.lines, "Code identity check (f4_decomp image_check) | Matched: 0 of 16 | Needed: 15 | Result: NOT the code the decomp describes"));
+    CHECK(Contains(on.lines, "Code identity mismatch | Detail: 0x0002B110: unreadable"));
     CHECK_EQ(on.observations, 0);   // documented address: still no engine read
 }
 
