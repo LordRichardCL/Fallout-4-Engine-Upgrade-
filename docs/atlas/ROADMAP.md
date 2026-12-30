@@ -17,7 +17,7 @@ Each stage has an exit gate. Nothing proceeds on hope: a stage that cannot meet 
 ## Keeping pace (RL-0048)
 
 - **The decomp moves daily.** `atlas/tools/w-source-census/decomp_sync.py` checks every address Atlas cites against a newer f4_decomp commit: names, name sources, and function starts. Run it whenever the decomp has moved, before relying on a name.
-- **The game moved on:** the scene's current build is 1.11.240 (F4SE 0.7.9). Atlas stays on 1.10.163, where the evidence is. The offline tools work for any version. Porting the engine side is a separate decision (it needs its own addresses, and there is no decomp of that build).
+- **The game moved on:** the scene's current build is 1.11.240 (F4SE 0.7.9). **Decided (2026-12-30): Atlas targets 1.10.163 only.** That is the build it is made for, and where the evidence is. No 1.11.240 port is planned. The offline tools work for any version.
 - **Runtime precombine tools exist** (RL-0048). They are tracked in `COMPATIBILITY.md`, as they bear on decision 3.
 
 ## FERS re-plan (executable-analysis side of Atlas.Research)

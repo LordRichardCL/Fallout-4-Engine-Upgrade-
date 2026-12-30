@@ -1644,6 +1644,8 @@ Atlas's evidence (the decomp, the GOG analysis, the 951-plugin match) is all for
 
 The offline tools already work there. Whether to start that port is the user's decision, not a research result.
 
+**Decided (user, 2026-12-30): Atlas stays on 1.10.163.** That is the build it is being made for. No 1.11.240 research or address database is planned. The offline tools stay version-independent, as they are today.
+
 **Sources:**
 - https://www.nexusmods.com/fallout4/articles/6251
 - https://steamcommunity.com/app/377160/discussions/0/3195868146177980162/?l=english
