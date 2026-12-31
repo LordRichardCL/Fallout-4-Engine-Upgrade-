@@ -390,7 +390,7 @@ TEST_CASE("A4 dry run: under the limit nothing would share")
     CHECK(plan.sharing.empty());
 }
 
-TEST_CASE("A4 dry run: 257 full plugins, slot at FC (FD left unused), five share, registry packed from 0x800, precombines excluded")
+TEST_CASE("A4 dry run: 257 full plugins, slot at FC (FD left unused), five share, a record keeps its ID when it is free, precombines excluded")
 {
     const auto dir = kTmp / "a4over";
     auto order = FullOrder(dir, 256, [](int i) {
@@ -424,22 +424,27 @@ TEST_CASE("A4 dry run: 257 full plugins, slot at FC (FD left unused), five share
     CHECK(!plan.sharing[0].excluded);
     CHECK_EQ(plan.sharing[0].newRecords, 2u);
     CHECK_EQ(plan.sharing[0].overrideRecords, 1u);
+    // P252 is first, so both its IDs are free; P253 and P255 use the same two and move to the top of the slot.
+    CHECK_EQ(plan.sharing[0].idsKept, 2u);
     REQUIRE_EQ(plan.sharing[0].sample.size(), 2u);
     CHECK_EQ(plan.sharing[0].sample[0].fileLocal, 0x805u);   // sorted by file-local ID
-    CHECK_EQ(plan.sharing[0].sample[0].packed, 0x800u);
-    CHECK_EQ(plan.sharing[0].sample[1].packed, 0x801u);
-    CHECK_EQ(*plan.sharing[1].packedFirst, 0x802u);
+    CHECK_EQ(plan.sharing[0].sample[0].packed, 0x805u);
+    CHECK_EQ(plan.sharing[1].idsMoved, 2u);
+    REQUIRE_EQ(plan.sharing[1].sample.size(), 2u);
+    CHECK_EQ(plan.sharing[1].sample[1].fileLocal, 0x810u);
+    CHECK_EQ(plan.sharing[1].sample[1].packed, 0xFFFFFEu);
 
     CHECK(plan.sharing[2].excluded);
     CHECK_EQ(plan.sharing[2].newCells.precombine, 1u);
     CHECK(plan.sharing[2].exclusionReason.find("new cells it defines") != std::string::npos);
     CHECK(plan.sharing[2].exclusionReason.find("before full position 252") != std::string::npos);
-    CHECK(!plan.sharing[2].packedFirst.has_value());
+    CHECK(!plan.sharing[2].idsFit);   // not considered: it takes no IDs
 
-    CHECK_EQ(*plan.sharing[3].packedFirst, 0x804u);   // continues after P253; the excluded P254 takes nothing
+    CHECK_EQ(plan.sharing[3].idsMoved, 2u);
     CHECK((plan.sharing[4].sharingMasters == std::vector<std::string>{ "P253.esp" }));
-    CHECK_EQ(*plan.sharing[4].packedFirst, 0x806u);
+    CHECK_EQ(plan.sharing[4].idsKept, 1u);
     CHECK_EQ(plan.registryRecords, 7u);
+    CHECK_EQ(plan.registryMoved, 4u);
     CHECK(plan.registryFits);
 }
 
@@ -467,7 +472,6 @@ TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude to
     CHECK_EQ(plan.sharing[1].overrideCellsOfBaseGame.previs, 1u);
     CHECK(plan.sharing[1].exclusionReason.find("all of them Fallout4.esm cells") != std::string::npos);
     CHECK_EQ(plan.baseGameCellCandidates, 1u);
-    CHECK_EQ(plan.baseGameCellCandidatesWithoutLocalIds, 1u);
     CHECK(!plan.sharing[2].baseGameCellCandidate);   // unreadable cells: never a candidate
     CHECK_EQ(plan.savedFullCountToday, 5u);
     CHECK_EQ(plan.savedFullCountWithC3, 3u);   // limit 3: two kept plugins and the slot
@@ -476,7 +480,7 @@ TEST_CASE("A4 dry run: override-only precombines and unreadable cells exclude to
     CHECK(plan.sharing[2].exclusionReason.find("could not be read") != std::string::npos);
 }
 
-TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharing plugin's references, exclude (RL-0046)")
+TEST_CASE("A4 dry run: records found by their local ID keep it or clash, and edits of a sharing plugin's references exclude (RL-0046, RL-0049)")
 {
     const auto dir = kTmp / "a4localid";
     const auto cell = [](std::uint32_t id, std::uint16_t flags) {
@@ -503,22 +507,25 @@ TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharin
     options.fullLimit = 3;
     const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
     REQUIRE_EQ(plan.sharing.size(), 5u);   // P2-P6
-    CHECK_EQ(plan.sharableWithC4, 5u);
 
     CHECK(!plan.sharing[0].excluded);
     CHECK(!plan.sharing[0].localIdNamed.Any());
 
+    // All four define 000800. P4's interior cell must keep it, so P2's weapon and P5's exterior cell move; P3's NPC must
+    // keep it too, so P3 clashes (it also has dialogue, so it is placed after the plugins that need no hook).
+    CHECK_EQ(plan.sharing[0].idsMoved, 1u);
     const auto& npc = plan.sharing[1];
     CHECK(npc.excluded);
-    CHECK(npc.exclusion == A4Exclusion::LocalIdNames);
+    CHECK(npc.exclusion == A4Exclusion::LocalIdClash);
     CHECK_EQ(npc.localIdNamed.npcs, 1u);
     CHECK_EQ(npc.localIdNamed.dialogue, 2u);
-    CHECK(npc.exclusionReason.find("1 NPC_ (FaceGen, face textures), 2 INFO (voice files)") != std::string::npos);
-    CHECK(!npc.packedFirst.has_value());
+    CHECK_EQ(npc.idClash, std::string("record 000800 must keep its ID, but P4.esp already has it"));
+    CHECK(npc.exclusionReason.find("ID clash (decision 5): record 000800") != std::string::npos);
+    CHECK(npc.exclusionReason.find("move it before full position 2") != std::string::npos);
 
-    CHECK(plan.sharing[2].excluded);
+    CHECK(!plan.sharing[2].excluded);   // an interior cell shares now: its ID, and so its cell block, does not change
     CHECK_EQ(plan.sharing[2].localIdNamed.interiorCells, 1u);
-    CHECK(plan.sharing[2].exclusionReason.find("1 interior CELL (cell blocks)") != std::string::npos);
+    CHECK_EQ(plan.sharing[2].idsKept, 1u);
 
     CHECK(!plan.sharing[3].excluded);
     CHECK_EQ(plan.sharing[3].newCells.checked, 1u);
@@ -526,41 +533,33 @@ TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharin
 
     const auto& refs = plan.sharing[4];
     CHECK(refs.excluded);
-    CHECK(refs.exclusion == A4Exclusion::SharedReferenceOverrides);
+    CHECK(refs.exclusion == A4Exclusion::NeedsReferenceHook);
     CHECK((refs.sharedReferenceOverrides == std::vector<std::string>{ "P2.esp (1)" }));
     CHECK(refs.exclusionReason.find("edits placed references of sharing plugins: P2.esp (1)") != std::string::npos);
 
-    CHECK_EQ(*plan.sharing[0].packedFirst, 0x800u);
-    CHECK_EQ(*plan.sharing[3].packedFirst, 0x801u);   // the excluded P3 and P4 take nothing
-    CHECK_EQ(plan.registryRecords, 2u);
-
-    // The same plugins if records keep their local IDs (RL-0049). All define 000800: P4's interior cell must keep it, so
-    // P2's weapon and P5's exterior cell move, and P3 (its NPC must keep 000800 too) clashes. P6 edits P2's reference.
-    CHECK_EQ(plan.keptIds.withC1toC3, 3u);
-    CHECK_EQ(plan.keptIds.withVoiceHook, 3u);
-    CHECK_EQ(plan.keptIds.withReferenceHook, 4u);
-    CHECK_EQ(plan.keptIds.withPrevisTest, 4u);
-    CHECK_EQ(plan.keptIds.clashes, 1u);
-    CHECK_EQ(plan.sharing[0].keptIds.moved, 1u);
-    CHECK_EQ(plan.sharing[2].keptIds.kept, 1u);
-    CHECK_EQ(plan.sharing[1].keptIds.refusal, std::string("record 000800 must keep its ID, but P4.esp already has it"));
-    CHECK(plan.sharing[4].keptIds.needsReferenceHook);
+    CHECK_EQ(plan.registryRecords, 3u);
+    CHECK_EQ(plan.registryMoved, 2u);
+    CHECK_EQ(plan.totals.withC1toC3, 3u);
+    CHECK_EQ(plan.totals.withVoiceHook, 3u);
+    CHECK_EQ(plan.totals.withReferenceHook, 4u);
+    CHECK_EQ(plan.totals.withPrevisTest, 4u);
+    CHECK_EQ(plan.totals.clashes, 1u);
 
     // atlas-inspect a4plan prints the same plan offline
     const auto text = FormatA4Plan(plan);
-    CHECK(text.find("kept local IDs (RL-0049): no, record 000800 must keep its ID, but P4.esp already has it") != std::string::npos);
-    CHECK(text.find("kept local IDs (RL-0049): shares with the reference hook (L10), 0 kept, 0 moved") != std::string::npos);
-    CHECK(text.find("3 would share with C1-C3 alone; 3 with the voice hook (L5); 4 with the reference hook (L10) too; 4 if the previs test passes; 1 with an ID clash") != std::string::npos);
     CHECK(text.find("7 full plugins, limit 3 (SIMULATED), usable 3") != std::string::npos);
     CHECK(text.find("Slot AtlasSlot01.esp at index 02 (would be added); 2 plugins keep their index") != std::string::npos);
     CHECK(text.find("the save stores 7 of 7 full plugin names today; 3 with C3") != std::string::npos);
     CHECK(text.find("EXCL") != std::string::npos && text.find("P3.esp") != std::string::npos);
-    CHECK(text.find("Would share 2, excluded 3:") != std::string::npos);
-    CHECK(text.find("local-ID names 2, edits of shared references 1") != std::string::npos);
-    CHECK(text.find("Would share with C4: 5") != std::string::npos);
+    CHECK(text.find("ID clash (decision 5): record 000800 must keep its ID, but P4.esp already has it") != std::string::npos);
+    CHECK(text.find("IDs: 0 kept, 1 moved") != std::string::npos);
+    CHECK(text.find("Would share 3, excluded 2:") != std::string::npos);
+    CHECK(text.find("ID clash 1, dialogue (needs L5) 0, edits of shared references (needs L10) 1") != std::string::npos);
+    CHECK(text.find("Would share: 3 now; 3 with the voice hook (L5); 4 with the reference hook (L10) too; 4 if the previs test passes (0 Fallout4.esm-cell candidates). ID clashes: 1") != std::string::npos);
+    CHECK(text.find("Registry: 3 records (2 moved)") != std::string::npos);
 }
 
-TEST_CASE("A4 dry run: with kept local IDs, dialogue needs only the voice hook, and a previs candidate must keep its references (RL-0049)")
+TEST_CASE("A4 dry run: NPCs and SCOLs share, dialogue waits for the voice hook, and a previs candidate must keep its references (RL-0049)")
 {
     const auto dir = kTmp / "a4kept";
     const auto order = FullOrder(dir, 7, [](int i) {
@@ -580,19 +579,22 @@ TEST_CASE("A4 dry run: with kept local IDs, dialogue needs only the voice hook, 
     options.fullLimit = 3;
     const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
     REQUIRE_EQ(plan.sharing.size(), 5u);   // P2-P6
-    CHECK_EQ(plan.sharing[0].keptIds.kept, 2u);
-    CHECK(!plan.sharing[0].keptIds.needsVoiceHook);
-    CHECK(plan.sharing[0].excluded);   // the accepted rule is unchanged: this is a measurement beside it
-    CHECK(plan.sharing[1].keptIds.fits && plan.sharing[1].keptIds.needsVoiceHook);
-    CHECK(plan.sharing[2].keptIds.fits && plan.sharing[2].keptIds.needsPrevisTest);
-    CHECK(!plan.sharing[3].keptIds.fits);
-    CHECK_EQ(plan.sharing[3].keptIds.refusal, std::string("record 000902 must keep its ID, but P3.esp already has it"));
-    CHECK(!plan.sharing[4].keptIds.considered);   // precombines in a new cell: found by index byte, not by local ID
-    CHECK_EQ(plan.keptIds.withC1toC3, 1u);
-    CHECK_EQ(plan.keptIds.withVoiceHook, 2u);
-    CHECK_EQ(plan.keptIds.withReferenceHook, 2u);
-    CHECK_EQ(plan.keptIds.withPrevisTest, 3u);
-    CHECK_EQ(plan.keptIds.clashes, 1u);
+    CHECK(!plan.sharing[0].excluded);
+    CHECK_EQ(plan.sharing[0].idsKept, 2u);
+    CHECK(plan.sharing[1].exclusion == A4Exclusion::NeedsVoiceHook);
+    CHECK(plan.sharing[1].idsFit);
+    CHECK(plan.sharing[1].exclusionReason.find("1 INFO (voice files)") != std::string::npos);
+    CHECK(plan.sharing[2].exclusion == A4Exclusion::OverrideCellPrecombines && plan.sharing[2].idsFit);
+    CHECK(plan.sharing[3].exclusion == A4Exclusion::OverrideCellPrecombines && !plan.sharing[3].idsFit);
+    CHECK_EQ(plan.sharing[3].idClash, std::string("record 000902 must keep its ID, but P3.esp already has it"));
+    CHECK(!plan.sharing[4].idsFit && plan.sharing[4].idClash.empty());   // precombines in a new cell: not considered
+    CHECK_EQ(plan.baseGameCellCandidates, 2u);
+    CHECK_EQ(plan.totals.withC1toC3, 1u);
+    CHECK_EQ(plan.totals.withVoiceHook, 2u);
+    CHECK_EQ(plan.totals.withReferenceHook, 2u);
+    CHECK_EQ(plan.totals.withPrevisTest, 3u);
+    CHECK_EQ(plan.totals.clashes, 1u);
+    CHECK_EQ(plan.registryRecords, 2u);   // only the plugin that would share now
 }
 
 TEST_CASE("A4 dry run: a plugin that cannot be read to its end is excluded, and its unknown master bytes count as its own records")
@@ -614,11 +616,12 @@ TEST_CASE("A4 dry run: a plugin that cannot be read to its end is excluded, and 
     CHECK(!plan.sharing[0].excluded);
     CHECK_EQ(plan.sharing[1].localIdNamed.npcs, 2u);
     CHECK_EQ(plan.sharing[1].newRecords, 1u);
-    CHECK_EQ(plan.sharing[1].keptIds.kept, 2u);
+    CHECK_EQ(plan.sharing[1].idsKept, 2u);
+    CHECK(!plan.sharing[1].excluded);
     CHECK(plan.sharing[2].excluded);
     CHECK(plan.sharing[2].exclusion == A4Exclusion::Unreadable);
     CHECK(plan.sharing[2].exclusionReason.find("could not be read to its end") != std::string::npos);
-    CHECK(!plan.sharing[2].keptIds.considered);
+    CHECK(!plan.sharing[2].idsFit);
     CHECK(!plan.sharing[2].problems.empty());
 }
 
@@ -661,7 +664,7 @@ TEST_CASE("A4 dry run: precombines in edits of a cell from another master are no
     CHECK(p4.baseGameCellCandidate);
     CHECK_EQ(p4.localIdNamed.npcs, 1u);
     CHECK_EQ(plan.baseGameCellCandidates, 1u);
-    CHECK_EQ(plan.baseGameCellCandidatesWithoutLocalIds, 0u);
+    CHECK(p4.idsFit);
 }
 
 TEST_CASE("A4 dry run: sharing starts at 254 full plugins, so the 254th never gets FD")

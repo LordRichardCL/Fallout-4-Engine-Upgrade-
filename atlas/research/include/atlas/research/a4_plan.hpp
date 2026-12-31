@@ -2,11 +2,13 @@
 // Atlas.Research: A4 stage 0, the read-only dry run of index sharing (docs/atlas/PROPOSAL_A4_INDEX_SHARING.md).
 //
 // Works out, from a projected load order and the plugin files, what A4 T1 WOULD do: which full plugins would share
-// the slot plugin's index, the identity registry it would build (in memory only), and which plugins are excluded
-// because they carry precombines or previs, or records the engine names files after by local ID (RL-0046). Nothing is
-// hooked, nothing is written: the result is only logged.
+// the slot plugin's index, the identity registry it would build (in memory only), and which plugins cannot share: they
+// carry precombines or previs (decision 3), a record that must keep its local ID clashes with another sharing plugin's
+// (decision 5, RL-0049), or they need a hook that does not exist yet. Nothing is hooked, nothing is written: the result
+// is only logged.
 
 #include "atlas/formid/formid.hpp"
+#include "atlas/identity/identity.hpp"
 #include "atlas/research/load_order.hpp"
 
 #include <cstdint>
@@ -21,8 +23,6 @@ namespace atlas::research
     /// Highest index a plugin keeps, or the slot takes, while sharing: 0xFD is avoided because previs culling uses it
     /// for runtime precombined meshes (RL-0045). With the real limit that is 252 plugins plus the slot at 0xFC.
     inline constexpr std::uint32_t kA4HighestUsedIndex = formid::kPrevisCombinedPrefix - 1u;
-    inline constexpr std::uint32_t kA4FirstPackedLocal = 0x000800;  ///< 0x001-0x7FF are engine-reserved (0x1541F0)
-    inline constexpr std::uint32_t kA4ReservedLocal = 0xFFFFFF;     ///< "not in the registry": never assigned
     inline constexpr const char* kA4SlotPlugin = "AtlasSlot01.esp";
 
     struct A4PlanOptions
@@ -37,7 +37,7 @@ namespace atlas::research
     struct A4Assignment
     {
         std::uint32_t fileLocal = 0;   ///< low 24 bits of the record's file form ID
-        std::uint32_t packed = 0;      ///< the slot-local ID it would get
+        std::uint32_t packed = 0;      ///< the slot-local ID it would get: the same, unless another plugin has it
     };
 
     /// Why a plugin would not share. The order is the order they are checked in; the first that applies is reported.
@@ -48,12 +48,13 @@ namespace atlas::research
         NewCellPrecombines,        ///< decision 3
         OverrideCellPrecombines,   ///< decision 3
         UnreadableCells,           ///< precombines not ruled out (fail closed)
-        LocalIdNames,              ///< RL-0046 C: records whose files or cell blocks are named after their local ID
-        SharedReferenceOverrides,  ///< RL-0046 B: edits references of another sharing plugin
+        LocalIdClash,              ///< decision 5: a record that must keep its local ID cannot
+        NeedsVoiceHook,            ///< dialogue: the voice folder is found by index byte (C4 L5, 0x6135D0)
+        NeedsReferenceHook,        ///< edits references of another sharing plugin (C4 L10, 0x3ED0F0)
     };
 
-    /// New records the engine names files (or files cell blocks) after by their file-local ID, which packing changes
-    /// (RL-0046 C). Without C4 a plugin with any of them would lose or misplace those assets, so it is excluded.
+    /// New records the engine names files (or files cell blocks) after by their file-local ID (RL-0046 C). They must keep
+    /// that ID in the slot (decision 5), or their assets would be lost or misplaced.
     struct A4LocalIdNamed
     {
         std::uint64_t npcs = 0;               ///< NPC_: FaceGen head mesh and face textures (0x5B8F90, 0x5B57F0, 0x6938A0)
@@ -61,19 +62,6 @@ namespace atlas::research
         std::uint64_t staticCollections = 0;  ///< SCOL: SCOL\<plugin>\CM<id>.NIF (0x2FCE40, 0x2FE850)
         std::uint64_t interiorCells = 0;      ///< new interior CELLs: cell block and sub-block (0x3AE720, 0x3AE7B0)
         [[nodiscard]] bool Any() const noexcept { return npcs || dialogue || staticCollections || interiorCells; }
-    };
-
-    /// The same plugin under RL-0049's packing rule: a record keeps its own local ID in the slot whenever it is free, and
-    /// records the engine finds by local ID must keep it. A measurement next to the plan's own rule, not part of it.
-    struct A4KeptIds
-    {
-        bool considered = false;   ///< false: unreadable, or precombines/previs that sharing would break
-        bool fits = false;         ///< every record that must keep its local ID can
-        std::string refusal;       ///< why it does not fit: the clashing record and who has the ID
-        std::uint64_t kept = 0, moved = 0;
-        bool needsVoiceHook = false;       ///< INFO: the voice folder is found by index byte (C4 L5, 0x6135D0)
-        bool needsReferenceHook = false;   ///< edits references of a plugin that also fits (C4 L10, 0x3ED0F0)
-        bool needsPrevisTest = false;      ///< precombines/previs in Fallout4.esm cells only (RL-0047 E): test in game first
     };
 
     struct A4SharingPlugin
@@ -103,8 +91,13 @@ namespace atlas::research
         bool excluded = false;
         A4Exclusion exclusion = A4Exclusion::None;
         std::string exclusionReason;   ///< names what triggered it, and what to do
-        A4KeptIds keptIds;
-        std::optional<std::uint32_t> packedFirst, packedLast;
+        // The registry (decision 5). Filled for every plugin that is not excluded for its file or its precombines, and for
+        // the RL-0047 E candidates, so the log shows what each further hook or test would allow.
+        bool idsFit = false;       ///< every record that must keep its local ID can
+        std::string idClash;       ///< why not: the record, and the plugin that has the ID
+        std::uint64_t idsKept = 0, idsMoved = 0;
+        bool needsVoiceHook = false;       ///< C4 L5
+        bool needsReferenceHook = false;   ///< C4 L10
         std::vector<A4Assignment> sample;
     };
 
@@ -123,27 +116,20 @@ namespace atlas::research
         std::uint32_t keep = 0;                   ///< full plugins (excluding the slot) that keep their own index; never
                                                   ///< more than kA4HighestUsedIndex, so nothing is planned at 0xFD
         std::vector<A4SharingPlugin> sharing;
-        /// How many of `sharing` could share if C4 existed (RL-0046 option a): only decision 3 and unreadable files
-        /// exclude. C4 is not implemented, so the plan itself uses option b (the exclusions above).
-        std::uint32_t sharableWithC4 = 0;
-        /// Plugins excluded only for precombines/previs in edits of Fallout4.esm cells (RL-0047 E, a candidate), and of
-        /// those, the ones with no local-ID-named records, which would share under today's rules if the candidate holds.
+        /// Plugins excluded only for precombines/previs in edits of Fallout4.esm cells (RL-0047 E, a candidate).
         std::uint32_t baseGameCellCandidates = 0;
-        std::uint32_t baseGameCellCandidatesWithoutLocalIds = 0;
-        /// How many of `sharing` could share if records kept their local IDs (RL-0049). Each number includes the ones
-        /// before it: with only C1-C3; with the voice folder hook (L5); with the reference hook (L10) too; and if the
-        /// in-game previs test passes.
-        struct KeptIdTotals
+        /// How many of `sharing` could share. Each number includes the ones before it: with C1-C3 (the plan itself); with
+        /// the voice folder hook (L5); with the reference hook (L10) too; and if the in-game previs test passes.
+        struct Totals
         {
             std::uint32_t withC1toC3 = 0, withVoiceHook = 0, withReferenceHook = 0, withPrevisTest = 0;
-            std::uint32_t clashes = 0;   ///< considered, but a record that must keep its ID cannot
-            std::uint64_t kept = 0, moved = 0;
-        } keptIds;
+            std::uint32_t clashes = 0;   ///< plugins, candidates included, with a record that must keep its ID but cannot
+        } totals;
         /// The save's plugin list (RL-0047 D): the 8-bit full-plugin count the game writes today, and with C3.
         std::uint32_t savedFullCountToday = 0;
         std::uint32_t savedFullCountWithC3 = 0;
-        std::uint64_t registryRecords = 0;
-        std::uint64_t registryCapacity = kA4ReservedLocal - kA4FirstPackedLocal;
+        std::uint64_t registryRecords = 0, registryMoved = 0;       ///< for the plugins that would share
+        std::uint64_t registryCapacity = identity::kReservedLocal - 1;   ///< 0x000001-0xFFFFFE
         bool registryFits = true;
         std::vector<std::string> warnings;
     };

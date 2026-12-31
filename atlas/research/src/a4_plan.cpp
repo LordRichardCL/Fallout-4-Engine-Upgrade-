@@ -1,7 +1,5 @@
 #include "atlas/research/a4_plan.hpp"
 
-#include "atlas/identity/identity.hpp"
-
 #include <algorithm>
 #include <cstdio>
 #include <cctype>
@@ -25,23 +23,41 @@ namespace atlas::research
             std::vector<std::uint32_t> newLocalIds, named, references;
         };
 
-        // RL-0049: the same plugins with the rule "a record keeps its local ID if it is free". Built with the registry
-        // A4 would use, in memory only.
-        void MeasureKeptIds(A4Plan& plan, const std::vector<Read>& reads)
+        std::string Join(const std::vector<std::string>& items)
         {
-            // Plugins that need nothing beyond C1-C3 take their IDs first, then those with dialogue, then the previs
+            std::string out;
+            for (const auto& i : items) out += (out.empty() ? "" : ", ") + i;
+            return out;
+        }
+
+        // Decision 5 (RL-0049): a record keeps its local ID in the slot if it is free. Built with the registry A4 would
+        // use, in memory only. Decides which of the plugins that passed the file and precombine checks would share.
+        void AssignIds(A4Plan& plan, std::vector<Read>& reads, const A4PlanOptions& options, const std::string& move)
+        {
+            const auto considered = [](const A4SharingPlugin& s) { return s.exclusion == A4Exclusion::None || s.baseGameCellCandidate; };
+            const auto editsReferencesOf = [&](std::size_t k, auto&& accept) {
+                std::vector<std::string> found;
+                for (const auto& [masterIndex, n] : reads[k].refOverrides)
+                {
+                    if (masterIndex >= reads[k].masters.size()) continue;
+                    const auto& master = reads[k].masters[masterIndex];
+                    for (std::size_t j = 0; j < plan.sharing.size(); ++j)
+                        if (j != k && accept(plan.sharing[j]) && Lower(plan.sharing[j].name) == Lower(master))
+                            found.push_back(master + " (" + std::to_string(n) + ")");
+                }
+                return found;
+            };
+
+            // Plugins that need nothing beyond C1-C3 take their IDs first, then those that need a hook, then the previs
             // candidates, so a plugin that needs more work never costs one that needs less.
             std::vector<std::size_t> groups[3];
             for (std::size_t k = 0; k < plan.sharing.size(); ++k)
             {
                 auto& s = plan.sharing[k];
-                auto& m = s.keptIds;
-                m.needsPrevisTest = s.baseGameCellCandidate;
-                // Everything but unreadable files and precombines/previs that sharing would break.
-                m.considered = s.read && (m.needsPrevisTest || s.exclusion == A4Exclusion::None || s.exclusion == A4Exclusion::LocalIdNames ||
-                                          s.exclusion == A4Exclusion::SharedReferenceOverrides);
-                m.needsVoiceHook = s.localIdNamed.dialogue != 0;
-                if (m.considered) groups[m.needsPrevisTest ? 2 : m.needsVoiceHook ? 1 : 0].push_back(k);
+                if (!considered(s)) continue;
+                s.needsVoiceHook = s.localIdNamed.dialogue != 0;
+                const bool hook = s.needsVoiceHook || !editsReferencesOf(k, considered).empty();
+                groups[s.baseGameCellCandidate ? 2 : hook ? 1 : 0].push_back(k);
             }
 
             identity::Registry registry;
@@ -52,45 +68,75 @@ namespace atlas::research
                 {
                     identity::ShareRequest q{ plan.sharing[k].name, reads[k].named, reads[k].newLocalIds };
                     // Previs lists name references, and the engine looks them up by local ID under every index (RL-0049).
-                    if (plan.sharing[k].keptIds.needsPrevisTest)
+                    if (plan.sharing[k].baseGameCellCandidate)
                         q.mustKeep.insert(q.mustKeep.end(), reads[k].references.begin(), reads[k].references.end());
                     requests.push_back(std::move(q));
                 }
                 const auto results = registry.Extend(requests);
                 for (std::size_t i = 0; i < group.size(); ++i)
                 {
-                    auto& m = plan.sharing[group[i]].keptIds;
-                    m.fits = results[i].accepted;
-                    m.refusal = results[i].refusal;
-                    if (m.fits) { m.kept = results[i].kept; m.moved = results[i].moved; }
+                    auto& s = plan.sharing[group[i]];
+                    s.idsFit = results[i].accepted;
+                    s.idClash = results[i].refusal;
+                    if (!s.idsFit && !results[i].conflict) plan.registryFits = false;
+                    if (s.idsFit) { s.idsKept = results[i].kept; s.idsMoved = results[i].moved; }
                 }
             }
 
-            // Checked against every plugin that fits, so it may ask for the hook when it is not needed, never the reverse.
+            const auto fits = [](const A4SharingPlugin& s) { return s.idsFit; };
             for (std::size_t k = 0; k < plan.sharing.size(); ++k)
-                for (const auto& [masterIndex, n] : reads[k].refOverrides)
+            {
+                auto& s = plan.sharing[k];
+                if (!considered(s)) continue;
+                // RL-0046 B: both would have the slot's index. Checked against every plugin whose IDs fit, also one that
+                // waits for a hook itself, so this may exclude more than needed (fail closed), never less.
+                s.sharedReferenceOverrides = editsReferencesOf(k, fits);
+                s.needsReferenceHook = !s.sharedReferenceOverrides.empty();
+                const auto exclude = [&](A4Exclusion why, std::string reason) {
+                    s.excluded = true;
+                    s.exclusion = why;
+                    s.exclusionReason = std::move(reason) + move;
+                };
+                if (s.exclusion == A4Exclusion::None)
                 {
-                    if (masterIndex >= reads[k].masters.size()) continue;
-                    const auto master = Lower(reads[k].masters[masterIndex]);
-                    for (std::size_t j = 0; j < plan.sharing.size(); ++j)
-                        if (j != k && plan.sharing[j].keptIds.fits && Lower(plan.sharing[j].name) == master) plan.sharing[k].keptIds.needsReferenceHook = true;
+                    if (!s.idsFit) exclude(A4Exclusion::LocalIdClash, "ID clash (decision 5): " + s.idClash);
+                    else if (s.needsVoiceHook)
+                        exclude(A4Exclusion::NeedsVoiceHook, std::to_string(s.localIdNamed.dialogue) + " INFO (voice files): the voice folder is found by index byte, "
+                                                             "which needs a hook that does not exist yet (C4 L5)");
+                    else if (s.needsReferenceHook)
+                        exclude(A4Exclusion::NeedsReferenceHook, "edits placed references of sharing plugins: " + Join(s.sharedReferenceOverrides) +
+                                                                 "; both would have the slot's index, which needs a hook that does not exist yet (C4 L10)");
                 }
 
-            auto& t = plan.keptIds;
-            for (const auto& s : plan.sharing)
-            {
-                const auto& m = s.keptIds;
-                if (!m.considered) continue;
-                if (!m.fits) { ++t.clashes; continue; }
-                t.kept += m.kept;
-                t.moved += m.moved;
+                auto& t = plan.totals;
+                if (!s.idsFit) { ++t.clashes; continue; }
                 ++t.withPrevisTest;
-                if (m.needsPrevisTest) continue;
-                ++t.withReferenceHook;
-                if (m.needsReferenceHook) continue;
-                ++t.withVoiceHook;
-                if (!m.needsVoiceHook) ++t.withC1toC3;
+                if (!s.baseGameCellCandidate)
+                {
+                    ++t.withReferenceHook;
+                    if (!s.needsReferenceHook) ++t.withVoiceHook;
+                    if (!s.needsReferenceHook && !s.needsVoiceHook) ++t.withC1toC3;
+                }
+
+                auto& ids = reads[k].newLocalIds;
+                std::sort(ids.begin(), ids.end());
+                const auto unique = static_cast<std::size_t>(std::unique(ids.begin(), ids.end()) - ids.begin());
+                if (unique != ids.size()) s.problems.push_back(std::to_string(ids.size() - unique) + " duplicate new form IDs");
+                ids.resize(unique);
+                if (!s.excluded)
+                {
+                    plan.registryRecords += s.idsKept + s.idsMoved;
+                    plan.registryMoved += s.idsMoved;
+                }
+                // Sample the moved records first: they are the ones whose ID in game differs from the file's.
+                for (const bool moved : { true, false })
+                    for (const auto id : ids)
+                    {
+                        if (s.sample.size() >= options.sampleAssignments) break;
+                        if (const auto packed = registry.Packed(s.name, id); packed && (*packed != id) == moved) s.sample.push_back({ id, *packed });
+                    }
             }
+            if (!plan.registryFits) plan.warnings.push_back("the sharing plugins' new records do not fit one slot's 24-bit space");
         }
     }
 
@@ -149,7 +195,7 @@ namespace atlas::research
         std::vector<std::string> sharingNames;
         for (std::size_t i = plan.keep; i < full.size(); ++i) sharingNames.push_back(Lower(full[i]->name));
 
-        // Pass 1: read each plugin; decision 3, unreadable files and local-ID-named records (RL-0046 C) exclude it.
+        // Read each plugin; unreadable files and decision 3 exclude it here, its IDs and missing hooks in AssignIds.
         const std::string move = ": move it before full position " + std::to_string(plan.keep);
         std::vector<Read> reads;
         for (std::size_t i = plan.keep; i < full.size(); ++i)
@@ -220,86 +266,15 @@ namespace atlas::research
                 }
                 else if (s.uncheckedCells)
                     exclude(A4Exclusion::UnreadableCells, std::to_string(s.uncheckedCells) + " CELL record(s) could not be read, so precombines are not ruled out" + move);
-                else
-                {
-                    ++plan.sharableWithC4;
-                    if (s.localIdNamed.Any())
-                    {
-                        const auto& l = s.localIdNamed;
-                        std::string what;
-                        const auto add = [&](std::uint64_t n, const char* label) {
-                            if (n) what += (what.empty() ? "" : ", ") + std::to_string(n) + " " + label;
-                        };
-                        add(l.npcs, "NPC_ (FaceGen, face textures)");
-                        add(l.dialogue, "INFO (voice files)");
-                        add(l.staticCollections, "SCOL (collection meshes)");
-                        add(l.interiorCells, "interior CELL (cell blocks)");
-                        exclude(A4Exclusion::LocalIdNames, "new records named after their local ID, which packing changes: " + what +
-                                                               " (RL-0046; needs C4)" + move);
-                    }
-                }
             }
             else
                 exclude(A4Exclusion::Unreadable, "unreadable; Atlas would refuse to share it");
-            if (s.baseGameCellCandidate)
-            {
-                ++plan.baseGameCellCandidates;
-                if (!s.localIdNamed.Any()) ++plan.baseGameCellCandidatesWithoutLocalIds;
-            }
+            if (s.baseGameCellCandidate) ++plan.baseGameCellCandidates;
             plan.sharing.push_back(std::move(s));
             reads.push_back(std::move(r));
         }
 
-        // Pass 2 (RL-0046 B): a plugin that edits placed references of another plugin that still shares is excluded,
-        // because both would have the slot's index. Checked once, against the plugins still sharing after pass 1: an
-        // exclusion here can make another one here unnecessary, so this may over-exclude (fail closed), never under.
-        std::vector<bool> sharesNow(plan.sharing.size());
-        for (std::size_t k = 0; k < plan.sharing.size(); ++k) sharesNow[k] = !plan.sharing[k].excluded;
-        for (std::size_t k = 0; k < plan.sharing.size(); ++k)
-        {
-            auto& s = plan.sharing[k];
-            for (const auto& [masterIndex, n] : reads[k].refOverrides)
-            {
-                if (masterIndex >= reads[k].masters.size()) continue;
-                const auto& master = reads[k].masters[masterIndex];
-                for (std::size_t j = 0; j < plan.sharing.size(); ++j)
-                    if (j != k && sharesNow[j] && Lower(plan.sharing[j].name) == Lower(master))
-                        s.sharedReferenceOverrides.push_back(master + " (" + std::to_string(n) + ")");
-            }
-            if (!s.excluded && !s.sharedReferenceOverrides.empty())
-            {
-                std::string list;
-                for (const auto& m : s.sharedReferenceOverrides) list += (list.empty() ? "" : ", ") + m;
-                s.excluded = true;
-                s.exclusion = A4Exclusion::SharedReferenceOverrides;
-                s.exclusionReason = "edits placed references of sharing plugins: " + list +
-                                    "; both would have the slot's index (RL-0046; needs C4)" + move;
-            }
-        }
-
-        // Pass 3: the registry, for the plugins that would share.
-        std::uint64_t next = kA4FirstPackedLocal;
-        for (std::size_t k = 0; k < plan.sharing.size(); ++k)
-        {
-            auto& s = plan.sharing[k];
-            if (s.excluded) continue;
-            auto ids = reads[k].newLocalIds;
-            std::sort(ids.begin(), ids.end());
-            ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-            if (ids.size() != reads[k].newLocalIds.size())
-                s.problems.push_back(std::to_string(reads[k].newLocalIds.size() - ids.size()) + " duplicate new form IDs");
-            for (const auto id : ids)
-            {
-                if (next >= kA4ReservedLocal) { plan.registryFits = false; break; }
-                const auto packed = static_cast<std::uint32_t>(next++);
-                if (!s.packedFirst) s.packedFirst = packed;
-                s.packedLast = packed;
-                if (s.sample.size() < options.sampleAssignments) s.sample.push_back({ id, packed });
-            }
-            plan.registryRecords += ids.size();
-        }
-        if (!plan.registryFits) plan.warnings.push_back("the sharing plugins' new records do not fit one slot's 24-bit space");
-        MeasureKeptIds(plan, reads);
+        AssignIds(plan, reads, options, move);
         return plan;
     }
 
@@ -324,7 +299,7 @@ namespace atlas::research
         add("Save plugin list (C3): the save stores %u of %u full plugin names today; %u with C3\n\n", plan.savedFullCountToday,
             plan.fullPlugins, plan.savedFullCountWithC3);
         add("%-4s %-5s %-7s %6s %6s %5s %5s %5s %5s  %s\n", "pos", "today", "status", "new", "ovr", "NPC_", "INFO", "SCOL", "int", "plugin");
-        std::uint32_t counts[7] = {};
+        std::uint32_t counts[static_cast<int>(A4Exclusion::NeedsReferenceHook) + 1] = {};
         for (const auto& s : plan.sharing)
         {
             ++counts[static_cast<int>(s.exclusion)];
@@ -335,30 +310,23 @@ namespace atlas::research
                 static_cast<unsigned long long>(l.staticCollections), static_cast<unsigned long long>(l.interiorCells), s.name.c_str());
             if (s.excluded) add("                 %s\n", s.exclusionReason.c_str());
             if (s.baseGameCellCandidate) out += "                 candidate (RL-0047 E): precombines only in Fallout4.esm cells\n";
-            const auto& m = s.keptIds;
-            if (m.considered && !m.fits) add("                 kept local IDs (RL-0049): no, %s\n", m.refusal.c_str());
-            else if (m.considered)
-                add("                 kept local IDs (RL-0049): %s%s%s%s, %llu kept, %llu moved\n",
-                    m.needsVoiceHook || m.needsReferenceHook || m.needsPrevisTest ? "shares with" : "shares",
-                    m.needsVoiceHook ? " the voice hook (L5)" : "", m.needsReferenceHook ? " the reference hook (L10)" : "",
-                    m.needsPrevisTest ? " a passed previs test" : "", static_cast<unsigned long long>(m.kept),
-                    static_cast<unsigned long long>(m.moved));
+            if (s.idsFit)
+                add("                 IDs: %llu kept, %llu moved\n", static_cast<unsigned long long>(s.idsKept), static_cast<unsigned long long>(s.idsMoved));
+            else if (s.baseGameCellCandidate) add("                 but an ID clash: %s\n", s.idClash.c_str());
         }
         const auto excluded = plan.sharing.size() - counts[0];
         add("\nWould share %zu, excluded %zu: precombines in new cells %u, in override cells only %u, unreadable cells %u, "
-            "unreadable file %u, local-ID names %u, edits of shared references %u\n",
+            "unreadable file %u, ID clash %u, dialogue (needs L5) %u, edits of shared references (needs L10) %u\n",
             plan.sharing.size() - excluded, excluded, counts[static_cast<int>(A4Exclusion::NewCellPrecombines)],
             counts[static_cast<int>(A4Exclusion::OverrideCellPrecombines)], counts[static_cast<int>(A4Exclusion::UnreadableCells)],
-            counts[static_cast<int>(A4Exclusion::Unreadable)], counts[static_cast<int>(A4Exclusion::LocalIdNames)],
-            counts[static_cast<int>(A4Exclusion::SharedReferenceOverrides)]);
-        add("Would share with C4: %u (C4 not implemented). Fallout4.esm-cell candidates: %u (%u without local-ID records)\n",
-            plan.sharableWithC4, plan.baseGameCellCandidates, plan.baseGameCellCandidatesWithoutLocalIds);
-        add("If records keep their local IDs (RL-0049): %u would share with C1-C3 alone; %u with the voice hook (L5); %u with the "
-            "reference hook (L10) too; %u if the previs test passes; %u with an ID clash\n",
-            plan.keptIds.withC1toC3, plan.keptIds.withVoiceHook, plan.keptIds.withReferenceHook, plan.keptIds.withPrevisTest,
-            plan.keptIds.clashes);
-        add("Registry: %llu records, capacity %llu, fits %s. Nothing is hooked, changed or written.\n",
-            static_cast<unsigned long long>(plan.registryRecords), static_cast<unsigned long long>(plan.registryCapacity),
+            counts[static_cast<int>(A4Exclusion::Unreadable)], counts[static_cast<int>(A4Exclusion::LocalIdClash)],
+            counts[static_cast<int>(A4Exclusion::NeedsVoiceHook)], counts[static_cast<int>(A4Exclusion::NeedsReferenceHook)]);
+        add("Would share: %u now; %u with the voice hook (L5); %u with the reference hook (L10) too; %u if the previs test passes "
+            "(%u Fallout4.esm-cell candidates). ID clashes: %u\n",
+            plan.totals.withC1toC3, plan.totals.withVoiceHook, plan.totals.withReferenceHook, plan.totals.withPrevisTest,
+            plan.baseGameCellCandidates, plan.totals.clashes);
+        add("Registry: %llu records (%llu moved), capacity %llu, fits %s. Nothing is hooked, changed or written.\n",
+            static_cast<unsigned long long>(plan.registryRecords), static_cast<unsigned long long>(plan.registryMoved), static_cast<unsigned long long>(plan.registryCapacity),
             plan.registryFits ? "yes" : "NO");
         return out;
     }

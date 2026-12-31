@@ -1024,7 +1024,7 @@ namespace atlas::f4se
         m_log->Emit(Channel::PluginIndexing, "A4 save plugin list (C3, RL-0047)", {
             { "Today", "the save stores " + n(plan.savedFullCountToday) + " of " + n(plan.fullPlugins) + " full plugin names (8-bit count)" },
             { "With C3", n(plan.savedFullCountWithC3) + " (the kept plugins and the slot; sharing plugins are saved under the slot)" } });
-        std::uint64_t excluded = 0, byNewCells = 0, byOverridesOnly = 0, unchecked = 0, byLocalIds = 0, byRefs = 0;
+        std::uint64_t excluded = 0, byNewCells = 0, byOverridesOnly = 0, unchecked = 0, byClash = 0, byVoice = 0, byRefs = 0;
         for (const auto& s : plan.sharing)
         {
             if (s.excluded) ++excluded;
@@ -1033,15 +1033,16 @@ namespace atlas::f4se
             case research::A4Exclusion::NewCellPrecombines: ++byNewCells; break;
             case research::A4Exclusion::OverrideCellPrecombines: ++byOverridesOnly; break;
             case research::A4Exclusion::UnreadableCells: ++unchecked; break;
-            case research::A4Exclusion::LocalIdNames: ++byLocalIds; break;
-            case research::A4Exclusion::SharedReferenceOverrides: ++byRefs; break;
+            case research::A4Exclusion::LocalIdClash: ++byClash; break;
+            case research::A4Exclusion::NeedsVoiceHook: ++byVoice; break;
+            case research::A4Exclusion::NeedsReferenceHook: ++byRefs; break;
             default: break;
             }
             const auto& l = s.localIdNamed;
             m_log->Emit(Channel::PluginIndexing, "A4 would share: " + s.name, {
                 { "Position", n(s.position) }, { "Index today", diagnostics::Hex2(s.indexToday) },
                 { "New records", n(s.newRecords) }, { "Overrides", n(s.overrideRecords) },
-                { "Packed", s.packedFirst ? hex6(*s.packedFirst) + "-" + hex6(*s.packedLast) : "-" },
+                { "IDs", s.idsFit ? n(s.idsKept) + " kept, " + n(s.idsMoved) + " moved" : s.idClash.empty() ? "-" : "CLASH: " + s.idClash },
                 { "New cells", n(s.newCells.checked) + " (precombine " + n(s.newCells.precombine) + ", previs " + n(s.newCells.previs) + ")" },
                 { "Override cells", n(s.overrideCells.checked) + " (precombine " + n(s.overrideCells.precombine) + ", previs " + n(s.overrideCells.previs) + ")" },
                 { "Of them Fallout4.esm cells", n(s.overrideCellsOfBaseGame.checked) + " (precombine " + n(s.overrideCellsOfBaseGame.precombine) +
@@ -1050,13 +1051,6 @@ namespace atlas::f4se
                 { "Named by local ID", "NPC_ " + n(l.npcs) + ", INFO " + n(l.dialogue) + ", SCOL " + n(l.staticCollections) +
                                            ", interior CELL " + n(l.interiorCells) },
                 { "Status", s.excluded ? "EXCLUDED: " + s.exclusionReason : "would share" } });
-            const auto& k = s.keptIds;
-            m_log->Emit(Channel::PluginIndexing, "A4 kept local IDs (RL-0049): " + s.name, {
-                { "Status", !k.considered ? "not considered (excluded above)" : !k.fits ? "ID CLASH: " + k.refusal
-                            : k.needsVoiceHook || k.needsReferenceHook || k.needsPrevisTest ? "would share, with more work" : "would share" },
-                { "Kept", n(k.kept) }, { "Moved", n(k.moved) },
-                { "Needs", std::string(k.needsVoiceHook ? "voice hook (L5) " : "") + (k.needsReferenceHook ? "reference hook (L10) " : "") +
-                               (k.needsPrevisTest ? "previs test" : "") } });
             if (!s.sharedReferenceOverrides.empty())
             {
                 std::string masters;
@@ -1078,26 +1072,23 @@ namespace atlas::f4se
             if (s.problems.size() > kMaxProblems)
                 m_log->Emit(Channel::PluginIndexing, "A4 read problem: " + s.name, { { "Detail", std::to_string(s.problems.size() - kMaxProblems) + " more not shown" } });
         }
-        m_log->Emit(Channel::PluginIndexing, "A4 registry", { { "Records", n(plan.registryRecords) }, { "Capacity", n(plan.registryCapacity) },
+        m_log->Emit(Channel::PluginIndexing, "A4 registry", { { "Records", n(plan.registryRecords) }, { "Moved", n(plan.registryMoved) }, { "Capacity", n(plan.registryCapacity) },
                                                              { "Fits", plan.registryFits ? "yes" : "NO" }, { "Stored", "nowhere (dry run)" } });
         m_log->Emit(Channel::PluginIndexing, "A4 gate G1 (source reviewed, RL-0043)", {
             { "Finding", "F4SE 0.6.23 saves its plugin list with a 16-bit count, keyed by each plugin's index byte; with C1 every "
                          "sharing plugin is saved as the slot and resolves back to it" },
             { "Risk", "if the last-saved sharing plugin is missing at load, F4SE drops its co-save data for every packed form "
                       "(dropped, never misread)" } });
-        m_log->Emit(Channel::PluginIndexing, "A4 if records keep their local IDs (RL-0049)", {
-            { "Would share with C1-C3 alone", n(plan.keptIds.withC1toC3) }, { "With the voice hook (L5)", n(plan.keptIds.withVoiceHook) },
-            { "With the reference hook (L10) too", n(plan.keptIds.withReferenceHook) },
-            { "If the previs test passes", n(plan.keptIds.withPrevisTest) }, { "ID clashes", n(plan.keptIds.clashes) },
-            { "Records kept", n(plan.keptIds.kept) }, { "Records moved", n(plan.keptIds.moved) } });
+        m_log->Emit(Channel::PluginIndexing, "A4 sharing totals (decision 5, RL-0049)", {
+            { "Would share now", n(plan.totals.withC1toC3) }, { "With the voice hook (L5)", n(plan.totals.withVoiceHook) },
+            { "With the reference hook (L10) too", n(plan.totals.withReferenceHook) },
+            { "If the previs test passes", n(plan.totals.withPrevisTest) + " (" + n(plan.baseGameCellCandidates) + " Fallout4.esm-cell candidates, RL-0047 E)" },
+            { "ID clashes", n(plan.totals.clashes) } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
                                                                  { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
                                                                  { "By unreadable cells", n(unchecked) },
-                                                                 { "By local-ID names (RL-0046)", n(byLocalIds) },
-                                                                 { "By edits of shared references (RL-0046)", n(byRefs) },
-                                                                 { "Would share with C4", n(plan.sharableWithC4) + " (C4 not implemented)" },
-                                                                 { "Fallout4.esm-cell candidates (RL-0047 E)", n(plan.baseGameCellCandidates) + " (" +
-                                                                       n(plan.baseGameCellCandidatesWithoutLocalIds) + " without local-ID records; not yet allowed)" },
+                                                                 { "By ID clash", n(byClash) }, { "By dialogue (needs L5)", n(byVoice) },
+                                                                 { "By edits of shared references (needs L10)", n(byRefs) },
                                                                  { "Took ms", elapsed() } });
     }
 

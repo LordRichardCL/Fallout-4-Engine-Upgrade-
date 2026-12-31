@@ -1465,10 +1465,10 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     CHECK(Contains(on.lines, "A4 gate G1 (source reviewed, RL-0043)"));
     CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
     CHECK(Contains(on.lines, "Named by local ID: NPC_ 0, INFO 0, SCOL 0, interior CELL 0 | Status: would share"));
-    CHECK(Contains(on.lines, "A4 if records keep their local IDs (RL-0049) | Would share with C1-C3 alone: 3"));
-    CHECK(Contains(on.lines, "By local-ID names (RL-0046): 0 | By edits of shared references (RL-0046): 0 | Would share with C4: 3 (C4 not implemented)"));
+    CHECK(Contains(on.lines, "A4 sharing totals (decision 5, RL-0049) | Would share now: 3 | With the voice hook (L5): 3"));
+    CHECK(Contains(on.lines, "By ID clash: 0 | By dialogue (needs L5): 0 | By edits of shared references (needs L10): 0"));
     CHECK(Contains(on.lines, "A4 save plugin list (C3, RL-0047) | Today: the save stores 6 of 6 full plugin names (8-bit count) | With C3: 4"));
-    CHECK(Contains(on.lines, "Fallout4.esm-cell candidates (RL-0047 E): 0 (0 without local-ID records; not yet allowed)"));
+    CHECK(Contains(on.lines, "If the previs test passes: 3 (0 Fallout4.esm-cell candidates, RL-0047 E) | ID clashes: 0"));
     CHECK(Contains(on.lines, "| Took ms: unavailable"));   // the test host has no clock
     CHECK_EQ(on.observations, 0);   // documented address: no engine read at all
 

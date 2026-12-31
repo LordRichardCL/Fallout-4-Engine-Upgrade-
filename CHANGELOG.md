@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.26: Extra plugins' records keep their own IDs (decision 5)
+- **The A4 dry run now plans with the rule you approved:** a record keeps its own ID in the shared slot when it is free, and only moves when another sharing plugin already has it.
+  - Plugins with NPCs, SCOL meshes or interior cells are no longer excluded for having them, only if one of those IDs clashes. The log names the record and both plugins.
+  - Plugins with dialogue, and plugins that edit another sharing plugin's references, wait for one hook each (L5, L10). Neither exists yet.
+- **Log changes:** `A4 sharing totals (decision 5, RL-0049)` replaces `A4 if records keep their local IDs`. Each plugin line shows `IDs: kept, moved` or the clash. `atlas-inspect a4plan` prints the same.
+- **A log from 0.10.25 is still fine:** it holds the same numbers under the older line.
+- Still read-only: nothing is hooked, changed or written.
+
 ## 0.10.25: Second review against the decomp (RL-0049)
 - **A design bug found before any hook exists:** while the world streams in, the game reads plugins through per-thread copies of its file objects. A4's ID change would have missed them, so a sharing plugin's references would have vanished during play while start-up looked fine. The design now follows each copy back to its original.
 - **C3 (the save's plugin count) is now a 7-byte change** with known bytes. Correction: we said those bytes were waiting for your next log. They were already in your December logs.

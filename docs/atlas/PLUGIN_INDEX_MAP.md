@@ -70,11 +70,11 @@ Status of each address: *located* = in `atlas/data/addresses/1.10.163.0.tsv` (ma
 |---|---|---|
 | `TESDataHandler::GetCompiledFileForFormID` (workshop origin) | `0x11AE30` *(decomp)* | reports the slot: cosmetic |
 | `BGSConstructFormsInAllFilesMap::GetFileForFormID` | `0x179780` *(decomp)* | UNKNOWN for forms not yet loaded |
-| voice folder | `0x6135D0` *(decomp)* | C4 L5, or exclude INFO |
+| voice folder | `0x6135D0` *(decomp)* | needs the L5 hook; until then plugins with INFO are excluded |
 | precombined mesh folder | `0x36A220` *(decomp)* | defining plugin; new cells excluded |
 | save table convert | `0xCDE410` *(located)* | through C3 and C2 |
 | "get file by form ID" of the file collection | `0x128BB0` *(decomp)* | no direct callers; would report the slot |
-| `TESObjectREFR::InitItemImpl` index comparison | `0x3ED0F0` *(decomp)* | C4 L10, or exclude |
+| `TESObjectREFR::InitItemImpl` index comparison | `0x3ED0F0` *(decomp)* | needs the L10 hook; until then such plugins are excluded |
 
 ## 7. Names built from the file-local ID (RL-0046 C, RL-0047 E)
 
@@ -88,9 +88,9 @@ Two more sites:
 - L11, `.uvd` previs files: `TESObjectCELL::GetVisibilityFilename` `0x3BE490`;
 - `PreCombined\<plugin>\<local>_…` meshes: `0x36A220`.
 
-Both of these matter only for new cells. All of them are excluded through the dry run (0.10.21), or would need C4.
+Both of these matter only for new cells. With the first design (packing from `0x800`) all of these broke.
 
-**If records keep their local IDs (proposal §2.9, RL-0049 D),** L1–L4, L6–L9 and L11 are right without a hook. L5 (the voice folder) and the precombined mesh path still go by the index byte.
+**Records that keep their local IDs (decision 5, proposal §2.9):** L1–L4, L6–L9 and L11 are right without a hook. L5 (the voice folder) and the precombined mesh path still go by the index byte.
 
 ## 8. Saves
 

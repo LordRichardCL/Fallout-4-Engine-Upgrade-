@@ -1694,6 +1694,7 @@ The offline tools already work there. Whether to start that port is the user's d
 - **Correction to RL-0047 B:** `PerformGameReset` `0xD3B800` calls `ClearData` `0x1170B0` first. That sets every index to `FF` (`0x130530`) and empties both compiled arrays. The next `CompileFiles` then sets **every** index again. So C1 must act on each pass, and must check each time that the slot got `S`.
 
 ### D. A better packing rule: keep the record's own local ID when it is free (proposed, decision 5)
+- **Accepted by the user (2026-12-31).** The dry run plans with it since 0.10.26. The numbers from the user's load order are still to come.
 - RL-0046 C found that the engine names FaceGen, face textures, voice files, SCOL meshes, interior cell blocks and `.uvd` files after the form's **real plugin** and its low 24 bits. The plugin is already right under T1. Only the 24 bits change, and only because A4 packs from `0x800` upwards.
 - **So do not change them.** A sharing plugin's record keeps its own local ID in the slot if no other sharing plugin has it. Only records that clash move, to the top of the slot (`0xFFFFFE` downwards).
   - Records the engine finds by local ID (NPC_, INFO, SCOL, new interior CELL) **must** keep it. They are placed first, and a plugin with a clash among them may not share.

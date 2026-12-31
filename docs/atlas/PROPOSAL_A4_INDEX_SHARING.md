@@ -1,6 +1,6 @@
 # A4: plugins beyond 254 by index sharing (T1)
 
-**Status: proposal; decisions 1–4 accepted (2026-12-20, §7); decision 5 (keep local IDs, §2.9) is waiting for the user. Stage 0 (the read-only dry run) is implemented in 0.10.14. Nothing that changes the engine is implemented or approved.** It follows the Atlas rules:
+**Status: proposal; decisions 1–4 accepted (2026-12-20) and decision 5, keep local IDs, accepted (2026-12-31, §7). Stage 0 (the read-only dry run) is implemented in 0.10.14. Nothing that changes the engine is implemented or approved.** It follows the Atlas rules:
 - evidence first, then the proposed change, then a testing strategy;
 - no invented addresses;
 - no silent changes to save files.
@@ -38,7 +38,7 @@ Background and the options considered (W rejected for now, T1 chosen, X as the f
 ### 2.1 One dedicated slot plugin
 
 Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin with no records, placed in the load order like any other, so it holds one ordinary index (≤ `0xFC`; `0xFD` is left unused, RL-0045).
-- Every plugin beyond the 254 limit (a **sharing plugin**) has its own new records packed into this slot's 24-bit local space: `0x000800`–`0xFFFFFF`, about 16.7 M records.
+- Every plugin beyond the 254 limit (a **sharing plugin**) has its own new records packed into this slot's 24-bit local space, `0x000001`–`0xFFFFFE`, about 16.7 M records. A record keeps its own local ID there when it is free (§2.9).
 - Because the slot plugin has no records of its own, **packed IDs can never collide with a real plugin's IDs**.
 - More slots (`AtlasSlot02.esp`, …) are possible later; one is enough for the first target (257 plugins).
 
@@ -47,7 +47,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 ### 2.2 The identity registry
 
 `(sharing plugin name, its file-local ID)` → packed 24-bit local, assigned **once and never changed**.
-- **Proposed change to the assignment (§2.9, decision 5):** a record keeps its own local ID when that ID is free, instead of being packed from `0x800` upwards.
+- **How an ID is assigned (decision 5, §2.9):** a record keeps its own local ID when that ID is free. Otherwise it moves to the top of the slot.
 - It is built before game data loads, by reading the sharing plugins' record headers from disk (read-only; Atlas already reads plugin headers).
 - It is kept in an Atlas file, `Data\F4SE\Plugins\AtlasDiagnostics\identity\registry.tsv` (path to be confirmed), **append-only**. New records get new packed IDs; existing ones keep theirs, so updating a mod does not move its old forms.
 - **Why not in the co-save:** the mapping must be fixed when data loads, at startup, before any save is chosen. Each save instead records which registry it was made with (§2.5).
@@ -60,7 +60,7 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 | C2 | `0x131FA0` (hook) | if the owner is a sharing plugin: `id = slot << 24 \| registry[owner][id & 0xFFFFFF]`; an ID not in the registry → a reserved local that never exists, so it resolves to null. **Any other owner: the original code, unchanged.** The owner may be a **per-thread copy** of the file: follow `+0x08` to the original before the lookup (RL-0049 A) | gives every record and reference of a sharing plugin a unique runtime ID. One site covers record headers, references, Papyrus `GetFormFromFile` and save loading |
 | C3 | `0xCDF570` (save plugin-list writer), 7 bytes at `0xCDF598` (§2.8) | write the list **without the sharing plugins**: the count becomes `keep + 1`, i.e. `files[0..keep]` (RL-0047) | otherwise the 1-byte count wraps (257 → 1) and the save is corrupted. Their forms are already saved under `AtlasSlot01.esp` (C2), so they are not needed in the list |
 
-| C4 (proposed, RL-0046; **not implemented**) | 10 sites (§2.7): 8 that use the local ID (L1–L4, L6–L9), the voice folder lookup (L5) and the reference comparison (L10) | for a form of a sharing plugin, use its **file-local** ID and **real** plugin from the registry, not the packed ID and the slot | without it a sharing plugin's FaceGen, face textures, voice files, SCOL meshes and interior cell blocks are looked up under the wrong name. Until C4 exists, plugins with those records are excluded (§2.4) |
+| C4 (proposed, RL-0046; **not implemented**; reduced by decision 5) | **2 sites:** the voice folder lookup (L5) and the reference comparison (L10). The other 8 (§2.7: L1–L4, L6–L9) use the local ID, which no longer changes | for a form of a sharing plugin, use its **file-local** ID and **real** plugin from the registry, not the packed ID and the slot | without it a sharing plugin's FaceGen, face textures, voice files, SCOL meshes and interior cell blocks are looked up under the wrong name. Kept local IDs solve this for all but the voice folder and the reference comparison. Until L5 and L10 exist, plugins that need them are excluded (§2.4) |
 
 - **C3 changes what a new save contains, so it is called out here explicitly.** It is still a valid save in the engine's own format. No existing save is ever opened for writing.
 - Without C3 the engine itself writes a broken save, as it does today with more than 255 plugins.
@@ -69,10 +69,11 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 - Automatically, **the full plugins from position 252 on** (not counting the slot), in load order. Plugins 0–251 keep their normal IDs (`0x00`–`0xFB`), the slot takes `0xFC`, and `0xFD` stays unused (RL-0045), so DLLs and scripts that compute `index << 24 | local` for them keep working.
 - **Excluded from sharing (stay below the limit, or Atlas refuses):** plugins with precombined meshes or previs. Precombines are found from the form's plugin through the reverse lookup (`0x36A220`), which would point at the slot. Atlas detects them by scanning the plugin (read-only) and tells the user to move them up the load order.
-- **Also excluded, until C4 exists (RL-0046, option b, since 0.10.21):**
-  - plugins that define NPC_, INFO, SCOL or interior CELL records, whose files or cell blocks the engine names after the local ID that packing changes;
-  - plugins that edit placed references of another sharing plugin (`TESObjectREFR::InitItemImpl` compares their index bytes, which would both be the slot's).
-  The dry run also says how many would share if C4 existed (option a).
+- **Also excluded (decision 5, RL-0049; since 0.10.26):**
+  - a plugin with an **ID clash**: an NPC_, INFO, SCOL or new interior CELL record whose local ID another sharing plugin already has. The log names both;
+  - until the L5 hook exists, plugins with dialogue (INFO): the voice folder is found by index byte;
+  - until the L10 hook exists, plugins that edit placed references of another sharing plugin (`TESObjectREFR::InitItemImpl` compares their index bytes, which would both be the slot's).
+  The dry run says how many more would share with each hook.
 - **Candidate, not applied (RL-0047 E):** plugins whose precombines or previs are only in edits of **Fallout4.esm** cells may be able to share. The mesh path, the `.uvd` path and the CDX keys all go through Fallout4.esm's name and index. Open: the previs readers' index loop (RL-0045). It needs an in-game test before decision 3 is narrowed.
 - Masters: a sharing plugin may be a master of another sharing plugin. Overrides go through `0x131FA0` with the master as owner, so C2 handles them the same way.
 
@@ -88,13 +89,15 @@ Atlas ships an **empty plugin**, `AtlasSlot01.esp`. It is a real, normal plugin 
 
 | Limitation | Effect | Decided |
 |---|---|---|
-| DLLs that compute `index << 24 \| local` for a sharing plugin | wrong form for that plugin only | accepted (DESIGN §8) |
+| DLLs that compute `index << 24 \| local` for a sharing plugin | right for every record that kept its ID (§2.9); wrong for the moved ones of that plugin | accepted (DESIGN §8) |
 | Reverse lookups (form → plugin) for sharing plugins' forms | report `AtlasSlot01.esp` | listed per site as found; precombines excluded (§2.4) |
 | Saves made with sharing need Atlas and the registry | §2.5 | accepted (DESIGN §8) |
 
 ---
 
 ### 2.7 C4: the local-ID sites (proposal; RL-0046)
+
+**Reduced by decision 5 (§2.9):** with kept local IDs, only **L5** and **L10** still need a hook. The other sites stay listed because they show which records must keep their ID, and what would break if one moved.
 
 **Status:** a proposal for review. Nothing here is implemented, hooked or patched. Every address is from the f4_decomp source (byte-matched to 1.10.163, so the code is CONFIRMED for that build). Each one must still be checked against the game's own bytes before it is used, as for C1–C3 (§6 step 3).
 
@@ -136,7 +139,7 @@ Left out for now:
 3. Run the same test with the plugin below the limit, as the control.
 4. Save, reload and compare. Reload with Atlas off: the packed forms are dropped and nothing else is affected.
 
-**Cost.** 10 sites, each its own hook and gate. With C4, the dry run's "Would share with C4" number becomes the real one.
+**Cost.** Two sites (L5, L10) after decision 5, each its own hook and gate. The dry run's `A4 sharing totals` line says how many more plugins each one would allow.
 
 ### 2.8 Hook-site proposals for C1–C3
 
@@ -160,17 +163,18 @@ Left out for now:
 - C2: the stage-1 timing (G4), and lookups of packed IDs. **Also while playing:** walk through cells that hold references of a sharing plugin, because the per-thread copies are used only then;
 - C3: save, reload and compare the plugin list (stage 2).
 
-### 2.9 Keep each record's own local ID (proposed, decision 5; RL-0049 D)
+### 2.9 Keep each record's own local ID (decision 5, accepted 2026-12-31; RL-0049 D)
 
-**The problem it solves:** the engine names FaceGen, face textures, voice files, SCOL meshes and interior cell blocks after a record's local ID. Packing from `0x800` changes that ID, so today plugins with NPCs, dialogue, SCOLs or interior cells are excluded, or need the ten C4 hooks.
+**The problem it solves:** the engine names FaceGen, face textures, voice files, SCOL meshes and interior cell blocks after a record's local ID. The first design packed every record from `0x800`, which changed that ID. Plugins with NPCs, dialogue, SCOLs or interior cells were then excluded, or needed the ten C4 hooks.
 
 **The rule:**
-1. Records the engine finds by local ID (NPC_, INFO, SCOL, new interior CELL) keep it. They are placed first, in load order.
+1. Records the engine finds by local ID (NPC_, INFO, SCOL, new interior CELL) keep it. They are placed before any other record.
 2. If one of them is already taken by another sharing plugin, the later plugin may not share. The log names the record and the plugin that has the ID.
 3. Every other record keeps its ID if it is free. Otherwise it moves to the highest free ID (from `0xFFFFFE` down).
-4. Assignments never change, as before (§2.2).
+4. Plugins that need no extra hook take their IDs first, then those that need L5 or L10, then the RL-0047 E candidates. Within each group, load order decides.
+5. Assignments never change (§2.2).
 
-| | Packing from `0x800` (accepted) | Keeping local IDs (proposed) |
+| | First design: packing from `0x800` | Decision 5: keeping local IDs |
 |---|---|---|
 | NPCs, SCOLs, interior cells | excluded until C4 | share with C1–C3 alone |
 | Dialogue with voice files | excluded until C4 | needs one hook (L5) |
@@ -180,9 +184,9 @@ Left out for now:
 | DLLs and scripts that compute `index << 24 \| local` | wrong form | right form for every record that kept its ID |
 | New limitation | none | two plugins whose NPCs (or dialogue, SCOLs, interior cells) use the same local IDs cannot both share. New Creation Kit plugins all start at `0x800`, so clashes will happen; the dry run counts them |
 
-**If clashes turn out to be common:** the slot could go to the plugins that clash least, or a second slot plugin could take the rest. Neither is designed until the numbers are in.
+**If clashes turn out to be common** in real load orders, the choices are to let the plugins that clash least share, or to add a second slot plugin. Neither is designed: the user's log decides whether it is needed.
 
-**Status:** measured in the dry run since 0.10.25, next to the accepted rule. Nothing changes until the user decides.
+**Status:** the dry run plans with this rule since 0.10.26 (0.10.25 reported it next to the first design). Effects in game are UNVERIFIED.
 
 ## 3. Open gates (must close before stage 2)
 
@@ -190,7 +194,7 @@ Left out for now:
 |---|---|---|
 | **G1 · F4SE co-save (E1)** · *source reviewed, RL-0043: not a blocker* | ~~F4SE writes its own plugin list with a `UInt8` count.~~ **Corrected:** 0.6.23 writes `PLGN` with a `UInt16` count. It keys each plugin by its **index byte** (`+0x370`), lets the last entry with a key win, and leaves out files whose byte is `FF`. With **C1** every sharing plugin and the slot are written and read back as `S`, so packed IDs resolve to themselves. **Remaining risk:** if the plugin behind the *last* `S` entry is missing at load, F4SE drops every packed form in every F4SE plugin's co-save data (fail-safe: dropped, never misread). | stage 2: (a) a round trip of F4SE Papyrus registrations on sharing plugins' forms; (b) one sharing plugin removed: forms dropped, with Atlas's warning. The `modInfoList` order and `+0x372` on full files are logged read-only since 0.10.17 (`File list (G1)`) |
 | G2 · which list the record loader walks | sharing plugins must load in load order like the rest | **Passed in the source (RL-0047, STRONG):** `0x120C80` walks the load-order list and loads every file whose index is not `FF`, so sharing plugins at the slot's index load in load order. Stage 1 still observes it |
-| G3 · other reverse lookups | any code that indexes the file arrays by an ID's top byte | **Audited in the decomp source (RL-0046): not passed as designed.** 7 top-byte lookups, 1 index comparison, and 9 places that use the runtime ID's low bits as the plugin's own ID in file names (FaceGen, face textures, voice, SCOL meshes, interior cell blocks). Packing breaks the last kind. Needs a fix (C4) or wider exclusions before stage 1; to be confirmed with FERS xrefs. **Keeping local IDs (§2.9) would avoid all of the last kind but the voice folder** |
+| G3 · other reverse lookups | any code that indexes the file arrays by an ID's top byte | **Audited in the decomp source (RL-0046): not passed as designed.** 7 top-byte lookups, 1 index comparison, and 9 places that use the runtime ID's low bits as the plugin's own ID in file names (FaceGen, face textures, voice, SCOL meshes, interior cell blocks). Packing breaks the last kind. Needs a fix (C4) or wider exclusions before stage 1; to be confirmed with FERS xrefs. **Decision 5 (§2.9) avoids all of the last kind but the voice folder.** Still open: L5 and L10 |
 | G4 · hook cost | `0x131FA0` runs for every record and reference (millions per start) | **Estimate from the source (RL-0047):** one call per record plus one per form-ID field (`AddCompileIndex`, 323 loaders). The fast path is one byte compare, so roughly 20–80 ms per start (UNVERIFIED). Stage-1 measurement; target: no measurable startup change (as the A3 trace, RL-0019) |
 | G5 · `0x131FA0` hook site | it is a 55-byte leaf function | **Proposal written (§2.8), C2's bytes pending the next log:** the leaf makes no calls, so a full detour is possible. Exact entry bytes come from the next code comparison. Refused if another mod already patched it (RL-0042 found one such patch elsewhere) |
 
@@ -201,7 +205,7 @@ Left out for now:
 | Risk | Mitigation |
 |---|---|
 | **Index `0xFD` is special in previs culling (RL-0045; decided 2026-12-26).** `BSPreCulledObjects` keys its ID → 3D map by form ID, and the engine registers its runtime precombined meshes there as `0xFD` + cell + counter. With 254 or more full plugins the slot would sit at `0xFD` (keep = limit − 1). Today, unmodified, the 254th full plugin sits there too | **done in 0.10.19:** the slot never takes `0xFD` (252 real plugins keep `0x00`–`0xFB`, the slot takes `0xFC`; an installed slot at `0xFD` or later is planned at `0xFC` with a warning), and the limit check warns about a full plugin at `0xFD` (`WARNING: full plugin at index FD`). **0.10.20:** sharing starts at 254 full plugins, so under A4 no plugin ever gets `0xFD`. Effect in game UNVERIFIED |
-| **Packed local IDs break asset names (RL-0046, NEW).** FaceGen head meshes (`0x5B8F90`), face textures (`0x5B57F0`, `0x6938A0`), voice files (`0x6124F0`, folder by top byte in `0x6135D0`) and SCOL meshes (`0x2FCE40`, `0x2FE850`) are named after the form's runtime local ID, which packing changes. Interior cell blocks (`0x3AE720`, `0x3AE7B0`) are computed from it too | option (b) is in the dry run since 0.10.21: such plugins are excluded, and the log counts how many would share with C4. Option (a), C4, is proposed in §2.7 and not implemented. Effect in game UNVERIFIED (missing FaceGen may fall back to a runtime head; missing voice gives silent lines) |
+| **Packed local IDs break asset names (RL-0046, NEW).** FaceGen head meshes (`0x5B8F90`), face textures (`0x5B57F0`, `0x6938A0`), voice files (`0x6124F0`, folder by top byte in `0x6135D0`) and SCOL meshes (`0x2FCE40`, `0x2FE850`) are named after the form's runtime local ID, which packing changes. Interior cell blocks (`0x3AE720`, `0x3AE7B0`) are computed from it too | **decision 5 (§2.9):** those records keep their local ID, or the plugin does not share. Dialogue waits for the L5 hook. Effect in game UNVERIFIED (missing FaceGen may fall back to a runtime head; missing voice gives silent lines) |
 | **Per-thread file copies (RL-0049 A, NEW).** Cells and references stream in through copies of the file object. A lookup by file pointer misses them, so a sharing plugin's references would vanish during play while start-up looks fine | C2 follows the copy's link (`+0x08`) to the original first. Covered by the model test; the stage-1 test must include walking through cells |
 | A missed conversion path gives wrong forms silently | all 11 direct callers of `0x131FA0` are known; G3; stage-1 diagnostics compare every lookup of a slot ID against the registry |
 | Another mod hooks the same functions | byte checks before any patch (as A3); refuse and log |
@@ -235,7 +239,7 @@ Each stage ends with a log review before the next starts. **Rollback** at any st
 
 ## 7. Decisions (recorded 2026-12-20)
 
-The user accepted all four. The gates in §3 stay open; C1–C3 still need their own hook-site proposal (§6 step 3).
+The user accepted all five. The gates in §3 stay open; C1–C3 still need their own hook-site proposal (§6 step 3).
 
 | Question | Decision |
 |---|---|
@@ -243,7 +247,7 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
 | 2. **C3:** new saves written while sharing is active leave the sharing plugins out of the save's plugin list? | **Accepted** |
 | 3. **Plugins with precombines/previs** may not share (Atlas asks the user to move them below 254)? | **Accepted** |
 | 4. **Start stage 0** (the read-only dry run) now? | **Accepted**; implemented in 0.10.14 (§8) |
-| 5. **Keep each record's own local ID** when it is free (§2.9), instead of packing from `0x800`? (2026-12-31) | **Waiting for the user.** Best decided with the next log's numbers |
+| 5. **Keep each record's own local ID** when it is free (§2.9), instead of packing from `0x800`? (2026-12-31) | **Accepted** (2026-12-31); in the dry run since 0.10.26. The user's next log shows how many plugins clash |
 
 ## 8. Stage 0: the dry run (0.10.14)
 
@@ -257,12 +261,12 @@ The user accepted all four. The gates in §3 stay open; C1–C3 still need their
      - **new cells:** their precombined meshes and previs files are named after this plugin and the cell's FormID (`meshes\precombined\<plugin>\<cell>_…`, `vis\<plugin>\<cell>.uvd`). Under sharing the game would look under the slot's name, so the files would have to move, as the Multiplexer does when it compiles a new cell (its `PRECOMBINED_CELLS_DESIGN.md`), or be rebaked;
      - **override cells only:** the files are named after the master, which keeps its index. What would change is the numbering of the previs ID table, which follows the winning plugin (Multiplexer P2b). **UNVERIFIED** for A4: whether the game resolves these paths from the defining plugin under sharing. Until that is shown in game, these plugins stay excluded;
    - CELL records that could not be read (a corrupt compressed record). Such a plugin is excluded too (fail closed), since its precombines are not ruled out;
-   - since 0.10.21, its new NPC_, INFO, SCOL and interior CELL records (`Named by local ID`), and the sharing plugins whose references it edits (RL-0046). Either excludes it until C4 exists;
+   - since 0.10.21, its new NPC_, INFO, SCOL and interior CELL records (`Named by local ID`), and the sharing plugins whose references it edits (RL-0046);
    - since 0.10.23:
      - for the edits of cells, how many are of Fallout4.esm cells. A plugin excluded only for precombines in Fallout4.esm cells is flagged as an RL-0047 E candidate (still excluded), and `A4 dry run done` counts them;
      - the `A4 save plugin list (C3, RL-0047)` line: the 8-bit count the game writes today, and the count with C3;
-   - since 0.10.25: whether it could share if records kept their local IDs (§2.9), which hooks it would still need, and any ID clash. `A4 if records keep their local IDs (RL-0049)` gives the totals. A plugin that cannot be read to its end is now excluded;
-   - the packed range it would get and three sample assignments (`file-local → slot-local`, from `0x000800`, in load order then by file-local ID);
+   - since 0.10.26, its IDs under decision 5: how many records keep theirs, how many move, and any clash. A clash, dialogue (L5) or edits of another sharing plugin's references (L10) exclude it. `A4 sharing totals (decision 5, RL-0049)` counts how many would share now, and with each further hook or test. A plugin that cannot be read to its end is excluded (0.10.25);
+   - three sample assignments (`file-local → slot-local`), moved records first;
 4. logs the registry size against the slot's capacity, and the G1 result (RL-0043).
 
 Nothing is stored: the registry exists only in memory for the log. Nothing is hooked, called or written.
@@ -270,11 +274,11 @@ Nothing is stored: the registry exists only in memory for the log. Nothing is ho
 `iA4DryRunLimit=N` (2–254) **simulates** a lower limit so the plan can be checked on a load order under 254 (e.g. `200` on a 218-plugin setup makes the last 19 full plugins "share"). The log says SIMULATED.
 
 Unit tests (`test_research`, `test_f4se`):
-- 257 full plugins give the slot at `FC` (`FD` left unused), five sharing plugins, today's bytes `FC`, `FD`, `FE`, `FF`, `00`, and packing from `0x800`;
+- 257 full plugins give the slot at `FC` (`FD` left unused), five sharing plugins, today's bytes `FC`, `FD`, `FE`, `FF`, `00`; the first keeps its IDs, and two others with the same IDs move to the top of the slot;
 - an installed slot at `FD` is planned at `FC`, with a warning;
 - a plugin defining a PCMB cell is excluded for its new cells, one editing a master's compressed XPRI cell for override cells only, one with a corrupt compressed cell as unreadable;
 - a sharing plugin can be a master of another;
 - a simulated limit with the slot installed;
 - the CELL marker scan, new and override cells counted apart, compressed records inflated;
-- NPC_, INFO, SCOL and new interior cells exclude a plugin; an exterior cell does not; a cell without DATA counts as interior; editing a reference of another sharing plugin excludes; "Would share with C4" counts them back (0.10.21);
+- NPC_, SCOL and new interior cells share when their IDs are free and clash when not; INFO waits for L5; a cell without DATA counts as interior; editing a reference of another sharing plugin waits for L10; a previs candidate must also keep its references' IDs (0.10.26);
 - the setting is off by default.
