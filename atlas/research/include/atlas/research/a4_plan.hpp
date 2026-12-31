@@ -63,6 +63,19 @@ namespace atlas::research
         [[nodiscard]] bool Any() const noexcept { return npcs || dialogue || staticCollections || interiorCells; }
     };
 
+    /// The same plugin under RL-0049's packing rule: a record keeps its own local ID in the slot whenever it is free, and
+    /// records the engine finds by local ID must keep it. A measurement next to the plan's own rule, not part of it.
+    struct A4KeptIds
+    {
+        bool considered = false;   ///< false: unreadable, or precombines/previs that sharing would break
+        bool fits = false;         ///< every record that must keep its local ID can
+        std::string refusal;       ///< why it does not fit: the clashing record and who has the ID
+        std::uint64_t kept = 0, moved = 0;
+        bool needsVoiceHook = false;       ///< INFO: the voice folder is found by index byte (C4 L5, 0x6135D0)
+        bool needsReferenceHook = false;   ///< edits references of a plugin that also fits (C4 L10, 0x3ED0F0)
+        bool needsPrevisTest = false;      ///< precombines/previs in Fallout4.esm cells only (RL-0047 E): test in game first
+    };
+
     struct A4SharingPlugin
     {
         std::string name;
@@ -90,6 +103,7 @@ namespace atlas::research
         bool excluded = false;
         A4Exclusion exclusion = A4Exclusion::None;
         std::string exclusionReason;   ///< names what triggered it, and what to do
+        A4KeptIds keptIds;
         std::optional<std::uint32_t> packedFirst, packedLast;
         std::vector<A4Assignment> sample;
     };
@@ -116,6 +130,15 @@ namespace atlas::research
         /// those, the ones with no local-ID-named records, which would share under today's rules if the candidate holds.
         std::uint32_t baseGameCellCandidates = 0;
         std::uint32_t baseGameCellCandidatesWithoutLocalIds = 0;
+        /// How many of `sharing` could share if records kept their local IDs (RL-0049). Each number includes the ones
+        /// before it: with only C1-C3; with the voice folder hook (L5); with the reference hook (L10) too; and if the
+        /// in-game previs test passes.
+        struct KeptIdTotals
+        {
+            std::uint32_t withC1toC3 = 0, withVoiceHook = 0, withReferenceHook = 0, withPrevisTest = 0;
+            std::uint32_t clashes = 0;   ///< considered, but a record that must keep its ID cannot
+            std::uint64_t kept = 0, moved = 0;
+        } keptIds;
         /// The save's plugin list (RL-0047 D): the 8-bit full-plugin count the game writes today, and with C3.
         std::uint32_t savedFullCountToday = 0;
         std::uint32_t savedFullCountWithC3 = 0;

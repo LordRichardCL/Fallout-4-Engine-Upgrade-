@@ -9,7 +9,8 @@ one) for every RVA Atlas cites in:
 
 For each it reports the function's name and name source (the decomp's "// src:" note) in both, and flags:
 - a changed name or name source;
-- an address that is no longer a function start, or never was one.
+- an address that is no longer a function start, or never was one;
+- a length in the code comparison's default list that is not the function's size in the newer commit.
 
 Read-only. It prints addresses and the decomp's names only, never its code.
 
@@ -55,6 +56,12 @@ def cited_rvas(repo):
             v = int(m.group(1), 16)
             add(v - IMAGE_BASE if v >= IMAGE_BASE else v, os.path.basename(rel))
     return found
+
+
+def listed_sizes(repo):
+    """RVA -> length for the exact targets of the code comparison's default list."""
+    text = open(os.path.join(repo, CITED_FILES[0]), encoding='utf-8').read()
+    return {int(m.group(1), 16): int(m.group(2)) for m in re.finditer(r'\{\s*(0x[0-9A-Fa-f]+),\s*(\d+),\s*"[^"]*",\s*true\s*\}', text)}
 
 
 def provenance(chunk):
@@ -110,6 +117,10 @@ def main():
         lines += ['Not a function start in the new commit (a global, a rejected entry, or inside a function):', '']
         lines += [f'- `{rva:#x}` ({where}){": was " + short(o[0]) if o else ""}' for rva, o, where in missing]
         lines.append('')
+    sizes = listed_sizes(a.repo)
+    wrong = [(rva, n, new[rva][1] if rva in new else None) for rva, n in sorted(sizes.items()) if rva not in new or new[rva][1] != n]
+    lines += [f'Code comparison lengths: {len(sizes) - len(wrong)} of {len(sizes)} are the whole function in the new commit.']
+    lines += [f'- `{rva:#x}`: listed {n}, the decomp has {size}' for rva, n, size in wrong] + ['']
     text = '\n'.join(lines)
     if a.out:
         open(a.out, 'w', encoding='utf-8').write(text)

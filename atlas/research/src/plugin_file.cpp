@@ -30,6 +30,8 @@ namespace atlas::research
         // Placed reference types (xEdit wbDefinitionsFO4): TESObjectREFR::InitItemImpl compares their top byte (RL-0046 B).
         constexpr std::array<std::uint32_t, 10> kReferenceTypes = { Sig("REFR"), Sig("ACHR"), Sig("PGRE"), Sig("PMIS"), Sig("PARW"),
                                                                      Sig("PBAR"), Sig("PBEA"), Sig("PCON"), Sig("PFLA"), Sig("PHZD") };
+        // Records the engine names files after by local ID (RL-0046 C). Interior CELLs are added once their DATA is read.
+        constexpr std::array kLocalIdNamedTypes{ Sig("NPC_"), Sig("INFO"), Sig("SCOL") };
         constexpr std::array kPrecombineMarkers{ Sig("PCMB"), Sig("XCRI") };
         constexpr std::array kPrevisMarkers{ Sig("VISI"), Sig("RVIS"), Sig("XPRI") };
         constexpr std::array kWorldTypes{ Sig("WRLD"), Sig("CELL"), Sig("LAND"), Sig("NAVM"), Sig("REFR"),
@@ -289,17 +291,27 @@ namespace atlas::research
                     if (std::find(kReferenceTypes.begin(), kReferenceTypes.end(), h.type) != kReferenceTypes.end())
                         ++s.overrideRefsByMaster[masterIndex];
                 }
-                else if (masterIndex == masterCount)
+                else
                 {
-                    ++s.newRecords;
+                    if (masterIndex == masterCount)
+                    {
+                        ++s.newRecords;
+                        s.minNewLocalId = std::min(s.minNewLocalId, local);
+                        s.maxNewLocalId = std::max(s.maxNewLocalId, local);
+                        if (local > 0xFFF) ++s.newRecordsAboveLightRange;
+                        if (local < 0x800) ++s.newRecordsBelow0x800;
+                    }
+                    else ++s.malformedFormIds;
                     ++s.newRecordsByType[FourCC(h.type)];
-                    s.minNewLocalId = std::min(s.minNewLocalId, local);
-                    s.maxNewLocalId = std::max(s.maxNewLocalId, local);
-                    if (local > 0xFFF) ++s.newRecordsAboveLightRange;
-                    if (local < 0x800) ++s.newRecordsBelow0x800;
-                    if (options.collectNewLocalIds) s.newLocalIds.push_back(local);
+                    if (options.collectNewLocalIds)
+                    {
+                        s.newLocalIds.push_back(local);
+                        if (std::find(kLocalIdNamedTypes.begin(), kLocalIdNamedTypes.end(), h.type) != kLocalIdNamedTypes.end())
+                            s.newNamedLocalIds.push_back(local);
+                        if (std::find(kReferenceTypes.begin(), kReferenceTypes.end(), h.type) != kReferenceTypes.end())
+                            s.newReferenceLocalIds.push_back(local);
+                    }
                 }
-                else ++s.malformedFormIds;
                 if (options.scanCells && h.type == kCELL)
                 {
                     auto& markers = masterIndex < masterCount ? s.overrideCells : s.newCells;
@@ -320,6 +332,8 @@ namespace atlas::research
                         if (checked) ++s.compressedCells;
                     }
                     else checked = ScanCellBody(cell, markers, problem);
+                    if (checked && options.collectNewLocalIds && masterIndex >= masterCount && markers.interior != before.interior)
+                        s.newNamedLocalIds.push_back(local);
                     if (checked && masterIndex == 0 && masterCount > 0)
                     {
                         // Same cell, counted again for the first master: copy what this scan added.
@@ -337,6 +351,7 @@ namespace atlas::research
                 }
                 pos = end;
             }
+            s.complete = pos >= fileSize;   // every early exit above leaves pos inside the file
             if (s.newRecords == 0) s.minNewLocalId = 0;
         }
 

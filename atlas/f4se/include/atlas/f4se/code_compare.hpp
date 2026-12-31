@@ -9,6 +9,7 @@
 // address stays a reviewed, manual edit of the address database.
 //
 // Range rule (the GOG script hashes exactly the range the log names, so the rule lives only here):
+//   - an exact target (the whole default list): the length it gives;
 //   - a RUNTIME_FUNCTION in .pdata that begins exactly at the RVA and is not a chained fragment: its range;
 //   - otherwise (leaf functions have no .pdata entry): a fixed window of the target's length, or 0x40 bytes.
 //   Ranges are capped at kMaxCompareBytes.
@@ -24,7 +25,7 @@ namespace atlas::f4se
 {
     inline constexpr std::uint32_t kMaxCompareBytes = 0x2000;
     inline constexpr std::uint32_t kDefaultCompareWindow = 0x40;
-    inline constexpr std::size_t kMaxCompareTargets = 32;
+    inline constexpr std::size_t kMaxCompareTargets = 48;
 
     struct CodeTarget
     {
@@ -45,7 +46,7 @@ namespace atlas::f4se
         std::vector<std::uint8_t> bytes;
     };
 
-    /// The research candidates from RL-0025 to RL-0034 (GOG 1.10.163.0 addresses), plus two controls that are
+    /// The research candidates from RL-0025 to RL-0049 (GOG 1.10.163.0 addresses), whole functions, plus two controls that are
     /// already known to match Steam (LookupByID 0x152C90, and 0x119D70 from RL-0029).
     [[nodiscard]] const std::vector<CodeTarget>& DefaultCodeTargets();
 

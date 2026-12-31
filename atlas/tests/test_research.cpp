@@ -534,8 +534,23 @@ TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharin
     CHECK_EQ(*plan.sharing[3].packedFirst, 0x801u);   // the excluded P3 and P4 take nothing
     CHECK_EQ(plan.registryRecords, 2u);
 
+    // The same plugins if records keep their local IDs (RL-0049). All define 000800: P4's interior cell must keep it, so
+    // P2's weapon and P5's exterior cell move, and P3 (its NPC must keep 000800 too) clashes. P6 edits P2's reference.
+    CHECK_EQ(plan.keptIds.withC1toC3, 3u);
+    CHECK_EQ(plan.keptIds.withVoiceHook, 3u);
+    CHECK_EQ(plan.keptIds.withReferenceHook, 4u);
+    CHECK_EQ(plan.keptIds.withPrevisTest, 4u);
+    CHECK_EQ(plan.keptIds.clashes, 1u);
+    CHECK_EQ(plan.sharing[0].keptIds.moved, 1u);
+    CHECK_EQ(plan.sharing[2].keptIds.kept, 1u);
+    CHECK_EQ(plan.sharing[1].keptIds.refusal, std::string("record 000800 must keep its ID, but P4.esp already has it"));
+    CHECK(plan.sharing[4].keptIds.needsReferenceHook);
+
     // atlas-inspect a4plan prints the same plan offline
     const auto text = FormatA4Plan(plan);
+    CHECK(text.find("kept local IDs (RL-0049): no, record 000800 must keep its ID, but P4.esp already has it") != std::string::npos);
+    CHECK(text.find("kept local IDs (RL-0049): shares with the reference hook (L10), 0 kept, 0 moved") != std::string::npos);
+    CHECK(text.find("3 would share with C1-C3 alone; 3 with the voice hook (L5); 4 with the reference hook (L10) too; 4 if the previs test passes; 1 with an ID clash") != std::string::npos);
     CHECK(text.find("7 full plugins, limit 3 (SIMULATED), usable 3") != std::string::npos);
     CHECK(text.find("Slot AtlasSlot01.esp at index 02 (would be added); 2 plugins keep their index") != std::string::npos);
     CHECK(text.find("the save stores 7 of 7 full plugin names today; 3 with C3") != std::string::npos);
@@ -543,6 +558,68 @@ TEST_CASE("A4 dry run: records named after their local ID, and edits of a sharin
     CHECK(text.find("Would share 2, excluded 3:") != std::string::npos);
     CHECK(text.find("local-ID names 2, edits of shared references 1") != std::string::npos);
     CHECK(text.find("Would share with C4: 5") != std::string::npos);
+}
+
+TEST_CASE("A4 dry run: with kept local IDs, dialogue needs only the voice hook, and a previs candidate must keep its references (RL-0049)")
+{
+    const auto dir = kTmp / "a4kept";
+    const auto order = FullOrder(dir, 7, [](int i) {
+        switch (i)
+        {
+        case 2: return Concat({ Group("NPC_", Record("NPC_", 0x01000900, Sub("EDID", Str("N")))), Group("SCOL", Record("SCOL", 0x01000901, Bytes{})) });
+        case 3: return Group("INFO", Record("INFO", 0x01000902, Bytes{}));
+        case 4: return Concat({ Group("CELL", Record("CELL", 0x00001234, Concat({ Sub("EDID", Str("B")), Sub("XPRI", Bytes(8, 0)) }))),
+                                Group("REFR", Record("REFR", 0x01000903, Bytes{})) });   // a candidate, its reference fits
+        case 5: return Concat({ Group("CELL", Record("CELL", 0x00001234, Concat({ Sub("EDID", Str("B")), Sub("XPRI", Bytes(8, 0)) }))),
+                                Group("REFR", Record("REFR", 0x01000902, Bytes{})) });   // a candidate whose reference clashes with P3
+        case 6: return Group("CELL", Record("CELL", 0x01000A00, Concat({ Sub("EDID", Str("X")), Sub("PCMB", Bytes(4, 0)) })));
+        default: return Bytes{};
+        }
+    });
+    A4PlanOptions options;
+    options.fullLimit = 3;
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    REQUIRE_EQ(plan.sharing.size(), 5u);   // P2-P6
+    CHECK_EQ(plan.sharing[0].keptIds.kept, 2u);
+    CHECK(!plan.sharing[0].keptIds.needsVoiceHook);
+    CHECK(plan.sharing[0].excluded);   // the accepted rule is unchanged: this is a measurement beside it
+    CHECK(plan.sharing[1].keptIds.fits && plan.sharing[1].keptIds.needsVoiceHook);
+    CHECK(plan.sharing[2].keptIds.fits && plan.sharing[2].keptIds.needsPrevisTest);
+    CHECK(!plan.sharing[3].keptIds.fits);
+    CHECK_EQ(plan.sharing[3].keptIds.refusal, std::string("record 000902 must keep its ID, but P3.esp already has it"));
+    CHECK(!plan.sharing[4].keptIds.considered);   // precombines in a new cell: found by index byte, not by local ID
+    CHECK_EQ(plan.keptIds.withC1toC3, 1u);
+    CHECK_EQ(plan.keptIds.withVoiceHook, 2u);
+    CHECK_EQ(plan.keptIds.withReferenceHook, 2u);
+    CHECK_EQ(plan.keptIds.withPrevisTest, 3u);
+    CHECK_EQ(plan.keptIds.clashes, 1u);
+}
+
+TEST_CASE("A4 dry run: a plugin that cannot be read to its end is excluded, and its unknown master bytes count as its own records")
+{
+    const auto dir = kTmp / "a4damaged";
+    auto order = FullOrder(dir, 5, [](int i) {
+        // Master byte 07 with one master: the engine takes the record as this plugin's own (RL-0031).
+        if (i == 3) return Group("NPC_", Concat({ Record("NPC_", 0x01000800, Bytes{}), Record("NPC_", 0x07000801, Bytes{}) }));
+        return Group("WEAP", Record("WEAP", 0x01000800, Sub("EDID", Str("A"))));
+    });
+    // P4: a good record, then one that claims more bytes than the file has. A cell after it would never be seen.
+    auto damaged = Concat({ Tes4({ "Fallout4.esm" }), Record("WEAP", 0x01000800, Bytes{}), Record("WEAP", 0x01000801, Bytes(8, 0)) });
+    damaged.resize(damaged.size() - 4);
+    Write(dir, "P4.esp", damaged);
+    A4PlanOptions options;
+    options.fullLimit = 3;
+    const auto plan = PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    REQUIRE_EQ(plan.sharing.size(), 3u);   // P2, P3, P4
+    CHECK(!plan.sharing[0].excluded);
+    CHECK_EQ(plan.sharing[1].localIdNamed.npcs, 2u);
+    CHECK_EQ(plan.sharing[1].newRecords, 1u);
+    CHECK_EQ(plan.sharing[1].keptIds.kept, 2u);
+    CHECK(plan.sharing[2].excluded);
+    CHECK(plan.sharing[2].exclusion == A4Exclusion::Unreadable);
+    CHECK(plan.sharing[2].exclusionReason.find("could not be read to its end") != std::string::npos);
+    CHECK(!plan.sharing[2].keptIds.considered);
+    CHECK(!plan.sharing[2].problems.empty());
 }
 
 TEST_CASE("cell scan: a cell without DATA counts as interior (fail closed)")

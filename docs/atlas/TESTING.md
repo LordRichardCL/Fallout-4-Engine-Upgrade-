@@ -152,8 +152,9 @@ Design and risks: `PROPOSAL_A3_LOOKUP_TRACING.md` (approved 2026-12-13). Decisio
 4. **Optional:** run `atlas\tools\code-compare\Compare-AtlasCode.ps1 -GogExe <GOG Fallout4.exe> -Log <the log>`, and send its MATCH/DIFFER output.
 5. **What to look for:**
    - `A4 dry run done`: the counts per exclusion, `Would share with C4`, and `Fallout4.esm-cell candidates`;
+   - `A4 if records keep their local IDs (RL-0049)` (0.10.25+): how many plugins could share under the proposed rule, and the ID clashes. This is the number decision 5 needs;
    - `A4 save plugin list (C3, RL-0047)`: how many names the save would keep today, and with C3;
-   - `Code comparison done`: how many functions were fingerprinted;
+   - `Code comparison done`: how many functions were fingerprinted (34 of 34 since 0.10.25);
    - `Code identity check (f4_decomp image_check)` (0.10.24+): `Matched` should be 15 or 16 of 16. A lower number, with its `Code identity mismatch` lines, means another build or a mod that patched that code. Note which code-patching mods are installed (for example the runtime precombine/previs mods).
 6. **Offline, no game needed (0.10.24+):** from the zip's `AtlasDiagnostics\Tools` folder, run `atlas-inspect.exe a4plan "<game>\Data" "%LOCALAPPDATA%\Fallout4\plugins.txt" --limit 200`. It prints the same plan as the in-game dry run, one row per sharing plugin. Send its output too if you can. It works for any game version.
 

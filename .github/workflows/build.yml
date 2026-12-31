@@ -55,6 +55,10 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [windows, ghidra-integration]
     runs-on: ubuntu-latest
+    # One at a time, so the check below and the replacement are not interleaved with another build's.
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -71,6 +75,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # Builds can finish out of order: never replace a newer commit's zip with an older one's.
+          published="$(gh api "repos/$GH_REPO/commits/latest" --jq .sha 2>/dev/null || true)"
+          if [[ "$published" =~ ^[0-9a-f]{40}$ ]]; then
+            if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$published" --jq .status)" = ahead ]; then
+              echo "latest already holds $published, which is newer than $GITHUB_SHA; keeping it"
+              exit 0
+            fi
+          fi
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest dist/FERS-win-x64.zip dist/AtlasDiagnostics-F4SE.zip \
             --prerelease --target "$GITHUB_SHA" --title "Latest build (main)" \

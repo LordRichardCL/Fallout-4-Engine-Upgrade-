@@ -1,5 +1,7 @@
 #include "atlas/research/a4_plan.hpp"
 
+#include "atlas/identity/identity.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cctype>
@@ -13,6 +15,82 @@ namespace atlas::research
         {
             std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return s;
+        }
+
+        /// What the plan needs from one sharing plugin's file.
+        struct Read
+        {
+            std::vector<std::string> masters;
+            std::map<std::uint32_t, std::uint64_t> refOverrides;
+            std::vector<std::uint32_t> newLocalIds, named, references;
+        };
+
+        // RL-0049: the same plugins with the rule "a record keeps its local ID if it is free". Built with the registry
+        // A4 would use, in memory only.
+        void MeasureKeptIds(A4Plan& plan, const std::vector<Read>& reads)
+        {
+            // Plugins that need nothing beyond C1-C3 take their IDs first, then those with dialogue, then the previs
+            // candidates, so a plugin that needs more work never costs one that needs less.
+            std::vector<std::size_t> groups[3];
+            for (std::size_t k = 0; k < plan.sharing.size(); ++k)
+            {
+                auto& s = plan.sharing[k];
+                auto& m = s.keptIds;
+                m.needsPrevisTest = s.baseGameCellCandidate;
+                // Everything but unreadable files and precombines/previs that sharing would break.
+                m.considered = s.read && (m.needsPrevisTest || s.exclusion == A4Exclusion::None || s.exclusion == A4Exclusion::LocalIdNames ||
+                                          s.exclusion == A4Exclusion::SharedReferenceOverrides);
+                m.needsVoiceHook = s.localIdNamed.dialogue != 0;
+                if (m.considered) groups[m.needsPrevisTest ? 2 : m.needsVoiceHook ? 1 : 0].push_back(k);
+            }
+
+            identity::Registry registry;
+            for (const auto& group : groups)
+            {
+                std::vector<identity::ShareRequest> requests;
+                for (const auto k : group)
+                {
+                    identity::ShareRequest q{ plan.sharing[k].name, reads[k].named, reads[k].newLocalIds };
+                    // Previs lists name references, and the engine looks them up by local ID under every index (RL-0049).
+                    if (plan.sharing[k].keptIds.needsPrevisTest)
+                        q.mustKeep.insert(q.mustKeep.end(), reads[k].references.begin(), reads[k].references.end());
+                    requests.push_back(std::move(q));
+                }
+                const auto results = registry.Extend(requests);
+                for (std::size_t i = 0; i < group.size(); ++i)
+                {
+                    auto& m = plan.sharing[group[i]].keptIds;
+                    m.fits = results[i].accepted;
+                    m.refusal = results[i].refusal;
+                    if (m.fits) { m.kept = results[i].kept; m.moved = results[i].moved; }
+                }
+            }
+
+            // Checked against every plugin that fits, so it may ask for the hook when it is not needed, never the reverse.
+            for (std::size_t k = 0; k < plan.sharing.size(); ++k)
+                for (const auto& [masterIndex, n] : reads[k].refOverrides)
+                {
+                    if (masterIndex >= reads[k].masters.size()) continue;
+                    const auto master = Lower(reads[k].masters[masterIndex]);
+                    for (std::size_t j = 0; j < plan.sharing.size(); ++j)
+                        if (j != k && plan.sharing[j].keptIds.fits && Lower(plan.sharing[j].name) == master) plan.sharing[k].keptIds.needsReferenceHook = true;
+                }
+
+            auto& t = plan.keptIds;
+            for (const auto& s : plan.sharing)
+            {
+                const auto& m = s.keptIds;
+                if (!m.considered) continue;
+                if (!m.fits) { ++t.clashes; continue; }
+                t.kept += m.kept;
+                t.moved += m.moved;
+                ++t.withPrevisTest;
+                if (m.needsPrevisTest) continue;
+                ++t.withReferenceHook;
+                if (m.needsReferenceHook) continue;
+                ++t.withVoiceHook;
+                if (!m.needsVoiceHook) ++t.withC1toC3;
+            }
         }
     }
 
@@ -73,12 +151,6 @@ namespace atlas::research
 
         // Pass 1: read each plugin; decision 3, unreadable files and local-ID-named records (RL-0046 C) exclude it.
         const std::string move = ": move it before full position " + std::to_string(plan.keep);
-        struct Read
-        {
-            std::vector<std::string> masters;
-            std::map<std::uint32_t, std::uint64_t> refOverrides;
-            std::vector<std::uint32_t> newLocalIds;
-        };
         std::vector<Read> reads;
         for (std::size_t i = plan.keep; i < full.size(); ++i)
         {
@@ -127,11 +199,15 @@ namespace atlas::research
                 r.masters = sum.header.masters;
                 r.refOverrides = std::move(sum.overrideRefsByMaster);
                 r.newLocalIds = std::move(sum.newLocalIds);
+                r.named = std::move(sum.newNamedLocalIds);
+                r.references = std::move(sum.newReferenceLocalIds);
 
                 // Decision 3: any precombine/previs data excludes the plugin. The reason says which kind of cell, because
                 // they differ: a new cell's files are named after this plugin (they would have to move to the slot's
                 // name), an override's are named after the master. Cells that could not be read exclude it too.
-                if (s.newCells.Any())
+                if (!sum.complete)
+                    exclude(A4Exclusion::Unreadable, "the file could not be read to its end (see the read problem), so precombines are not ruled out");
+                else if (s.newCells.Any())
                     exclude(A4Exclusion::NewCellPrecombines, "precombines/previs in new cells it defines" + move);
                 else if (s.overrideCells.Any())
                 {
@@ -223,6 +299,7 @@ namespace atlas::research
             plan.registryRecords += ids.size();
         }
         if (!plan.registryFits) plan.warnings.push_back("the sharing plugins' new records do not fit one slot's 24-bit space");
+        MeasureKeptIds(plan, reads);
         return plan;
     }
 
@@ -258,6 +335,14 @@ namespace atlas::research
                 static_cast<unsigned long long>(l.staticCollections), static_cast<unsigned long long>(l.interiorCells), s.name.c_str());
             if (s.excluded) add("                 %s\n", s.exclusionReason.c_str());
             if (s.baseGameCellCandidate) out += "                 candidate (RL-0047 E): precombines only in Fallout4.esm cells\n";
+            const auto& m = s.keptIds;
+            if (m.considered && !m.fits) add("                 kept local IDs (RL-0049): no, %s\n", m.refusal.c_str());
+            else if (m.considered)
+                add("                 kept local IDs (RL-0049): %s%s%s%s, %llu kept, %llu moved\n",
+                    m.needsVoiceHook || m.needsReferenceHook || m.needsPrevisTest ? "shares with" : "shares",
+                    m.needsVoiceHook ? " the voice hook (L5)" : "", m.needsReferenceHook ? " the reference hook (L10)" : "",
+                    m.needsPrevisTest ? " a passed previs test" : "", static_cast<unsigned long long>(m.kept),
+                    static_cast<unsigned long long>(m.moved));
         }
         const auto excluded = plan.sharing.size() - counts[0];
         add("\nWould share %zu, excluded %zu: precombines in new cells %u, in override cells only %u, unreadable cells %u, "
@@ -268,6 +353,10 @@ namespace atlas::research
             counts[static_cast<int>(A4Exclusion::SharedReferenceOverrides)]);
         add("Would share with C4: %u (C4 not implemented). Fallout4.esm-cell candidates: %u (%u without local-ID records)\n",
             plan.sharableWithC4, plan.baseGameCellCandidates, plan.baseGameCellCandidatesWithoutLocalIds);
+        add("If records keep their local IDs (RL-0049): %u would share with C1-C3 alone; %u with the voice hook (L5); %u with the "
+            "reference hook (L10) too; %u if the previs test passes; %u with an ID clash\n",
+            plan.keptIds.withC1toC3, plan.keptIds.withVoiceHook, plan.keptIds.withReferenceHook, plan.keptIds.withPrevisTest,
+            plan.keptIds.clashes);
         add("Registry: %llu records, capacity %llu, fits %s. Nothing is hooked, changed or written.\n",
             static_cast<unsigned long long>(plan.registryRecords), static_cast<unsigned long long>(plan.registryCapacity),
             plan.registryFits ? "yes" : "NO");

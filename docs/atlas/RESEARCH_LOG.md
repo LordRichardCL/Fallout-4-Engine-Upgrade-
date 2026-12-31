@@ -892,6 +892,7 @@ close(file)
 - It then resolves the masters, links the root file (`+0x08`), opens the copy and caches it in the map.
 - **Strong hypothesis:** a duplicate file handle for parallel reading. That inlined copy of the index is why it scored 7 in RL-0024.
 - **T1 note:** a fourth place that writes `+0x370`. It copies the parent's value, so T1 is safe here provided the parent's index is right.
+  - **Incomplete (RL-0049 A):** the index is right, but the copy is a different object. A C2 lookup by file pointer must follow `+0x08` to the original first.
 - `+0x330` again carries the index in its top byte. Its role (an ID base used during translation?) is still UNKNOWN.
 
 ### Next
@@ -1512,6 +1513,7 @@ Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated text
 - **Source:** f4_decomp `5269ab4`, read only. Callers come from `callers.py` (RL-0046).
 - **Status:** the code is CONFIRMED for 1.10.163 by the byte match, names are STRONG, and effects in game are UNVERIFIED.
 - The bytes of every site below are not in any log yet. 0.10.22 adds them to the code comparison's default list (`bCompareCode=1`).
+  - **Wrong for C3 (RL-0049 B):** all 335 bytes of `0xCDF570` were already in the December logs (RL-0042).
 
 ### A. How plugins get their index and are loaded (G2)
 - `TESDataHandler::CompileFiles` `0x116C20` is called by `Main::InitTES` `0xD379E0` and `Main::PerformGameReset` `0xD3B800`. It runs in this order:
@@ -1537,7 +1539,7 @@ Not affected: `BSFaceGenManager::QueueHeadParts` `0x6795C0` names generated text
   - Callers: `CompileFiles`, `HotLoadPlugin` `0x11B8C0` (console hot load) and `TESFile::AddToDataHandler` `0x130570` (via `0x1158C0`).
   - Only the `CompileFiles` path shares. The other two keep the original value, and Atlas logs it.
 - The slot loads before every sharing plugin (position ≤ keep), so C1 can check that the slot really got index `S` **before its first change**, and refuse everything if not.
-- A second `CompileFiles` (`PerformGameReset`) does not call the setter again for files already in the collection (`IsInCollection`).
+- ~~A second `CompileFiles` (`PerformGameReset`) does not call the setter again for files already in the collection (`IsInCollection`).~~ **Wrong (RL-0049 C):** the reset empties the collection first, so every index is set again.
 
 ### C. C2 and gates G4 and G5
 - **`0x131FA0`, 55 bytes, a leaf (no calls):**
@@ -1657,3 +1659,69 @@ The offline tools already work there. Whether to start that port is the user's d
 - https://github.com/ianpatt/f4se/releases
 - https://modlag.com/fallout4
 - https://en.univers-simu.com/news/fallout-4-update-aout-2026-mods-f4se-126359/
+
+## 2026-12-31 · RL-0049 · Second review against the decomp: a design bug found, C3 reduced to 7 bytes, and a packing rule that keeps local IDs
+
+- **Source:** f4_decomp `cd27b1b`, read only, and the user's December logs (the RL-0042 second run).
+- **Status:** the code is CONFIRMED for 1.10.163 by the byte match, names are STRONG, and effects in game are UNVERIFIED. Nothing is hooked or patched.
+
+### A. Design bug in C2: files are copied per thread (STRONG)
+- `TESFile::GetThreadSafeFile` `0x1322B0` returns the original file object on the main thread. On any other thread it returns a **copy** made by `GetThreadSafeFileForThread` `0x132B60`.
+  - The copy gets the original's index (`+0x370`) and light index (`+0x372`), and a link to the original at `+0x08`.
+  - The index is written inline, not through `0x1304E0`.
+- `0x1322B0` has 17 callers. Most run while the world streams in:
+  - cells: `LoadAllTempData` `0x3BD6A0`, `LoadCell` `0x492560`, `PrefetchCellData` `0x492160`;
+  - references: `ConstructUnloadedRef` `0x18CBB0`, `LoadPersistentRefChunk` `0x37F3D0`;
+  - landscape `0x3A09E0` and `0x492D60`, quests `0x5DE450`, descriptions `0x14FCB0`.
+- **Consequence:** C2 as proposed finds the sharing plugin by its file pointer. A copy's pointer is in no table, so its records would resolve to nothing. Start-up and the main menu would look right, and references would go missing only during play.
+- **Fix, now part of the design:** C2 follows `+0x08` to the end before it looks the file up. The model test below fails without it.
+- RL-0030 saw this copy and judged T1 safe there. That was right about the index and missed the pointer.
+
+### B. C3 is a 7-byte change, and its bytes were already known
+- **Correction:** RL-0047 and the proposal said the C3 bytes were pending the next log. All 335 bytes of `0xCDF570` were in the December logs, and equal to the GOG file (RL-0042).
+- The save's full-plugin count is read once, at **`0xCDF598`: `0F B6 9F D0 0F 00 00`** (`movzx ebx, byte ptr [rdi+0xFD0]`). That value is both the byte written and the loop's bound.
+- **Proposed replacement, the same 7 bytes long: `BB <keep+1 as 4 bytes> 66 90`** (`mov ebx, keep+1`, then a 2-byte no-op). With the real limit: `BB FD 00 00 00 66 90`.
+  - The address is 8-byte aligned, so it is one atomic write. The eighth byte (`8D`) stays the same.
+  - No jump lands inside it, and neither form changes the CPU flags.
+  - No detour is needed, and undoing it restores 7 bytes.
+
+### C. C1 can be one redirected call, and must work on every pass
+- `CompileFiles` `0x116C20` sets a full plugin's index with a call to `0x1304E0`. Redirecting that call, instead of hooking the shared setter's entry, has three advantages:
+  - no instructions are moved;
+  - no test of who the caller is;
+  - the console hot load `0x11B8C0` and `AddToDataHandler` (via `0x1158C0`) are not touched at all.
+- The address of the call comes from the bytes of `0x116C20`, which are in the default list.
+- **Correction to RL-0047 B:** `PerformGameReset` `0xD3B800` calls `ClearData` `0x1170B0` first. That sets every index to `FF` (`0x130530`) and empties both compiled arrays. The next `CompileFiles` then sets **every** index again. So C1 must act on each pass, and must check each time that the slot got `S`.
+
+### D. A better packing rule: keep the record's own local ID when it is free (proposed, decision 5)
+- RL-0046 C found that the engine names FaceGen, face textures, voice files, SCOL meshes, interior cell blocks and `.uvd` files after the form's **real plugin** and its low 24 bits. The plugin is already right under T1. Only the 24 bits change, and only because A4 packs from `0x800` upwards.
+- **So do not change them.** A sharing plugin's record keeps its own local ID in the slot if no other sharing plugin has it. Only records that clash move, to the top of the slot (`0xFFFFFE` downwards).
+  - Records the engine finds by local ID (NPC_, INFO, SCOL, new interior CELL) **must** keep it. They are placed first, and a plugin with a clash among them may not share.
+  - Eight of the ten C4 sites (L1–L4, L6–L9) then need no hook. Left are **L5**, the voice folder `0x6135D0`, for plugins with dialogue, and **L10**, `0x3ED0F0`, for plugins that edit another sharing plugin's references.
+  - New cells with precombines stay excluded: `0x36A220` finds their plugin by the index byte.
+  - A DLL or script that computes `index << 24 | local` gets the right form for every record that kept its ID.
+- **Previs:** the readers (`0x2809EE0`, `0x280A160`, `0x280A3C0`) take an ID whose top byte is not `00` or `FD` and try it under every index `1..max`. They find a reference by its 24-bit local ID alone. So a plugin with precombines in Fallout4.esm cells (the RL-0047 E candidate) could only work if its **references** keep their IDs too. Under the old rule it would have failed.
+- **Cost:** the registry is append-only, so the IDs of a removed plugin stay taken. A later plugin that must keep one of them is refused until the registry is rebuilt, and that needs a new save or the user's consent.
+- **Measured, not applied:** the dry run reports this rule beside the accepted one (`A4 if records keep their local IDs (RL-0049)`).
+
+### E. Unknowns resolved
+- **Readers of the index byte:** `0x1304D0` has 8 callers: `CompileFiles`; the "mods loaded" checks `0x11E4D0` and `0x1204B0`; `BGSFormStreamer::ReadHeader` `0x30BC80`; `InitItemImpl` `0x3ED0F0` (L10); `TESNPC::Load` `0x5AF310`; `0x5BDB50`; and `CheckNPCUsesPreCalcFace` `0x679B20`. In all but L10, `S` behaves like any normal plugin's index.
+- `0x128BB0`: "get file by form ID" of the plugin-file collection, out of line. It has no direct callers.
+- `0xB835D0`: gives the holotape menu the local ID of a text-replacement form. A kept ID stays right.
+
+### F. The logged Steam code agrees with the decomp (CONFIRMED for 14 functions)
+- **New tool:** `atlas/tools/w-source-census/log_vs_decomp.py <decomp> <log>`. It takes the bytes in an AtlasDiagnostics log and checks each function's size and every call target against the decomp's tables.
+- **Run on both December logs:** 14 functions, 258 calls out, **all 258** to the address the decomp names. 135 of 137 data references are named too (the other two are in `0x5BD020`; unnamed constants are normal).
+- **Controls:** one changed call byte gives a MISMATCH, an entry jump is reported as a patch, and a lost line is reported as missing bytes.
+- **Limit:** it cannot see a small patch that changes no call. It reports `0x112FB0` as agreeing, although another mod changed 4 bytes in it (RL-0042). That still needs the GOG comparison.
+
+### G. Errors found in our own code, all fixed
+- The fingerprints used `.pdata`, which covers only the first part of a function the compiler split: 54 of 234 bytes for `0x132740`, 82 of 624 for `0x1558D0`. `0x1304E0` was logged as 64 of 68. The default list now has every function's full size, and the log holds every byte.
+- The plugin reader:
+  - stopped at a structural error, but the plugin still counted as checked for precombines. It is now excluded as not readable to its end;
+  - did not count a record with an unknown master byte as the plugin's own, though the engine does (RL-0031).
+
+### H. The A4 core as tested code
+- `atlas/identity` holds the registry and the C2 translation as plain functions: no hook, no game memory. The dry run uses the registry. Nothing calls the translation except its tests.
+- The tests run both against a **model** of the engine, built only from the findings in this log: 300 full plugins, a game reset, per-thread copies, saves with a changed load order, and plugins that start or stop sharing. The unmodified model shows today's failures (one plugin never loaded, IDs colliding, two names in the save).
+- A model is a design check. It is not evidence about the game.

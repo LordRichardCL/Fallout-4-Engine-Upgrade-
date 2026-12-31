@@ -41,6 +41,7 @@ Status: Phase 0. The research and diagnostics foundations exist; no runtime hook
 | Atlas.FormID | `atlas/formid` | ✅ | — | FID-001..006 model; `Decode`, `EncodeFull/Light`, `TranslateFileFormId` |
 | Atlas.Core | `atlas/core` | ✅ (no hooks) | — | `RuntimeVersion`, `ReadExecutableVersion`, `DetectHostRuntime`, `AddressDatabase` with an evidence policy |
 | Atlas.Diagnostics | `atlas/diagnostics` | ✅ (no hooks) | — | structured `[ATLAS]` events, INI switches per channel, rate limits, sinks |
+| Atlas.Identity | `atlas/identity` | ✅ (0.10.25; not hooked) | — | A4's identity registry and ID translation as pure logic (RL-0049). The dry run uses the registry; only tests use the translation |
 | Atlas.Research (files) | `atlas/research` | ✅ | FormID | plugin reader (validated against esplugin), load-order projection; a save reader is planned |
 | Atlas.Research (binary) | FERS repo | ✅ (Phases 1–4) | Ghidra | function database, xrefs, CFG, subsystem evidence, export of findings |
 | Atlas.PluginManager (observer) | `atlas/pluginmanager` | ✅ (read-only) | Research | reads `TESDataHandler` file arrays through a `MemoryReader` (no write operation exists), compares with the projection |

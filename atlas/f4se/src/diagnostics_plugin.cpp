@@ -939,8 +939,8 @@ namespace atlas::f4se
                                                                { "Range", diagnostics::Hex8(fp.begin) + "-" + diagnostics::Hex8(fp.end) },
                                                                { "Bytes", std::to_string(fp.bytes.size()) }, { "Source", fp.source },
                                                                { "SHA-256", fp.sha256 }, { "Name", target.name } });
-            // Raw bytes (first 4 KB) so a difference can be located without another run.
-            const std::size_t shown = std::min<std::size_t>(fp.bytes.size(), 0x1000);
+            // Every raw byte (at most kMaxCompareBytes), so the code can be checked without another run.
+            const std::size_t shown = fp.bytes.size();
             for (std::size_t at = 0; at < shown; at += 32)
             {
                 std::string text;
@@ -1050,6 +1050,13 @@ namespace atlas::f4se
                 { "Named by local ID", "NPC_ " + n(l.npcs) + ", INFO " + n(l.dialogue) + ", SCOL " + n(l.staticCollections) +
                                            ", interior CELL " + n(l.interiorCells) },
                 { "Status", s.excluded ? "EXCLUDED: " + s.exclusionReason : "would share" } });
+            const auto& k = s.keptIds;
+            m_log->Emit(Channel::PluginIndexing, "A4 kept local IDs (RL-0049): " + s.name, {
+                { "Status", !k.considered ? "not considered (excluded above)" : !k.fits ? "ID CLASH: " + k.refusal
+                            : k.needsVoiceHook || k.needsReferenceHook || k.needsPrevisTest ? "would share, with more work" : "would share" },
+                { "Kept", n(k.kept) }, { "Moved", n(k.moved) },
+                { "Needs", std::string(k.needsVoiceHook ? "voice hook (L5) " : "") + (k.needsReferenceHook ? "reference hook (L10) " : "") +
+                               (k.needsPrevisTest ? "previs test" : "") } });
             if (!s.sharedReferenceOverrides.empty())
             {
                 std::string masters;
@@ -1078,6 +1085,11 @@ namespace atlas::f4se
                          "sharing plugin is saved as the slot and resolves back to it" },
             { "Risk", "if the last-saved sharing plugin is missing at load, F4SE drops its co-save data for every packed form "
                       "(dropped, never misread)" } });
+        m_log->Emit(Channel::PluginIndexing, "A4 if records keep their local IDs (RL-0049)", {
+            { "Would share with C1-C3 alone", n(plan.keptIds.withC1toC3) }, { "With the voice hook (L5)", n(plan.keptIds.withVoiceHook) },
+            { "With the reference hook (L10) too", n(plan.keptIds.withReferenceHook) },
+            { "If the previs test passes", n(plan.keptIds.withPrevisTest) }, { "ID clashes", n(plan.keptIds.clashes) },
+            { "Records kept", n(plan.keptIds.kept) }, { "Records moved", n(plan.keptIds.moved) } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
                                                                  { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
                                                                  { "By unreadable cells", n(unchecked) },

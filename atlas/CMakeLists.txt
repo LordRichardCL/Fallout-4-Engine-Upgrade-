@@ -51,10 +51,15 @@ target_include_directories(atlas_core PUBLIC core/include)
 add_library(atlas_diagnostics diagnostics/src/diagnostics.cpp)
 target_include_directories(atlas_diagnostics PUBLIC diagnostics/include)
 
+# Atlas.Identity - the pure logic of A4 index sharing: the identity registry and the ID translation (RL-0049). No hook, no
+# game memory, no file access. The dry run uses the registry in memory; nothing calls the translator outside its tests.
+add_library(atlas_identity identity/src/identity.cpp)
+target_include_directories(atlas_identity PUBLIC identity/include)
+
 # Atlas.Research - plugin file reader and load-order index projection (offline, read-only).
 add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.cpp research/src/save_scan.cpp research/src/a4_plan.cpp)
 target_include_directories(atlas_research PUBLIC research/include)
-target_link_libraries(atlas_research PUBLIC atlas_formid PRIVATE atlas_zlib)
+target_link_libraries(atlas_research PUBLIC atlas_formid PRIVATE atlas_zlib atlas_identity)
 
 # Atlas.PluginManager (observer) - reads the engine's loaded-file lists through an abstract, read-only memory
 # reader and compares them with the Atlas.Research projection. Portable; tested on fake memory.
@@ -73,7 +78,7 @@ target_link_libraries(atlas-inspect PRIVATE atlas_research atlas_core atlas_diag
 
 # Tests: one executable per component so each stays independently testable.
 enable_testing()
-foreach(component formid core diagnostics research f4se)
+foreach(component formid core diagnostics identity research f4se)
     add_executable(test_${component} tests/test_${component}.cpp)
     target_include_directories(test_${component} PRIVATE tests)
     target_link_libraries(test_${component} PRIVATE atlas_${component})

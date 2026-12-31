@@ -35,7 +35,10 @@ def main():
                 if m and int(m.group(1), 16) in fns and int(m.group(1), 16) != a:
                     found[a].add((int(m.group(1), 16), 'symbol'))
                     continue
-                base = re.match(r'\??(\w+)', sym).group(1)
+                named = re.search(r'\w+', sym.replace('??$', ''))   # templates (??$Name@...) and operators too
+                if not named:
+                    continue
+                base = named.group(0)
                 for fa in fns:
                     if fa != a and re.search(r'\b' + re.escape(base) + r'\b', w.strip_code(funcs.get(fa, ('', ''))[1])):
                         found[a].add((fa, 'name'))

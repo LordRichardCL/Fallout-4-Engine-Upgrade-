@@ -4,7 +4,7 @@
 
 **Sources:**
 - FERS on the GOG exe (RL-0025 to RL-0041);
-- the byte-matched f4_decomp source (RL-0044 to RL-0047), searched in full by pattern (`atlas/tools/w-source-census/`), with callers from its reference tables (`callers.py`). `decomp_sync.py` re-checks every address here against newer decomp commits (RL-0048: all still hold at `cd27b1b`).
+- the byte-matched f4_decomp source (RL-0044 to RL-0049), searched in full by pattern (`atlas/tools/w-source-census/`), with callers from its reference tables (`callers.py`). `decomp_sync.py` re-checks every address here against newer decomp commits (RL-0048: all still hold at `cd27b1b`).
 
 **Limits:**
 - calls through pointers and vtables are not in the caller lists;
@@ -19,10 +19,12 @@ Status of each address: *located* = in `atlas/data/addresses/1.10.163.0.tsv` (ma
 |---|---|---|---|
 | `TESDataHandler::SortAndLoadPluginsFromPluginsFile` | `0x117D80` | reads `plugins.txt` into the file list | none (by name) |
 | `BuildFileList`, `FindAndInsertFiles`, `SortFileListByParentage`, `AddDownloadedContentToFileList`, `ResolveLoadedFileMasters` | `0x115990`, `0x116020`, `0x116460`, `0x1189D0`, `0x1166B0` | build and order the file list (`+0xFB0`) and resolve masters | none (by name) |
-| `TESDataHandler::CompileFiles` | `0x116C20` *(located)* | adds files to the `files`/`smallFiles` arrays, sets each index, registers archives, loads records | runs C1 (inside it) |
-| `TESFile::SetCompileIndex` | `0x1304E0` *(located)* | writes `+0x370`, the top byte of `+0x330`, and the `+0x50` object's `+0x1A8` | **C1 hook** |
-| `TESFile::AddToDataHandler` → `0x1158C0` | `0x130570`, `0x1158C0` *(decomp)* | adds one file and sets its index | C1 keeps the original value |
-| `TESDataHandler::HotLoadPlugin` | `0x11B8C0` *(decomp)* | console hot load | C1 keeps the original value |
+| `TESDataHandler::CompileFiles` | `0x116C20` *(located)* | adds files to the `files`/`smallFiles` arrays, sets each index, registers archives, loads records. Runs again after a game reset | **C1**: its call to the setter is redirected, on every pass |
+| `TESFile::SetCompileIndex` | `0x1304E0` *(located)* | writes `+0x370`, the top byte of `+0x330`, and the `+0x50` object's `+0x1A8` | unchanged; C1's fallback site |
+| read the index | `0x1304D0` *(decomp)* | 8 callers (RL-0049 E) | `S` behaves like any plugin's index, except in L10 |
+| `TESDataHandler::ClearData` (from `PerformGameReset`) | `0x1170B0` *(decomp)* | sets every index to `FF` (`0x130530`) and empties both arrays | C1 runs again on the next `CompileFiles` |
+| `TESFile::AddToDataHandler` → `0x1158C0` | `0x130570`, `0x1158C0` *(decomp)* | adds one file and sets its index | not touched by C1 |
+| `TESDataHandler::HotLoadPlugin` | `0x11B8C0` *(decomp)* | console hot load | not touched by C1 |
 
 ## 2. Uses of the index right after it is set
 
@@ -46,6 +48,7 @@ Status of each address: *located* = in `atlas/data/addresses/1.10.163.0.tsv` (ma
 | Function | RVA | Callers | A4 |
 |---|---|---|---|
 | local → runtime ID | `0x131FA0` *(located)* | 10 direct | **C2 hook** |
+| `TESFile::GetThreadSafeFile` → `GetThreadSafeFileForThread` | `0x1322B0` → `0x132B60` *(decomp)* | 17 (cell and reference streaming, quests, descriptions): off the main thread they read through a **copy** of the file, linked to the original at `+0x08` | C2 must follow the link before its lookup (RL-0049 A) |
 | `TESForm::AddCompileIndex` | `0x1549F0` *(located)* | 323 field loaders; skips `0x001`–`0x7FF` | through C2 |
 | `TESFile::ReadFormHeader` | `0x132740` *(located)* | every record header | through C2 |
 | `TESFile::GetIndexFile` | `0x12F980` *(located)* | master by number | none |
@@ -70,7 +73,7 @@ Status of each address: *located* = in `atlas/data/addresses/1.10.163.0.tsv` (ma
 | voice folder | `0x6135D0` *(decomp)* | C4 L5, or exclude INFO |
 | precombined mesh folder | `0x36A220` *(decomp)* | defining plugin; new cells excluded |
 | save table convert | `0xCDE410` *(located)* | through C3 and C2 |
-| unidentified table | `0x128BB0` *(decomp)* | UNKNOWN |
+| "get file by form ID" of the file collection | `0x128BB0` *(decomp)* | no direct callers; would report the slot |
 | `TESObjectREFR::InitItemImpl` index comparison | `0x3ED0F0` *(decomp)* | C4 L10, or exclude |
 
 ## 7. Names built from the file-local ID (RL-0046 C, RL-0047 E)
@@ -85,20 +88,21 @@ Two more sites:
 - L11, `.uvd` previs files: `TESObjectCELL::GetVisibilityFilename` `0x3BE490`;
 - `PreCombined\<plugin>\<local>_…` meshes: `0x36A220`.
 
-Both of these matter only for new cells, which are excluded. All of them are excluded through the dry run (0.10.21), or would need C4.
+Both of these matter only for new cells. All of them are excluded through the dry run (0.10.21), or would need C4.
+
+**If records keep their local IDs (proposal §2.9, RL-0049 D),** L1–L4, L6–L9 and L11 are right without a hook. L5 (the voice folder) and the precombined mesh path still go by the index byte.
 
 ## 8. Saves
 
 | Function | RVA | What it does | A4 |
 |---|---|---|---|
 | `SaveGame` / `LoadGame` | `0xCDE4F0` / `0xCDE9F0` *(located)* | the save | — |
-| `SavePluginList` | `0xCDF570` *(located)* | **8-bit** count of full plugins, then names | **C3**: count `keep + 1` |
+| `SavePluginList` | `0xCDF570` *(located)* | **8-bit** count of full plugins, then names | **C3**: count `keep + 1`, 7 bytes at `0xCDF598` (RL-0049 B) |
 | `LoadPluginList` | `0xCDF6D0` *(located)* | name → file; missing → null and a warning | none |
 | form ID table, RefIDs | `0xCDB160`, `0xCFF4E0`, `0xCFF490` *(decomp)* | 32-bit IDs, 3-byte RefIDs | none: packed IDs are saved under the slot |
 | F4SE co-save `PLGN` | F4SE 0.6.23 | 16-bit count, keyed by index byte | G1: not a blocker (RL-0043) |
 
 ## 9. Still unknown
-- `0x128BB0` (a handle table indexed by the top byte, with an `FE` branch);
-- `0xB835D0` (a masked ID given to the holotape menu);
-- the previs readers' index loop for refs of a plugin at `S` (RL-0045, RL-0047 E);
+- whether previs works in game for references of a plugin at `S`. The readers (`0x2809EE0`, `0x280A160`, `0x280A3C0`) find a reference by its 24-bit local ID under any index, so it needs kept local IDs (RL-0049 D);
+- ~~`0x128BB0`, `0xB835D0`~~: resolved in RL-0049 E;
 - calls through pointers or vtables, which no source search finds. FERS xrefs on the GOG exe are the cross-check.

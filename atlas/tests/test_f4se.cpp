@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 
 using namespace atlas;
@@ -1301,6 +1302,15 @@ TEST_CASE("code identity: exact ranges are hashed and compared with published ha
     CHECK(r.mismatches[0].find("0x00002020: expected 0000") != std::string::npos);
     CHECK(r.mismatches[1].find("0x00009000: unreadable") != std::string::npos);
 
+    // Every default target is a whole function of a stated length, listed once, and its bytes fit in the log.
+    const auto& defaults = f4se::DefaultCodeTargets();
+    CHECK(defaults.size() <= f4se::kMaxCompareTargets);
+    std::set<std::uint32_t> seen;
+    for (const auto& t : defaults)
+    {
+        CHECK(t.exact && t.window > 0 && t.window <= f4se::kMaxCompareBytes);
+        CHECK(seen.insert(t.rva).second);
+    }
     CHECK_EQ(f4se::DecompImageProbes().size(), 16u);
     CHECK_EQ(f4se::kDecompImageProbesNeeded, 15u);
 }
@@ -1455,6 +1465,7 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     CHECK(Contains(on.lines, "A4 gate G1 (source reviewed, RL-0043)"));
     CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
     CHECK(Contains(on.lines, "Named by local ID: NPC_ 0, INFO 0, SCOL 0, interior CELL 0 | Status: would share"));
+    CHECK(Contains(on.lines, "A4 if records keep their local IDs (RL-0049) | Would share with C1-C3 alone: 3"));
     CHECK(Contains(on.lines, "By local-ID names (RL-0046): 0 | By edits of shared references (RL-0046): 0 | Would share with C4: 3 (C4 not implemented)"));
     CHECK(Contains(on.lines, "A4 save plugin list (C3, RL-0047) | Today: the save stores 6 of 6 full plugin names (8-bit count) | With C3: 4"));
     CHECK(Contains(on.lines, "Fallout4.esm-cell candidates (RL-0047 E): 0 (0 without local-ID records; not yet allowed)"));

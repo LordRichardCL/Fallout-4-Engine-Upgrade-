@@ -47,7 +47,11 @@ namespace atlas::research
         std::uint64_t compressedRecords = 0;
         std::uint64_t newRecords = 0;        ///< high byte == master count: defined by this plugin
         std::uint64_t overrideRecords = 0;   ///< high byte < master count: edits a master's record
-        std::uint64_t malformedFormIds = 0;  ///< high byte > master count
+        /// High byte > master count. The engine takes such a record as this plugin's own (an unknown byte means "this
+        /// file", RL-0031), so it is in newRecordsByType and newLocalIds, but not in newRecords.
+        std::uint64_t malformedFormIds = 0;
+        /// The whole file was walked. False after a structural error: whatever follows it was not seen.
+        bool complete = false;
         std::uint32_t minNewLocalId = 0xFFFFFFFF;
         std::uint32_t maxNewLocalId = 0;
         std::uint64_t newRecordsAboveLightRange = 0;   ///< local ID > 0xFFF: cannot be addressed if light
@@ -61,6 +65,10 @@ namespace atlas::research
 
         // Filled only with ReadOptions::collectNewLocalIds / scanCells.
         std::vector<std::uint32_t> newLocalIds;   ///< local IDs (low 24 bits) of the new records, in file order
+        /// The part of newLocalIds the engine finds files (or cell blocks) by: new NPC_, INFO and SCOL records and new
+        /// interior CELLs (RL-0046 C). A CELL that could not be read is left out here; it counts in uncheckedCells.
+        std::vector<std::uint32_t> newNamedLocalIds;
+        std::vector<std::uint32_t> newReferenceLocalIds;   ///< the part that is placed references (previs lists, RL-0049)
         struct CellMarkers
         {
             std::uint64_t checked = 0;      ///< CELL records whose subrecords were read completely

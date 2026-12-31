@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.25: Second review against the decomp (RL-0049)
+- **A design bug found before any hook exists:** while the world streams in, the game reads plugins through per-thread copies of its file objects. A4's ID change would have missed them, so a sharing plugin's references would have vanished during play while start-up looked fine. The design now follows each copy back to its original.
+- **C3 (the save's plugin count) is now a 7-byte change** with known bytes. Correction: we said those bytes were waiting for your next log. They were already in your December logs.
+- **C1 is now one redirected call** instead of a hook on a shared function, and works again after a game reset.
+- **New packing rule proposed (decision 5):** a record keeps its own local ID in the shared slot when it is free. NPC faces, SCOL meshes and interior cells should then work without extra hooks (not yet tested in game), leaving two extra hooks instead of ten.
+- **A4 dry run:**
+  - new line `A4 if records keep their local IDs (RL-0049)`, and one per sharing plugin: how many could share under the proposed rule, and every ID clash. The accepted rule and its results are unchanged;
+  - fixed: a plugin that could not be read to its end counted as checked. It is now excluded;
+  - fixed: records with an unknown master byte now count as the plugin's own, as in the game.
+- **Code comparison (`bCompareCode=1`):** 34 functions (was 31), each at its full size, with every byte in the log. Before, some were cut short (54 of 234 bytes).
+- **New tool `log_vs_decomp.py`:** checks the code bytes in a log against the decomp. Your December logs agree: all 258 calls in 14 functions go where the decomp says.
+- **New `atlas/identity`:** A4's registry and ID translation as plain, tested code. Nothing hooks the game. The tests run it against a model of the engine with 300 plugins, game resets, thread copies and changed load orders.
+- **Release:** an older build can no longer replace a newer `latest` zip.
+
 ## 0.10.24: Keeping pace with the decomp and the scene (RL-0048)
 - **Code identity check (`bCompareCode=1`):** the game's code is now checked against the f4_decomp project's own 16 published hashes of the 1.10.163 code. New line `Code identity check (f4_decomp image_check)`:
   - 15 or more matches: the running code is the code our research describes. No GOG file is needed for this;
