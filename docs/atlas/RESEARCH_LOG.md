@@ -1726,3 +1726,55 @@ The offline tools already work there. Whether to start that port is the user's d
 - `atlas/identity` holds the registry and the C2 translation as plain functions: no hook, no game memory. The dry run uses the registry. Nothing calls the translation except its tests.
 - The tests run both against a **model** of the engine, built only from the findings in this log: 300 full plugins, a game reset, per-thread copies, saves with a changed load order, and plugins that start or stop sharing. The unmodified model shows today's failures (one plugin never loaded, IDs colliding, two names in the save).
 - A model is a design check. It is not evidence about the game.
+
+## 2027-01-01 · RL-0050 · Medium plugins: what the MediumMasters mod does, and two design bugs in A4 it exposed
+
+- **Source:** three files the user supplied from Nexus mod 113060 by Jaymach ("Medium Masters"): the 1.10.163 DLL (1.0.0 beta 13), the xEdit script that sets the flag, and a plugin counter. The mod's page could not be found by web search. Checked against f4_decomp `cd27b1b`.
+- **Method:** read only. The DLL was disassembled, never run. Every address it patches was matched to its decomp function.
+- **Licence:** none is stated. This entry records facts and behaviour. None of its code is in this repository, and none may be copied.
+- **Status:** what the files do is CONFIRMED by reading them. How the mod behaves in game is UNVERIFIED. The engine facts in A and B are CONFIRMED in the code, and their effect in game is UNVERIFIED.
+
+### The format
+- TES4 flag `0x400`, and not light. Runtime ID `FDxxyyyy`: `xx` = which medium plugin (256), `yyyy` = the record, `0001`–`FFFF`.
+- 253 full plugins (`00`–`FC`) fit beside it, and 4,096 light ones. A full plugin at `FD` clashes (the mod warns).
+- The unmodified 1.10.163 engine ignores the flag and loads such a plugin as a full one.
+
+### What the DLL does
+- It keeps its **own list** of medium plugins. They are not in the engine's two compiled lists. It sets the file's index to `FD` and keeps the medium number in the light-index field.
+- A flagged plugin whose next object ID is above `0x10000`, or the 257th, loads as a full plugin.
+- It replaces the file-local → runtime conversion (`0x131FA0`) and patches over 50 places: load, asset names, previs and precombines, terrain, lookups, `coc`, Papyrus. It checks the original bytes at each place and patches nothing if one differs.
+- **Cells of medium plugins with precombines or previs:** it keeps `FDxxyyyy` out of the previs map, where the engine puts its own `FD` IDs (RL-0045), and draws those objects as ordinary ones.
+- **Saves:** medium plugins are not in the save's plugin list. The mod writes them to `<save>.fos.mm` and F4SE's co-save. **A save loaded without the mod loses the medium plugins' forms.**
+
+### What the script does
+- It sets the flag and the next object ID, and gives new IDs to records above `FFFF`, keeping the last four digits where it can. It refuses light plugins, and plugins into which others inject records above `FFFF`.
+- It keeps voice files working by writing the old file name into each renumbered line (`IOVR`).
+- Left to the user: FaceGen files of renumbered NPCs, SCOL meshes, and rebuilt precombines for renumbered cells. A renumbered record is a new form to an existing save.
+
+### A. Design bug in C1: one file cache, keyed by the index byte (code CONFIRMED)
+- `0x1304E0` sets the index and then calls `0x1B55BD0` (except for `FE`). That attaches the file to **one page cache for all plugin files**. Per-thread copies are attached the same way, in `0x132B60` (the call at `0x132CD0`).
+- Reads (`0x1B54590`) look a page up by `((index << 24) | (offset >> 16)) + 1`, with 64 KB pages. On a hit, the file itself is not read. The default size is 5,000 pages (`uESMPageCacheMaxPageCount`), about 312 MB.
+- **Consequence:** under C1 every sharing plugin has the slot's index, so each would get pages of the others.
+- **Fix, now part of the design: C5.** `0x1B55BD0` (47 bytes, two callers) returns without attaching when the index is the slot's. That is how light plugins work today, and what the mod does for `FD`.
+- **Correction:** PLUGIN_INDEX_MAP.md said this field was "set through C1's setter" and needed nothing more.
+
+### B. More records must keep their local ID (code CONFIRMED)
+- While the game runs, it goes back to plugin files for data it did not keep: cells, terrain, quest data, references in unloaded cells. `TESFile::FindForm` `0x130A20` walks the file's groups and asks the form whether a group is its own. The answer compares **the low 24 bits** of the form's ID with the group's label (`0x1547E0`).
+  - Group labels are WRLD, CELL, QUST and DIAL records.
+  - A single reference is found the same way, by `0x3BD030` (from `ConstructUnloadedRef` `0x18CBB0`).
+- **Consequence:** a cell, worldspace, quest, topic or reference that **moved** in the shared slot is not found again in its file. Terrain, cell contents, quest data or references would be missing during play.
+- **Fix, now in the planner (0.10.27):** these records must keep their ID too, or the plugin may not share. Two optional hooks (L11 `0x1547E0`, L12 `0x3BD030`) would lift that.
+- RL-0049 D listed only the records that name files. That list was too short.
+
+### C. Agreement with our own findings
+- The mod's author found the same places independently: the index setter's callers, `0x131FA0`, the save's plugin list, and all ten of our C4 sites (L1–L10) plus the holotape one. That makes our list more trustworthy.
+- The DLL checks the original bytes in the running game before it patches. One of its patterns lies in code our December logs contain, and it is equal.
+
+### D. What it means for A4 and `.espx`
+- **`.espx`:** the useful part of the idea is a new kind of plugin with its own ID space, made by converting existing ones. Medium plugins are that, with no new extension and no 64-bit IDs. Recommendation: do not build `.espx`.
+- **A4:** medium plugins cannot clash with each other, because each has its own 16-bit space. Finding B makes A4's shared space look worse. A4's advantage is that nothing is converted, and that it takes plugins with more than 65,535 records.
+- **The two cannot run together:** they patch the same functions.
+- **Recommended (M1, DESIGN Option M):** work beside the mod, measure how many of the user's plugins fit it, and hold A4's hooks until then. The user decides.
+
+### E. New in 0.10.27, all read-only
+- `atlas-inspect medium`; medium plugins in the load-order prediction; the medium check, the longer must-keep list and the L11/L12 count in the A4 dry run; five more functions in the code comparison; a page-cache test in the engine model, which fails without C5.

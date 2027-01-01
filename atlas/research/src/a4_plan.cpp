@@ -20,7 +20,7 @@ namespace atlas::research
         {
             std::vector<std::string> masters;
             std::map<std::uint32_t, std::uint64_t> refOverrides;
-            std::vector<std::uint32_t> newLocalIds, named, references;
+            std::vector<std::uint32_t> newLocalIds, named, references, parents;
         };
 
         std::string Join(const std::vector<std::string>& items)
@@ -67,9 +67,9 @@ namespace atlas::research
                 for (const auto k : group)
                 {
                     identity::ShareRequest q{ plan.sharing[k].name, reads[k].named, reads[k].newLocalIds };
-                    // Previs lists name references, and the engine looks them up by local ID under every index (RL-0049).
-                    if (plan.sharing[k].baseGameCellCandidate)
-                        q.mustKeep.insert(q.mustKeep.end(), reads[k].references.begin(), reads[k].references.end());
+                    // Read again by local ID during play (RL-0050). Previs lists also name references by it (RL-0049).
+                    q.mustKeep.insert(q.mustKeep.end(), reads[k].parents.begin(), reads[k].parents.end());
+                    q.mustKeep.insert(q.mustKeep.end(), reads[k].references.begin(), reads[k].references.end());
                     requests.push_back(std::move(q));
                 }
                 const auto results = registry.Extend(requests);
@@ -81,6 +81,24 @@ namespace atlas::research
                     if (!s.idsFit && !results[i].conflict) plan.registryFits = false;
                     if (s.idsFit) { s.idsKept = results[i].kept; s.idsMoved = results[i].moved; }
                 }
+            }
+
+            // Which clashes two more hooks would resolve: the same plugins again, but only records with files or cell blocks
+            // named after the ID must keep it. (A previs candidate's references must keep theirs in any case.)
+            identity::Registry withFindHooks;
+            for (const auto& group : groups)
+            {
+                std::vector<identity::ShareRequest> requests;
+                for (const auto k : group)
+                {
+                    identity::ShareRequest q{ plan.sharing[k].name, reads[k].named, reads[k].newLocalIds };
+                    if (plan.sharing[k].baseGameCellCandidate)
+                        q.mustKeep.insert(q.mustKeep.end(), reads[k].references.begin(), reads[k].references.end());
+                    requests.push_back(std::move(q));
+                }
+                const auto results = withFindHooks.Extend(requests);
+                for (std::size_t i = 0; i < group.size(); ++i)
+                    if (auto& s = plan.sharing[group[i]]; !s.idsFit) s.clashNeedsOnlyFindHooks = results[i].accepted;
             }
 
             const auto fits = [](const A4SharingPlugin& s) { return s.idsFit; };
@@ -109,7 +127,12 @@ namespace atlas::research
                 }
 
                 auto& t = plan.totals;
-                if (!s.idsFit) { ++t.clashes; continue; }
+                if (!s.idsFit)
+                {
+                    ++t.clashes;
+                    if (s.clashNeedsOnlyFindHooks) ++t.clashesOnlyFind;
+                    continue;
+                }
                 ++t.withPrevisTest;
                 if (!s.baseGameCellCandidate)
                 {
@@ -149,12 +172,15 @@ namespace atlas::research
         if (options.fullLimit != plan.limit)
             plan.warnings.push_back("limit " + std::to_string(options.fullLimit) + " out of range; using " + std::to_string(plan.limit));
 
+        if (projection.mediumModInstalled)
+            plan.warnings.push_back("MediumMasters.dll is installed: it patches the same game functions as A4 (RL-0050), so the two cannot run together");
+
         // Full plugins in load order; the slot plugin is taken out and placed explicitly.
         std::vector<const ProjectedPlugin*> full;
         std::optional<std::uint32_t> slotPosition;
         for (const auto& p : projection.plugins)
         {
-            if (!p.found || p.light) continue;
+            if (!p.found || p.light || p.medium) continue;
             if (Lower(p.name) == Lower(options.slotPlugin))
             {
                 slotPosition = static_cast<std::uint32_t>(full.size());
@@ -242,11 +268,20 @@ namespace atlas::research
                 s.localIdNamed.dialogue = count("INFO");
                 s.localIdNamed.staticCollections = count("SCOL");
                 s.localIdNamed.interiorCells = sum.newCells.interior;
+                s.localIdNamed.cells = count("CELL");
+                s.localIdNamed.worldspaces = count("WRLD");
+                s.localIdNamed.quests = count("QUST");
+                s.localIdNamed.topics = count("DIAL");
+                s.localIdNamed.references = sum.newReferenceLocalIds.size();
+                s.medium = CheckMedium(sum);
+                if (s.medium.fit == MediumFit::FlagOnly || s.medium.fit == MediumFit::AlreadyMedium) ++plan.totals.mediumAsIs;
+                if (s.medium.fit == MediumFit::Renumber) ++plan.totals.mediumRenumber;
                 r.masters = sum.header.masters;
                 r.refOverrides = std::move(sum.overrideRefsByMaster);
                 r.newLocalIds = std::move(sum.newLocalIds);
                 r.named = std::move(sum.newNamedLocalIds);
                 r.references = std::move(sum.newReferenceLocalIds);
+                r.parents = std::move(sum.newParentLocalIds);
 
                 // Decision 3: any precombine/previs data excludes the plugin. The reason says which kind of cell, because
                 // they differ: a new cell's files are named after this plugin (they would have to move to the slot's
@@ -313,6 +348,8 @@ namespace atlas::research
             if (s.idsFit)
                 add("                 IDs: %llu kept, %llu moved\n", static_cast<unsigned long long>(s.idsKept), static_cast<unsigned long long>(s.idsMoved));
             else if (s.baseGameCellCandidate) add("                 but an ID clash: %s\n", s.idClash.c_str());
+            if (s.clashNeedsOnlyFindHooks) out += "                 the clash would go with the hooks L11 and L12\n";
+            if (s.read) out += "                 medium format: " + Describe(s.medium) + "\n";
         }
         const auto excluded = plan.sharing.size() - counts[0];
         add("\nWould share %zu, excluded %zu: precombines in new cells %u, in override cells only %u, unreadable cells %u, "
@@ -325,6 +362,9 @@ namespace atlas::research
             "(%u Fallout4.esm-cell candidates). ID clashes: %u\n",
             plan.totals.withC1toC3, plan.totals.withVoiceHook, plan.totals.withReferenceHook, plan.totals.withPrevisTest,
             plan.baseGameCellCandidates, plan.totals.clashes);
+        add("Of the clashes, %u would go with the hooks L11 and L12.\n", plan.totals.clashesOnlyFind);
+        add("Medium format (RL-0050), for the same %zu plugins: %u fit as they are, %u after new IDs.\n", plan.sharing.size(),
+            plan.totals.mediumAsIs, plan.totals.mediumRenumber);
         add("Registry: %llu records (%llu moved), capacity %llu, fits %s. Nothing is hooked, changed or written.\n",
             static_cast<unsigned long long>(plan.registryRecords), static_cast<unsigned long long>(plan.registryMoved), static_cast<unsigned long long>(plan.registryCapacity),
             plan.registryFits ? "yes" : "NO");

@@ -154,9 +154,11 @@ Design and risks: `PROPOSAL_A3_LOOKUP_TRACING.md` (approved 2026-12-13). Decisio
    - `A4 dry run done`: how many would share, and the count per exclusion;
    - `A4 sharing totals (decision 5, RL-0049)` (0.10.26+): how many plugins would share now, how many more with each further hook or test, and how many have an ID clash. In 0.10.25 the same numbers are in `A4 if records keep their local IDs (RL-0049)`;
    - `A4 save plugin list (C3, RL-0047)`: how many names the save would keep today, and with C3;
-   - `Code comparison done`: how many functions were fingerprinted (34 of 34 since 0.10.25);
+   - `Code comparison done`: how many functions were fingerprinted (39 of 39 since 0.10.27);
+   - `Medium format instead of sharing (RL-0050)` (0.10.27+): how many of the plugins past the limit fit the medium format as they are, and how many need new IDs;
    - `Code identity check (f4_decomp image_check)` (0.10.24+): `Matched` should be 15 or 16 of 16. A lower number, with its `Code identity mismatch` lines, means another build or a mod that patched that code. Note which code-patching mods are installed (for example the runtime precombine/previs mods).
 6. **Offline, no game needed (0.10.24+):** from the zip's `Tools` folder, run `atlas-inspect.exe a4plan "<game>\Data" "%LOCALAPPDATA%\Fallout4\plugins.txt" --limit 200`. It prints the same plan as the in-game dry run, one row per sharing plugin. Send its output too if you can. It works for any game version.
+7. **Which plugins fit the medium format (0.10.27+), offline:** `atlas-inspect.exe medium "<game>\Data" "%LOCALAPPDATA%\Fallout4\plugins.txt" > medium.txt`. It reads every full plugin to its end, so a large load order takes a while. It changes nothing.
 
 ## 5. FERS tests
 

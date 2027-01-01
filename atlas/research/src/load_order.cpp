@@ -1,4 +1,5 @@
 #include "atlas/research/load_order.hpp"
+#include "atlas/research/medium.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -56,9 +57,16 @@ namespace atlas::research
         return out;
     }
 
+    bool MediumModInstalled(const std::filesystem::path& dataDir)
+    {
+        std::error_code ec;
+        return std::filesystem::exists(dataDir / "F4SE" / "Plugins" / "MediumMasters.dll", ec);
+    }
+
     Projection ProjectLoadOrder(const std::vector<LoadOrderEntry>& order, const std::filesystem::path& dataDir)
     {
         Projection p;
+        p.mediumModInstalled = MediumModInstalled(dataDir);
 
         // Pass 1: read every active plugin's header, in list order.
         std::vector<ProjectedPlugin> listed;
@@ -107,7 +115,24 @@ namespace atlas::research
                 }
             }
 
-            if (pp.light)
+            if (pp.summary->IsMedium())
+            {
+                // The mod's rules (RL-0050): a next object ID above 010000, or a 257th medium plugin, loads as a full one.
+                const auto next = pp.summary->header.nextObjectId & 0xFFFFFFu;
+                if (!p.mediumModInstalled) pp.notes.push_back("has the medium flag, but MediumMasters.dll is not installed: the game loads it as a full plugin");
+                else if (next > kMediumMaxNextObjectId) pp.notes.push_back("has the medium flag, but its next object ID is above 010000: it loads as a full plugin");
+                else if (p.mediumPlugins == kMediumPluginCapacity) pp.notes.push_back("has the medium flag, but 256 medium plugins are loaded already: it loads as a full plugin");
+                else pp.medium = true;
+            }
+
+            if (pp.medium)
+            {
+                char id[32];
+                std::snprintf(id, sizeof id, "medium, FD%02X0001-FD%02XFFFF", p.mediumPlugins, p.mediumPlugins);
+                ++p.mediumPlugins;
+                pp.notes.push_back(id);
+            }
+            else if (pp.light)
             {
                 ++p.lightPlugins;
                 if (nextLight <= formid::kMaxLightIndex) pp.slot = formid::RuntimeSlot{ true, nextLight++ };
@@ -150,6 +175,8 @@ namespace atlas::research
             p.warnings.push_back(std::to_string(p.fullOverCapacity) + " full plugin(s) beyond the documented 254-slot limit");
         if (p.lightOverCapacity > 0)
             p.warnings.push_back(std::to_string(p.lightOverCapacity) + " light plugin(s) beyond the documented 4096-slot limit");
+        if (p.mediumPlugins > 0 && p.fullPlugins > formid::kPrevisCombinedPrefix)
+            p.warnings.push_back("full index FD is taken by a full plugin and by the medium plugins: only 253 full plugins fit beside medium ones (RL-0050)");
         if (!p.plugins.empty() && Lower(p.plugins.front().name) != "fallout4.esm")
             p.warnings.push_back("first active plugin is not Fallout4.esm");
         return p;

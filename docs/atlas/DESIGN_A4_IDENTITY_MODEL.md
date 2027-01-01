@@ -102,6 +102,40 @@ The aim of a 64-bit form identity is not dropped. The question is where it lives
 **Assessment:**
 - **F-engine** stands or falls with W. It is not considered until the W measurement shows that W is feasible.
 - **F-offline** needs no engine work. If it is ever wanted, it belongs with the Multiplexer, not Atlas.
+- **Update 2027-01-01 (RL-0050): the useful part of `.espx` now exists, as Option M below.** A new kind of plugin does not need a new extension or 64-bit IDs. Recommendation: do not build `.espx`.
+
+### Option M — Medium plugins (added 2027-01-01; RL-0050)
+
+**The idea** comes from Starfield, and the MediumMasters mod brings it to Fallout 4 1.10.163: a header flag (`0x400`) marks a plugin as medium. Medium plugins share the one full index `FD`, and the next 8 bits say which of them it is: `FDxxyyyy`.
+
+| | Full | Medium | Light |
+|---|---|---|---|
+| Plugins | 253 (`00`–`FC`) | 256 | 4,096 |
+| New records each | 16.7 M | 65,535 | 4,096 |
+| Runtime ID | `xxyyyyyy` | `FDxxyyyy` | `FExxxyyy` |
+
+**Compared with what `.espx` was meant to do:** more plugins (yes: 253 full + 256 medium), a new kind of file that is converted once (yes: a flag, and new IDs where needed), 64-bit IDs (no, and not needed: the IDs still fit in 32 bits, so the engine, saves and DLLs keep their layouts).
+
+**Compared with T1 (A4):**
+
+| | T1, index sharing | M, medium plugins |
+|---|---|---|
+| Plugin files | unchanged | converted: the flag, and new IDs for records above `FFFF` |
+| ID space | one 24-bit space for all sharing plugins, so **IDs clash** | 16 bits per plugin, so **no clashes** |
+| Plugins with precombines | excluded | allowed: the mod draws such a cell's objects as ordinary ones |
+| Registry file | needed, permanent | not needed: the file's own ID and the plugin's position give the ID |
+| Existing saves | a plugin that starts to share gets new IDs for the records that move | a converted plugin gets new IDs for the records that were renumbered |
+| Saves afterwards | need Atlas and its registry | need the mod and its `.fos.mm` file |
+| Engine changes | C1–C3, C5, L5, L10 (and L11, L12): 6 to 8 sites | over 50 places |
+| State | design and tested logic, no hook | released as a beta |
+
+**Ways to use it:**
+
+| | What Atlas does | Assessment |
+|---|---|---|
+| **M1** | works beside the existing mod: reports which plugins fit, reads medium load orders correctly, never runs A4 with it | **recommended now.** No engine work, and it solves the plugin limit for plugins that fit |
+| M2 | continues A4 for plugins that do not fit the medium format | only if the numbers show a need. It cannot run beside the mod as designed |
+| M3 | its own medium support, written from the engine research, without any of the mod's code. One thing it could add: plugins whose IDs all fit already could load as medium **without** being converted | possible, but it repeats work another author maintains. Only if the mod is abandoned or its author wants to work together |
 
 ### Option T — Translation layer: keep the engine's 32-bit IDs, change what an index means
 

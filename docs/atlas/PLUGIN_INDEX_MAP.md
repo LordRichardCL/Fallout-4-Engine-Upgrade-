@@ -32,7 +32,7 @@ Status of each address: *located* = in `atlas/data/addresses/1.10.163.0.tsv` (ma
 |---|---|---|---|
 | `RegisterAdditionalArchivesForFile` | `0x11D410` *(decomp)* | registers the plugin's BA2s; **returns at once for index 0** | C1 gives `S`, so the archives register |
 | `CDX::Register` (via `RegisterResourceIndexList`) | `0x36DF80` *(decomp)* | puts the index in the top byte of the plugin's CDX keys, except keys for Fallout4.esm cells | plugins with precombines are excluded (decision 3) |
-| `0x1B55BD0` | *(decomp)* | stores the index in the object at `TESFile+0x50` | set through C1's setter |
+| `0x1B55BD0` | *(decomp)* | attaches the plugin file (`TESFile+0x50`) to the one page cache for all plugin files, **keyed by the index byte**. Called by `0x1304E0` (not for `FE`) and for per-thread copies `0x132B60`. **Corrected (RL-0050):** earlier this row said C1's setter was enough | **C5:** not for a sharing plugin |
 
 ## 3. Loading records
 

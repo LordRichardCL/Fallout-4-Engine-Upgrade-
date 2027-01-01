@@ -96,7 +96,7 @@ namespace atlas::diagnostics
         // Message names follow "[ATLAS] [Channel] ", so "] X" matches a message that starts with X.
         static const std::vector<std::string> kNeedles{
             "] Query", "] Executable", "] Address database", "] Plugin limits", "] Prediction", "] Over limit",
-            "] File list", "] Startup timing", "] A4 ", "] Code ", "WARNING", "Internal error", "refused", "skipped", "error",
+            "] File list", "] Startup timing", "] A4 ", "] Medium ", "] Code ", "WARNING", "Internal error", "refused", "skipped", "error",
         };
         return kNeedles;
     }

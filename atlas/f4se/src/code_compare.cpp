@@ -51,6 +51,12 @@ namespace atlas::f4se
             { 0x3AE720, 135, "C4 L8: interior cell block", true },
             { 0x3AE7B0, 138, "C4 L9: interior cell sub-block", true },
             { 0x3ED0F0, 2017, "C4 L10: reference edited-by-another-plugin test", true },
+            // Found through the MediumMasters mod (RL-0050)
+            { 0x1B55BD0, 47, "C5: attach the page cache, keyed by plugin index", true },
+            { 0x1B54590, 866, "C5: read through the page cache", true },
+            { 0x1547E0, 14, "C4 L11: form matches a file ID without its index", true },
+            { 0x3BD030, 262, "C4 L12: find a reference in a plugin file", true },
+            { 0x130A20, 359, "find a form in a plugin file (L11)", true },
         };
         return kTargets;
     }

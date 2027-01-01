@@ -1,5 +1,6 @@
 #include "atlas/research/a4_plan.hpp"
 #include "atlas/research/load_order.hpp"
+#include "atlas/research/medium.hpp"
 #include "atlas/research/plugin_file.hpp"
 #include "atlas/research/save_scan.hpp"
 #include "atlas_test.hpp"
@@ -496,7 +497,7 @@ TEST_CASE("A4 dry run: records found by their local ID keep it or clash, and edi
                                 Group("INFO", Concat({ Record("INFO", 0x01000801, Bytes{}), Record("INFO", 0x01000802, Bytes{}) })),
                                 Group("NPC_", Record("NPC_", 0x00012345, Sub("EDID", Str("Override")))) });   // an override does not count
         case 4: return Group("CELL", cell(0x01000800, 0x0001));   // a new interior cell
-        case 5: return Group("CELL", cell(0x01000800, 0x0002));   // a new exterior cell: shares
+        case 5: return Group("CELL", cell(0x01000800, 0x0002));   // a new exterior cell
         default: return Bytes{};
         }
     });
@@ -511,8 +512,9 @@ TEST_CASE("A4 dry run: records found by their local ID keep it or clash, and edi
     CHECK(!plan.sharing[0].excluded);
     CHECK(!plan.sharing[0].localIdNamed.Any());
 
-    // All four define 000800. P4's interior cell must keep it, so P2's weapon and P5's exterior cell move; P3's NPC must
-    // keep it too, so P3 clashes (it also has dialogue, so it is placed after the plugins that need no hook).
+    // All four define 000800. P4's interior cell must keep it, so P2's weapon moves. P5's exterior cell must keep it too
+    // (it labels its children's group, RL-0050), and so must P3's NPC: both clash. P3 also has dialogue, so it is placed
+    // after the plugins that need no hook.
     CHECK_EQ(plan.sharing[0].idsMoved, 1u);
     const auto& npc = plan.sharing[1];
     CHECK(npc.excluded);
@@ -527,9 +529,12 @@ TEST_CASE("A4 dry run: records found by their local ID keep it or clash, and edi
     CHECK_EQ(plan.sharing[2].localIdNamed.interiorCells, 1u);
     CHECK_EQ(plan.sharing[2].idsKept, 1u);
 
-    CHECK(!plan.sharing[3].excluded);
+    CHECK(plan.sharing[3].exclusion == A4Exclusion::LocalIdClash);
+    CHECK(plan.sharing[3].clashNeedsOnlyFindHooks);   // no file is named after an exterior cell of a plugin without previs
+    CHECK(!npc.clashNeedsOnlyFindHooks);              // but one is after an NPC
     CHECK_EQ(plan.sharing[3].newCells.checked, 1u);
     CHECK_EQ(plan.sharing[3].localIdNamed.interiorCells, 0u);
+    CHECK_EQ(plan.sharing[3].localIdNamed.cells, 1u);
 
     const auto& refs = plan.sharing[4];
     CHECK(refs.excluded);
@@ -537,13 +542,16 @@ TEST_CASE("A4 dry run: records found by their local ID keep it or clash, and edi
     CHECK((refs.sharedReferenceOverrides == std::vector<std::string>{ "P2.esp (1)" }));
     CHECK(refs.exclusionReason.find("edits placed references of sharing plugins: P2.esp (1)") != std::string::npos);
 
-    CHECK_EQ(plan.registryRecords, 3u);
-    CHECK_EQ(plan.registryMoved, 2u);
-    CHECK_EQ(plan.totals.withC1toC3, 3u);
-    CHECK_EQ(plan.totals.withVoiceHook, 3u);
-    CHECK_EQ(plan.totals.withReferenceHook, 4u);
-    CHECK_EQ(plan.totals.withPrevisTest, 4u);
-    CHECK_EQ(plan.totals.clashes, 1u);
+    CHECK_EQ(plan.registryRecords, 2u);
+    CHECK_EQ(plan.registryMoved, 1u);
+    CHECK_EQ(plan.totals.withC1toC3, 2u);
+    CHECK_EQ(plan.totals.withVoiceHook, 2u);
+    CHECK_EQ(plan.totals.withReferenceHook, 3u);
+    CHECK_EQ(plan.totals.withPrevisTest, 3u);
+    CHECK_EQ(plan.totals.clashes, 2u);
+    CHECK_EQ(plan.totals.clashesOnlyFind, 1u);
+    CHECK_EQ(plan.totals.mediumAsIs, 5u);   // every ID is below 010000
+    CHECK_EQ(plan.totals.mediumRenumber, 0u);
 
     // atlas-inspect a4plan prints the same plan offline
     const auto text = FormatA4Plan(plan);
@@ -553,10 +561,12 @@ TEST_CASE("A4 dry run: records found by their local ID keep it or clash, and edi
     CHECK(text.find("EXCL") != std::string::npos && text.find("P3.esp") != std::string::npos);
     CHECK(text.find("ID clash (decision 5): record 000800 must keep its ID, but P4.esp already has it") != std::string::npos);
     CHECK(text.find("IDs: 0 kept, 1 moved") != std::string::npos);
-    CHECK(text.find("Would share 3, excluded 2:") != std::string::npos);
-    CHECK(text.find("ID clash 1, dialogue (needs L5) 0, edits of shared references (needs L10) 1") != std::string::npos);
-    CHECK(text.find("Would share: 3 now; 3 with the voice hook (L5); 4 with the reference hook (L10) too; 4 if the previs test passes (0 Fallout4.esm-cell candidates). ID clashes: 1") != std::string::npos);
-    CHECK(text.find("Registry: 3 records (2 moved)") != std::string::npos);
+    CHECK(text.find("Would share 2, excluded 3:") != std::string::npos);
+    CHECK(text.find("ID clash 2, dialogue (needs L5) 0, edits of shared references (needs L10) 1") != std::string::npos);
+    CHECK(text.find("Would share: 2 now; 2 with the voice hook (L5); 3 with the reference hook (L10) too; 3 if the previs test passes (0 Fallout4.esm-cell candidates). ID clashes: 2") != std::string::npos);
+    CHECK(text.find("Of the clashes, 1 would go with the hooks L11 and L12.") != std::string::npos);
+    CHECK(text.find("Medium format (RL-0050), for the same 5 plugins: 5 fit as they are, 0 after new IDs.") != std::string::npos);
+    CHECK(text.find("Registry: 2 records (1 moved)") != std::string::npos);
 }
 
 TEST_CASE("A4 dry run: NPCs and SCOLs share, dialogue waits for the voice hook, and a previs candidate must keep its references (RL-0049)")
@@ -636,6 +646,135 @@ TEST_CASE("cell scan: a cell without DATA counts as interior (fail closed)")
     REQUIRE(r.summary.has_value());
     CHECK_EQ(r.summary->newCells.interior, 1u);
     CHECK_EQ(r.summary->newRecordsByType.at("CELL"), 1u);
+}
+
+TEST_CASE("A4 dry run: records the engine reads again by local ID must keep it (RL-0050)")
+{
+    // P2 and P3 define 000800 as `first` and `second`. The ID can only stay with P2.
+    const auto plan = [](const char* first, const char* second) {
+        const auto dir = kTmp / (std::string("a4find_") + first + second);
+        auto order = FullOrder(dir, 4, [&](int i) {
+            const auto one = [](const char* type) { return Group(type, Record(type, 0x01000800, Sub("EDID", Str("X")))); };
+            return i == 2 ? one(first) : i == 3 ? one(second) : Bytes{};
+        });
+        A4PlanOptions options;
+        options.fullLimit = 3;
+        return PlanIndexSharing(ProjectLoadOrder(order, dir), dir, options);
+    };
+    for (const char* type : { "WRLD", "QUST", "DIAL", "REFR", "ACHR" })
+    {
+        const auto p = plan("KYWD", type);   // the keyword moves, the record that is read again keeps its ID
+        REQUIRE_EQ(p.sharing.size(), 2u);
+        CHECK_EQ(p.sharing[0].idsMoved, 1u);
+        CHECK(p.sharing[1].idsFit && p.sharing[1].idsKept == 1 && p.sharing[1].localIdNamed.Any());
+        const auto both = plan(type, type);
+        CHECK(both.sharing[0].idsFit);
+        CHECK(both.sharing[1].exclusion == A4Exclusion::LocalIdClash);
+        CHECK(both.sharing[1].clashNeedsOnlyFindHooks);
+    }
+    CHECK(!plan("SCOL", "SCOL").sharing[1].clashNeedsOnlyFindHooks);
+}
+
+TEST_CASE("medium format: which plugins fit it, and what it would take (RL-0050)")
+{
+    const auto dir = kTmp / "medium";
+    const auto read = [&](const char* name, std::uint32_t flags, const Bytes& body, std::uint32_t nextId = 0x801) {
+        auto tes4 = Tes4({ "Fallout4.esm" }, flags);
+        // HEDR is the first subrecord: type 4, size 2, version 4, count 4, next object ID 4
+        for (std::size_t i = 0; i < 4; ++i) tes4[24 + 6 + 8 + i] = static_cast<unsigned char>(nextId >> (8 * i));
+        ReadOptions options;
+        options.collectNewLocalIds = true;
+        options.scanCells = true;
+        const auto r = ReadPlugin(Write(dir, name, Concat({ tes4, body })), options);
+        CHECK(r.summary.has_value());
+        if (!r.summary) return MediumCheck{};
+        CHECK_EQ(r.summary->header.nextObjectId, nextId);
+        return CheckMedium(*r.summary);
+    };
+    const auto weapon = [](std::uint32_t id) { return Record("WEAP", id, Sub("EDID", Str("W"))); };
+
+    auto c = read("fits.esp", 0, Group("WEAP", Concat({ weapon(0x01000001), weapon(0x0100FFFF), weapon(0x00FFFFFF) })));   // the last is an override
+    CHECK(c.fit == MediumFit::FlagOnly);
+    CHECK_EQ(c.records, 2u);
+    CHECK(Describe(c).find("fits as it is: only the header changes (the flag)") != std::string::npos);
+
+    // The mod takes a flagged plugin with a next object ID above 010000 as a full one.
+    CHECK(!read("next.esp", 0, Group("WEAP", weapon(0x01000800)), 0x10000).nextObjectIdTooHigh);
+    c = read("next2.esp", 0x400, Group("WEAP", weapon(0x01000800)), 0x10001);
+    CHECK(c.fit == MediumFit::FlagOnly && c.nextObjectIdTooHigh);
+
+    c = read("over.esp", 0, Concat({ Group("WEAP", Concat({ weapon(0x01010000), weapon(0x01000800), weapon(0x01000000) })),
+                                     Group("NPC_", Record("NPC_", 0x01012345, Sub("EDID", Str("N")))) }));
+    CHECK(c.fit == MediumFit::Renumber);
+    CHECK_EQ(c.outOfRange, 3u);   // 010000, 012345 and 000000
+    CHECK_EQ(c.namedOutOfRange, 1u);
+    CHECK(Describe(c).find("needs new IDs for 3 of 4 records, 1 of them with files named after the ID") != std::string::npos);
+
+    CHECK(read("light.esp", 0x200, Bytes{}).fit == MediumFit::AlreadyLight);
+    CHECK(read("both.esp", 0x600, Bytes{}).fit == MediumFit::AlreadyLight);   // light wins
+    CHECK(read("medium.esp", 0x400, Group("WEAP", weapon(0x01000800))).fit == MediumFit::AlreadyMedium);
+
+    Bytes many;
+    for (std::uint32_t id = 1; id <= 0x10000; ++id)
+    {
+        const auto r = Record("KYWD", 0x01000000 | id, Bytes{});
+        many.insert(many.end(), r.begin(), r.end());
+    }
+    c = read("many.esp", 0, Group("KYWD", many));
+    CHECK(c.fit == MediumFit::TooManyRecords);
+    CHECK_EQ(c.records, 0x10000u);
+    CHECK(read("cut.esp", 0, Bytes(7, 0)).fit == MediumFit::Unreadable);
+}
+
+TEST_CASE("medium plugins take no full index, but only with the mod installed (RL-0050)")
+{
+    const auto dir = kTmp / "mediumorder";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    const auto build = [&](int mediums, int fulls) {
+        std::vector<LoadOrderEntry> order{ { "Fallout4.esm", true } };
+        Write(dir, "Fallout4.esm", Tes4({}, 0x1));
+        for (int i = 0; i < mediums; ++i)
+        {
+            const auto name = "M" + std::to_string(i) + ".esp";
+            Write(dir, name.c_str(), Tes4({ "Fallout4.esm" }, 0x400));
+            order.push_back({ name, true });
+        }
+        for (int i = 1; i < fulls; ++i)
+        {
+            const auto name = "F" + std::to_string(i) + ".esp";
+            Write(dir, name.c_str(), Tes4({ "Fallout4.esm" }));
+            order.push_back({ name, true });
+        }
+        return order;
+    };
+    auto p = ProjectLoadOrder(build(2, 3), dir);
+    CHECK(!p.mediumModInstalled);
+    CHECK_EQ(p.fullPlugins, 5u);   // the plain game takes a medium plugin as a full one
+    CHECK_EQ(p.mediumPlugins, 0u);
+    CHECK(p.plugins[1].notes.back().find("not installed") != std::string::npos);
+
+    Write(dir / "F4SE" / "Plugins", "MediumMasters.dll", Bytes(4, 0));
+    p = ProjectLoadOrder(build(257, 253), dir);
+    CHECK(p.mediumModInstalled);
+    CHECK_EQ(p.mediumPlugins, 256u);
+    CHECK_EQ(p.fullPlugins, 254u);   // the 257th medium plugin is loaded as a full one
+    CHECK(p.plugins[1].medium && !p.plugins[1].slot);
+    CHECK_EQ(p.plugins[2].notes.back(), std::string("medium, FD010001-FD01FFFF"));
+    CHECK(!p.plugins[257].medium);
+    CHECK_EQ(p.plugins[257].slot->index, 1u);
+    CHECK(std::any_of(p.warnings.begin(), p.warnings.end(), [](const auto& w) { return w.find("only 253 full plugins fit") != std::string::npos; }));
+
+    const auto plan = PlanIndexSharing(p, dir);
+    CHECK(std::any_of(plan.warnings.begin(), plan.warnings.end(), [](const auto& w) { return w.find("cannot run together") != std::string::npos; }));
+    CHECK_EQ(plan.fullPlugins, 254u);
+
+    const auto report = ReportMedium(ProjectLoadOrder(build(1, 4), dir), dir);
+    CHECK_EQ(report.rows.size(), 3u);   // F1-F3: not the game's own master, and not the medium plugin
+    CHECK_EQ(report.Count(MediumFit::FlagOnly), 3u);
+    const auto text = FormatMediumReport(report);
+    CHECK(text.find("4 full, 0 light, 1 medium plugins") != std::string::npos);
+    CHECK(text.find("Making the 3 that fit medium would leave 1 full plugins.") != std::string::npos);
 }
 
 TEST_CASE("A4 dry run: precombines in edits of a cell from another master are not a Fallout4.esm-cell candidate (RL-0047 E)")

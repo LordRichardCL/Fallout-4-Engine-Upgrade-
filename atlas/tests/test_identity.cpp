@@ -1,6 +1,6 @@
 // Atlas.Identity tests: the registry's rules, and the translator run against a small model of the engine.
 //
-// The model reproduces only behaviour recorded in RESEARCH_LOG.md (index bytes, the FF skip, per-thread file copies,
+// The model reproduces only behaviour recorded in RESEARCH_LOG.md (index bytes, the FF skip, per-thread file copies, the page cache,
 // ClearData and a second CompileFiles, the save's plugin list and ID conversion). It is a design check, not evidence
 // about the game: what holds here must still be shown in game.
 #include "atlas/identity/identity.hpp"
@@ -40,11 +40,14 @@ namespace
         std::map<std::uint32_t, std::string> forms;   // runtime ID -> "plugin:local"
         std::vector<std::string> collisions, neverLoaded;
 
-        // The three A4 changes; empty = the unmodified game.
+        std::map<std::uint32_t, std::string> pageCache;   // 64 KB pages of plugin files, by key
+
+        // The A4 changes; empty = the unmodified game.
         std::function<std::uint8_t(File&, std::uint8_t)> c1;
         std::function<void()> afterIndices;
         std::function<std::uint32_t(const File&, std::uint32_t)> c2;
         std::optional<std::uint8_t> c3;
+        std::optional<std::uint8_t> c5;   // files with this index get no page cache
 
         File& Add(const std::string& name, std::vector<std::uint32_t> records, bool light = false)
         {
@@ -101,6 +104,15 @@ namespace
         std::uint32_t ToRuntime(const File& f, std::uint32_t id) const
         {
             return c2 ? c2(f, id) : EngineRuntimeId({ &f, f.index, f.light, f.lightIndex }, id);
+        }
+
+        // RL-0050: one cache for all plugin files. Its key is the file's index byte and the page number, not the file. A
+        // light file is never attached to it (0x1304E0), and reads from disk.
+        std::string ReadPage(const File& f, std::uint32_t page)
+        {
+            const auto onDisk = f.name + "@" + std::to_string(page);
+            if (f.index == 0xFE || (c5 && f.index == *c5)) return onDisk;
+            return pageCache.try_emplace((std::uint32_t{ f.index } << 24 | page) + 1, onDisk).first->second;
         }
 
         // RL-0036/RL-0047 D: the count is one byte.
@@ -182,6 +194,7 @@ namespace
                 return translator->ToRuntime({ root, f.index, f.light, f.lightIndex }, id);
             };
             e.c3 = static_cast<std::uint8_t>(keep + 1);
+            e.c5 = slotIndex;
         }
     };
 
@@ -352,6 +365,31 @@ TEST_CASE("model, cell streaming: a per-thread file copy gives the same IDs only
         // Kept plugins never depend on it.
         const auto keptCopy = e.ThreadCopy(*e.list[7]);
         CHECK_EQ(e.ToRuntime(*keptCopy, 0x800), 0x07000800u);
+    }
+}
+
+TEST_CASE("model, page cache: plugins with one index read each other's pages unless they stay out of the cache (RL-0050)")
+{
+    for (const bool withC5 : { true, false })
+    {
+        Engine e;
+        Fill(e, 252, 5);
+        e.Add("Light.esl", { 0x800 }, true);
+        Atlas a;
+        a.Install(e, 252);
+        if (!withC5) e.c5.reset();
+        e.CompileFiles();
+        int wrong = 0;
+        for (int pass = 0; pass < 2; ++pass)
+            for (const auto& f : e.list)
+                for (const std::uint32_t page : { 0u, 1u })
+                {
+                    const auto copy = e.ThreadCopy(*f);   // a copy carries the index too
+                    if (e.ReadPage(*f, page) != f->name + "@" + std::to_string(page)) ++wrong;
+                    if (e.ReadPage(*copy, page) != f->name + "@" + std::to_string(page)) ++wrong;
+                }
+        // Without C5, all 5 sharing plugins get the slot plugin's pages: 5 files, 2 pages, 2 passes, original and copy.
+        CHECK_EQ(wrong, withC5 ? 0 : 40);
     }
 }
 

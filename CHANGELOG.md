@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.27: Medium plugins (the MediumMasters mod), and two A4 design bugs it showed us (RL-0050)
+- **Medium plugins:** a mod brings Starfield's medium format to Fallout 4 1.10.163: up to 256 plugins share index `FD`, with 65,535 records each. Atlas now knows the format. It does not implement it.
+  - **New offline command `atlas-inspect medium <Data> <plugins.txt>`:** for every full plugin, whether it fits as it is (only its header would change), needs new IDs, or has too many records.
+  - The load-order prediction knows that medium plugins take no full index when `MediumMasters.dll` is installed.
+  - The A4 dry run shows the same check for each plugin past the limit, and warns when the mod is installed: A4 and the mod patch the same functions, so they cannot run together.
+- **A4 design bug 1:** the game keeps the plugin files' data in one cache, keyed by plugin index. Plugins that share an index would have read each other's data. New planned change C5: sharing plugins stay out of that cache, as light plugins do today.
+- **A4 design bug 2:** during play the game finds cells, worldspaces, quests, topics and placed references in their files by local ID. Those records must keep their ID too. **The dry run now applies this, so expect more ID clashes than in 0.10.26.** A new count says how many would go away with two more hooks (L11, L12).
+- **Code comparison:** 39 functions (was 34).
+- Still read-only: nothing is hooked, changed or written.
+
 ## 0.10.26: Extra plugins' records keep their own IDs (decision 5)
 - **The A4 dry run now plans with the rule you approved:** a record keeps its own ID in the shared slot when it is free, and only moves when another sharing plugin already has it.
   - Plugins with NPCs, SCOL meshes or interior cells are no longer excluded for having them, only if one of those IDs clashes. The log names the record and both plugins.

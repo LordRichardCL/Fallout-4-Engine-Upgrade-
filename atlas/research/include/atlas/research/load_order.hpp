@@ -33,6 +33,9 @@ namespace atlas::research
         std::string name;
         bool found = false;
         bool light = false;
+        /// Loads as FDxxyyyy: it has the medium flag and the MediumMasters mod is installed (RL-0050). `slot` is empty
+        /// then, because the engine's own plugin lists do not hold it.
+        bool medium = false;
         bool master = false;
         std::optional<formid::RuntimeSlot> slot;   ///< nullopt = over capacity or not loadable
         std::vector<std::string> notes;
@@ -44,10 +47,16 @@ namespace atlas::research
         std::vector<ProjectedPlugin> plugins;
         std::uint32_t fullPlugins = 0;
         std::uint32_t lightPlugins = 0;
+        std::uint32_t mediumPlugins = 0;        ///< loaded as medium, not counted in fullPlugins
+        bool mediumModInstalled = false;
         std::uint32_t fullOverCapacity = 0;
         std::uint32_t lightOverCapacity = 0;
         std::vector<std::string> warnings;
     };
+
+    /// The MediumMasters mod (Nexus 113060): Data\F4SE\Plugins\MediumMasters.dll exists. It makes the 1.10.163 game load
+    /// medium-flagged plugins as FDxxyyyy, and patches the functions A4 would need (RL-0050).
+    [[nodiscard]] bool MediumModInstalled(const std::filesystem::path& dataDir);
 
     /// Reads each active plugin's header from `dataDir`, orders masters before non-masters (stable) and assigns runtime
     /// slots. Unloadable entries are kept, in list order among the non-masters, with no slot.

@@ -1464,11 +1464,14 @@ TEST_CASE("A4 dry run: off by default; on with a simulated limit, it logs the pl
     CHECK(Contains(on.lines, "A4 would share: P5.esp | Position: 5"));
     CHECK(Contains(on.lines, "A4 gate G1 (source reviewed, RL-0043)"));
     CHECK(Contains(on.lines, "A4 dry run done | Would share: 3 | Excluded: 0"));
-    CHECK(Contains(on.lines, "Named by local ID: NPC_ 0, INFO 0, SCOL 0, interior CELL 0 | Status: would share"));
+    CHECK(Contains(on.lines, "Named by local ID: NPC_ 0, INFO 0, SCOL 0, interior CELL 0 | Read again by local ID: WRLD 0, CELL 0, QUST 0, DIAL 0, references 0 | "
+                             "Medium format: fits as it is: only the header changes (the flag) | Status: would share"));
     CHECK(Contains(on.lines, "A4 sharing totals (decision 5, RL-0049) | Would share now: 3 | With the voice hook (L5): 3"));
     CHECK(Contains(on.lines, "By ID clash: 0 | By dialogue (needs L5): 0 | By edits of shared references (needs L10): 0"));
     CHECK(Contains(on.lines, "A4 save plugin list (C3, RL-0047) | Today: the save stores 6 of 6 full plugin names (8-bit count) | With C3: 4"));
-    CHECK(Contains(on.lines, "If the previs test passes: 3 (0 Fallout4.esm-cell candidates, RL-0047 E) | ID clashes: 0"));
+    CHECK(Contains(on.lines, "If the previs test passes: 3 (0 Fallout4.esm-cell candidates, RL-0047 E) | ID clashes: 0 (0 would go with"));
+    CHECK(Contains(on.lines, "Medium format instead of sharing (RL-0050) | Plugins past the limit: 3 | Fit as they are: 3 | Fit after new IDs: 0 | MediumMasters.dll: not installed"));
+    CHECK(!Contains(on.lines, "Medium plugins (MediumMasters.dll installed"));
     CHECK(Contains(on.lines, "| Took ms: unavailable"));   // the test host has no clock
     CHECK_EQ(on.observations, 0);   // documented address: no engine read at all
 

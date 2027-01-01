@@ -57,7 +57,8 @@ add_library(atlas_identity identity/src/identity.cpp)
 target_include_directories(atlas_identity PUBLIC identity/include)
 
 # Atlas.Research - plugin file reader and load-order index projection (offline, read-only).
-add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.cpp research/src/save_scan.cpp research/src/a4_plan.cpp)
+add_library(atlas_research research/src/plugin_file.cpp research/src/load_order.cpp research/src/save_scan.cpp research/src/a4_plan.cpp
+    research/src/medium.cpp)
 target_include_directories(atlas_research PUBLIC research/include)
 target_link_libraries(atlas_research PUBLIC atlas_formid atlas_identity PRIVATE atlas_zlib)
 

@@ -21,6 +21,8 @@ namespace atlas::research
     inline constexpr std::uint32_t kFlagMaster = 0x00000001;
     inline constexpr std::uint32_t kFlagLocalized = 0x00000080;
     inline constexpr std::uint32_t kFlagLight = 0x00000200;
+    /// Starfield's medium flag. The 1.10.163 engine ignores it; the MediumMasters mod gives it a meaning (RL-0050).
+    inline constexpr std::uint32_t kFlagMedium = 0x00000400;
     inline constexpr std::uint32_t kFlagCompressed = 0x00040000;   // on ordinary records
 
     struct PluginHeader
@@ -34,6 +36,7 @@ namespace atlas::research
 
         [[nodiscard]] bool IsMasterFlagged() const noexcept { return (flags & kFlagMaster) != 0; }
         [[nodiscard]] bool IsLightFlagged() const noexcept { return (flags & kFlagLight) != 0; }
+        [[nodiscard]] bool IsMediumFlagged() const noexcept { return (flags & kFlagMedium) != 0; }
     };
 
     struct PluginSummary
@@ -69,6 +72,9 @@ namespace atlas::research
         /// interior CELLs (RL-0046 C). A CELL that could not be read is left out here; it counts in uncheckedCells.
         std::vector<std::uint32_t> newNamedLocalIds;
         std::vector<std::uint32_t> newReferenceLocalIds;   ///< the part that is placed references (previs lists, RL-0049)
+        /// The part whose ID labels a group in the file: new WRLD, CELL, QUST and DIAL records. To read one of their
+        /// children again, the engine compares that label with the form's local ID (0x1547E0, RL-0050).
+        std::vector<std::uint32_t> newParentLocalIds;
         struct CellMarkers
         {
             std::uint64_t checked = 0;      ///< CELL records whose subrecords were read completely
@@ -89,6 +95,8 @@ namespace atlas::research
 
         /// Light per header flag or .esl extension (documented engine behaviour, unverified by Atlas).
         [[nodiscard]] bool IsLight() const;
+        /// Has the medium flag and is not light, which wins (RL-0050). Says nothing about whether the game honours it.
+        [[nodiscard]] bool IsMedium() const { return header.IsMediumFlagged() && !IsLight(); }
         /// Master per header flag or .esm/.esl extension (documented engine behaviour, unverified by Atlas).
         [[nodiscard]] bool IsMaster() const;
     };

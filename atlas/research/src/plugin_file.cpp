@@ -32,6 +32,8 @@ namespace atlas::research
                                                                      Sig("PBAR"), Sig("PBEA"), Sig("PCON"), Sig("PFLA"), Sig("PHZD") };
         // Records the engine names files after by local ID (RL-0046 C). Interior CELLs are added once their DATA is read.
         constexpr std::array kLocalIdNamedTypes{ Sig("NPC_"), Sig("INFO"), Sig("SCOL") };
+        // Records whose ID labels a group of children in the file (RL-0050).
+        constexpr std::array kParentTypes{ Sig("WRLD"), Sig("CELL"), Sig("QUST"), Sig("DIAL") };
         constexpr std::array kPrecombineMarkers{ Sig("PCMB"), Sig("XCRI") };
         constexpr std::array kPrevisMarkers{ Sig("VISI"), Sig("RVIS"), Sig("XPRI") };
         constexpr std::array kWorldTypes{ Sig("WRLD"), Sig("CELL"), Sig("LAND"), Sig("NAVM"), Sig("REFR"),
@@ -310,6 +312,8 @@ namespace atlas::research
                             s.newNamedLocalIds.push_back(local);
                         if (std::find(kReferenceTypes.begin(), kReferenceTypes.end(), h.type) != kReferenceTypes.end())
                             s.newReferenceLocalIds.push_back(local);
+                        if (std::find(kParentTypes.begin(), kParentTypes.end(), h.type) != kParentTypes.end())
+                            s.newParentLocalIds.push_back(local);
                     }
                 }
                 if (options.scanCells && h.type == kCELL)

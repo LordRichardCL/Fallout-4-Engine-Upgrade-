@@ -10,6 +10,7 @@
 #include "atlas/formid/formid.hpp"
 #include "atlas/identity/identity.hpp"
 #include "atlas/research/load_order.hpp"
+#include "atlas/research/medium.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -53,15 +54,23 @@ namespace atlas::research
         NeedsReferenceHook,        ///< edits references of another sharing plugin (C4 L10, 0x3ED0F0)
     };
 
-    /// New records the engine names files (or files cell blocks) after by their file-local ID (RL-0046 C). They must keep
-    /// that ID in the slot (decision 5), or their assets would be lost or misplaced.
+    /// New records the engine finds something by, using their file-local ID. They must keep that ID in the slot
+    /// (decision 5). The first four name files or cell blocks (RL-0046 C). The others are how the engine reads a plugin
+    /// again during play (RL-0050): it compares the local ID with a group's label in the file (TESFile::FindForm
+    /// 0x130A20 -> 0x1547E0), or with the reference's own ID (0x3BD030).
     struct A4LocalIdNamed
     {
         std::uint64_t npcs = 0;               ///< NPC_: FaceGen head mesh and face textures (0x5B8F90, 0x5B57F0, 0x6938A0)
         std::uint64_t dialogue = 0;           ///< INFO: voice file name and folder (0x6124F0, 0x6135D0)
         std::uint64_t staticCollections = 0;  ///< SCOL: SCOL\<plugin>\CM<id>.NIF (0x2FCE40, 0x2FE850)
         std::uint64_t interiorCells = 0;      ///< new interior CELLs: cell block and sub-block (0x3AE720, 0x3AE7B0)
-        [[nodiscard]] bool Any() const noexcept { return npcs || dialogue || staticCollections || interiorCells; }
+        std::uint64_t cells = 0;              ///< every new CELL: labels the group with its references and terrain
+        std::uint64_t worldspaces = 0;        ///< WRLD: labels the group with its cells
+        std::uint64_t quests = 0;             ///< QUST: labels the group with its topics, branches and scenes
+        std::uint64_t topics = 0;             ///< DIAL: labels the group with its INFOs
+        std::uint64_t references = 0;         ///< placed references: read one by one while their cell is not loaded
+        [[nodiscard]] bool Any() const noexcept
+        { return npcs || dialogue || staticCollections || cells || worldspaces || quests || topics || references; }
     };
 
     struct A4SharingPlugin
@@ -98,6 +107,10 @@ namespace atlas::research
         std::uint64_t idsKept = 0, idsMoved = 0;
         bool needsVoiceHook = false;       ///< C4 L5
         bool needsReferenceHook = false;   ///< C4 L10
+        /// The ID clash is only about records the engine reads again by local ID, so two more hooks (C4 L11 and L12)
+        /// would resolve it. A clash of a record with files named after its ID would stay.
+        bool clashNeedsOnlyFindHooks = false;
+        MediumCheck medium;   ///< whether the medium format would do instead (RL-0050)
         std::vector<A4Assignment> sample;
     };
 
@@ -124,6 +137,8 @@ namespace atlas::research
         {
             std::uint32_t withC1toC3 = 0, withVoiceHook = 0, withReferenceHook = 0, withPrevisTest = 0;
             std::uint32_t clashes = 0;   ///< plugins, candidates included, with a record that must keep its ID but cannot
+            std::uint32_t clashesOnlyFind = 0;   ///< of them, those the hooks L11 and L12 would resolve (RL-0050)
+            std::uint32_t mediumAsIs = 0, mediumRenumber = 0;   ///< of ALL plugins past the limit: fit the medium format
         } totals;
         /// The save's plugin list (RL-0047 D): the 8-bit full-plugin count the game writes today, and with C3.
         std::uint32_t savedFullCountToday = 0;

@@ -668,7 +668,17 @@ namespace atlas::f4se
                                                                        { "Entries", std::to_string(creationClub.size()) } });
         }
         const auto order = research::WithImplicitMasters(research::ParseLoadOrder(in, true), m_settings.dataDirectory, creationClub);
-        const auto comparison = pluginmanager::Compare(research::ProjectLoadOrder(order, m_settings.dataDirectory), observed);
+        const auto projection = research::ProjectLoadOrder(order, m_settings.dataDirectory);
+        if (projection.mediumModInstalled)
+        {
+            // The mod keeps medium plugins out of the engine's own lists, so they show as "only predicted" below.
+            m_log->Emit(Channel::PluginIndexing, "Medium plugins (MediumMasters.dll installed, RL-0050)", {
+                { "Medium", std::to_string(projection.mediumPlugins) }, { "Full", std::to_string(projection.fullPlugins) },
+                { "Full limit", projection.mediumPlugins ? "253 (the medium plugins use index FD)" : "254" } });
+            for (const auto& p : projection.plugins)
+                if (p.medium) m_log->Emit(Channel::PluginIndexing, "Medium plugin: " + p.name, { { "Form IDs", p.notes.back() } });
+        }
+        const auto comparison = pluginmanager::Compare(projection, observed);
         for (const auto& line : comparison.lines)
             if (!line.match)
                 m_log->Emit(Channel::PluginIndexing, "Prediction mismatch: " + line.name, { { "Predicted", line.predicted }, { "Observed", line.observed } });
@@ -1050,6 +1060,9 @@ namespace atlas::f4se
                 { "Compressed cells checked", n(s.compressedCells) }, { "Cells not readable", n(s.uncheckedCells) },
                 { "Named by local ID", "NPC_ " + n(l.npcs) + ", INFO " + n(l.dialogue) + ", SCOL " + n(l.staticCollections) +
                                            ", interior CELL " + n(l.interiorCells) },
+                { "Read again by local ID", "WRLD " + n(l.worldspaces) + ", CELL " + n(l.cells) + ", QUST " + n(l.quests) + ", DIAL " + n(l.topics) +
+                                                ", references " + n(l.references) },
+                { "Medium format", s.read ? research::Describe(s.medium) : "-" },
                 { "Status", s.excluded ? "EXCLUDED: " + s.exclusionReason : "would share" } });
             if (!s.sharedReferenceOverrides.empty())
             {
@@ -1083,7 +1096,10 @@ namespace atlas::f4se
             { "Would share now", n(plan.totals.withC1toC3) }, { "With the voice hook (L5)", n(plan.totals.withVoiceHook) },
             { "With the reference hook (L10) too", n(plan.totals.withReferenceHook) },
             { "If the previs test passes", n(plan.totals.withPrevisTest) + " (" + n(plan.baseGameCellCandidates) + " Fallout4.esm-cell candidates, RL-0047 E)" },
-            { "ID clashes", n(plan.totals.clashes) } });
+            { "ID clashes", n(plan.totals.clashes) + " (" + n(plan.totals.clashesOnlyFind) + " would go with the hooks L11 and L12, RL-0050)" } });
+        m_log->Emit(Channel::PluginIndexing, "Medium format instead of sharing (RL-0050)", {
+            { "Plugins past the limit", n(plan.sharing.size()) }, { "Fit as they are", n(plan.totals.mediumAsIs) },
+            { "Fit after new IDs", n(plan.totals.mediumRenumber) }, { "MediumMasters.dll", projection.mediumModInstalled ? "installed" : "not installed" } });
         m_log->Emit(Channel::PluginIndexing, "A4 dry run done", { { "Would share", n(plan.sharing.size() - excluded) }, { "Excluded", n(excluded) },
                                                                  { "By new cells", n(byNewCells) }, { "By override cells only", n(byOverridesOnly) },
                                                                  { "By unreadable cells", n(unchecked) },

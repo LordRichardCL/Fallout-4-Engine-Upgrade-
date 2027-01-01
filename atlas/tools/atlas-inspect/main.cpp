@@ -6,6 +6,8 @@
 //                [--all-active]                         treat every line as active (loadorder.txt style)
 //   atlas-inspect a4plan <DataDir> <plugins.txt>        the A4 dry run offline (any game version; nothing written)
 //                [--limit N] [--ccc Fallout4.ccc] [--all-active]
+//   atlas-inspect medium <DataDir> <plugins.txt>        which plugins fit the medium format (MediumMasters mod)
+//                [--ccc Fallout4.ccc] [--all-active]
 //   atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]
 //                                                       show what the address policy allows
 //   atlas-inspect version <Fallout4.exe>                read the runtime version from the executable
@@ -20,6 +22,7 @@
 #include "atlas/formid/formid.hpp"
 #include "atlas/research/a4_plan.hpp"
 #include "atlas/research/load_order.hpp"
+#include "atlas/research/medium.hpp"
 #include "atlas/research/plugin_file.hpp"
 #include "atlas/research/save_scan.hpp"
 
@@ -39,6 +42,7 @@ namespace
                   "  atlas-inspect plugin <file>\n"
                   "  atlas-inspect loadorder <DataDir> <plugins.txt> [--all-active]\n"
                   "  atlas-inspect a4plan <DataDir> <plugins.txt> [--limit N] [--ccc Fallout4.ccc] [--all-active]\n"
+                  "  atlas-inspect medium <DataDir> <plugins.txt> [--ccc Fallout4.ccc] [--all-active]\n"
                   "  atlas-inspect addresses <file.tsv> <runtime> <id> [research|probe|read|call|hook]\n"
                   "  atlas-inspect version <Fallout4.exe>\n"
                   "  atlas-inspect savescan <copy of a .fos save>\n"
@@ -99,7 +103,7 @@ namespace
         {
             char slot[16] = "  --  ";
             if (pl.slot) std::snprintf(slot, sizeof slot, pl.slot->light ? "FE:%03X" : "%02X", pl.slot->index);
-            std::printf("%-8s  %-5s  %s\n", slot, !pl.found ? "?" : pl.light ? "light" : pl.master ? "full*" : "full", pl.name.c_str());
+            std::printf("%-8s  %-5s  %s\n", slot, !pl.found ? "?" : pl.medium ? "med" : pl.light ? "light" : pl.master ? "full*" : "full", pl.name.c_str());
             for (const auto& n : pl.notes) std::printf("                  ! %s\n", n.c_str());
         }
         std::printf("\nfull plugins  %u / %u   (over capacity: %u)\nlight plugins %u / %u   (over capacity: %u)\n",
@@ -110,7 +114,7 @@ namespace
         return 0;
     }
 
-    int CmdA4Plan(int argc, char** argv)
+    int CmdPlan(int argc, char** argv, bool medium)
     {
         const std::filesystem::path dataDir = argv[2];
         std::ifstream list(argv[3]);
@@ -121,7 +125,7 @@ namespace
         for (int i = 4; i < argc; ++i)
         {
             const std::string a = argv[i];
-            if (a == "--limit" && i + 1 < argc) options.fullLimit = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+            if (a == "--limit" && !medium && i + 1 < argc) options.fullLimit = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
             else if (a == "--ccc" && i + 1 < argc) ccc = argv[++i];
             else if (a == "--all-active") allActive = true;
             else { std::printf("unknown option %s\n", a.c_str()); return Usage(); }
@@ -129,8 +133,14 @@ namespace
         std::error_code ec;
         const auto creationClub = std::filesystem::exists(ccc, ec) ? atlas::research::ReadCreationClubList(ccc) : std::vector<std::string>{};
         const auto order = atlas::research::WithImplicitMasters(atlas::research::ParseLoadOrder(list, !allActive), dataDir, creationClub);
-        const auto plan = atlas::research::PlanIndexSharing(atlas::research::ProjectLoadOrder(order, dataDir), dataDir, options);
+        const auto projection = atlas::research::ProjectLoadOrder(order, dataDir);
         std::printf("Creation Club list: %s (%zu entries)\n", ccc.string().c_str(), creationClub.size());
+        if (medium)
+        {
+            std::fputs(atlas::research::FormatMediumReport(atlas::research::ReportMedium(projection, dataDir)).c_str(), stdout);
+            return 0;
+        }
+        const auto plan = atlas::research::PlanIndexSharing(projection, dataDir, options);
         std::fputs(atlas::research::FormatA4Plan(plan).c_str(), stdout);
         return 0;
     }
@@ -263,7 +273,8 @@ int main(int argc, char** argv)
     if (cmd == "plugin") return CmdPlugin(argv[2]);
     if (cmd == "version") return CmdVersion(argv[2]);
     if (cmd == "savescan") return CmdSaveScan(argv[2]);
-    if (cmd == "a4plan" && argc >= 4) return CmdA4Plan(argc, argv);
+    if (cmd == "a4plan" && argc >= 4) return CmdPlan(argc, argv, false);
+    if (cmd == "medium" && argc >= 4) return CmdPlan(argc, argv, true);
     if (cmd == "loadorder" && argc >= 4) return CmdLoadOrder(argv[2], argv[3], argc >= 5 && std::string(argv[4]) == "--all-active");
     if (cmd == "hookgate" && argc >= 6) return CmdHookGate(argv[2], argv[3], argv[4], argv[5], argc >= 7 ? argv[6] : nullptr);
     if (cmd == "signature" && argc >= 5) return CmdSignature(argv[2], argv[3], argv[4], argc >= 6 ? argv[5] : nullptr);
