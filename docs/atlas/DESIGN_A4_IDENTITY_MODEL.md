@@ -133,8 +133,8 @@ The aim of a 64-bit form identity is not dropped. The question is where it lives
 
 | | What Atlas does | Assessment |
 |---|---|---|
-| **M1** | works beside the existing mod: reports which plugins fit, reads medium load orders correctly, never runs A4 with it | **recommended now.** No engine work, and it solves the plugin limit for plugins that fit |
-| M2 | continues A4 for plugins that do not fit the medium format | only if the numbers show a need. It cannot run beside the mod as designed |
+| **M1** | works beside the existing mod: reports which plugins fit, reads medium load orders correctly, never runs A4 with it | **chosen by the user (2027-01-01).** No engine work, and it solves the plugin limit for plugins that fit |
+| M2 | continues A4 for plugins that do not fit the medium format | **on hold.** Only if the numbers show a need. It cannot run beside the mod as designed |
 | M3 | its own medium support, written from the engine research, without any of the mod's code. One thing it could add: plugins whose IDs all fit already could load as medium **without** being converted | possible, but it repeats work another author maintains. Only if the mod is abandoned or its author wants to work together |
 
 ### Option T — Translation layer: keep the engine's 32-bit IDs, change what an index means

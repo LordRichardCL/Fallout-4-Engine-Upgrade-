@@ -9,6 +9,15 @@
 
 namespace atlas::f4se
 {
+    bool PatchedByMediumMod(std::uint32_t rva)
+    {
+        static constexpr std::array<std::uint32_t, 17> kPatched{
+            0x116C20, 0x131FA0, 0x132B60, 0x1547E0, 0x2FCE40, 0x2FE850, 0x30C030, 0x3AE720, 0x3AE7B0,
+            0x3ED0F0, 0x5B57F0, 0x5B8F90, 0x6124F0, 0x6135D0, 0x6938A0, 0xCDE410, 0xCDF570,
+        };
+        return std::find(kPatched.begin(), kPatched.end(), rva) != kPatched.end();
+    }
+
     const std::vector<CodeTarget>& DefaultCodeTargets()
     {
         // GOG 1.10.163.0 RVAs from FERS (RL-0025 to RL-0035) and f4_decomp (RL-0046, RL-0047). Every length is the

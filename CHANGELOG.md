@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.28: Working alongside the MediumMasters mod (RL-0051)
+- **Decided:** Atlas works alongside the MediumMasters mod. A4 (plugins sharing one index) is on hold until the numbers from your load order are in.
+- **Fixed for games with the mod installed:** the `File list (G1)` check would have called medium plugins out of order. They are now counted as `Active medium`.
+- **Code comparison:** with the mod installed, the 17 functions it patches are marked `(patched by MediumMasters)`, so an expected difference is not read as a problem. The code identity check and the lookup trace do not touch anything the mod patches.
+- Still read-only: nothing is hooked, changed or written.
+
 ## 0.10.27: Medium plugins (the MediumMasters mod), and two A4 design bugs it showed us (RL-0050)
 - **Medium plugins:** a mod brings Starfield's medium format to Fallout 4 1.10.163: up to 256 plugins share index `FD`, with 65,535 records each. Atlas now knows the format. It does not implement it.
   - **New offline command `atlas-inspect medium <Data> <plugins.txt>`:** for every full plugin, whether it fits as it is (only its header would change), needs new IDs, or has too many records.

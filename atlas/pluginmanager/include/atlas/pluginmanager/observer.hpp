@@ -73,6 +73,8 @@ namespace atlas::pluginmanager
         std::uint32_t recordFlags = 0;
         [[nodiscard]] bool Active() const noexcept { return compileIndex != 0xFF; }          ///< F4SE ModInfo::IsActive
         [[nodiscard]] bool Light() const noexcept { return (recordFlags & 0x200) != 0; }     ///< F4SE ModInfo::IsLight
+        /// How the MediumMasters mod leaves a medium plugin in memory: index FD, medium flag, not light (RL-0050).
+        [[nodiscard]] bool Medium() const noexcept { return compileIndex == 0xFD && (recordFlags & 0x600) == 0x400; }
     };
 
     struct FileListState
@@ -90,6 +92,7 @@ namespace atlas::pluginmanager
         std::uint32_t active = 0;
         std::uint32_t activeFull = 0;
         std::uint32_t activeLight = 0;
+        std::uint32_t activeMedium = 0;   ///< in the list but, by the mod's design, in neither array; not compared
         bool fullOrderMatches = false;    ///< active full files appear in the files array's order
         bool lightOrderMatches = false;   ///< active light files appear in the smallFiles array's order
         bool fullBeforeLight = false;     ///< every active full file comes before every active light file

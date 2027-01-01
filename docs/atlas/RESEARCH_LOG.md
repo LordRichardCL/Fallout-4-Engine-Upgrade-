@@ -1778,3 +1778,12 @@ The offline tools already work there. Whether to start that port is the user's d
 
 ### E. New in 0.10.27, all read-only
 - `atlas-inspect medium`; medium plugins in the load-order prediction; the medium check, the longer must-keep list and the L11/L12 count in the A4 dry run; five more functions in the code comparison; a page-cache test in the engine model, which fails without C5.
+
+## 2027-01-01 · RL-0051 · Decision: work alongside the MediumMasters mod; Atlas's checks made ready for it
+
+- **Decision (user, 2027-01-01):** option M1 of RL-0050. Atlas works alongside the mod, and **A4 stays on hold**. What lifts or ends the hold: how many of the user's full plugins fit the medium format (`atlas-inspect medium`), and how many clash under A4 (the dry run).
+- **Checked:** the mod's patched addresses (RL-0050) against everything Atlas reads or hooks.
+  - **No overlap:** `TESForm::LookupByID` `0x152C90` (the A3 lookup trace), and all 16 ranges of the code identity check.
+  - **Overlap:** 17 of the 39 compared functions. With the mod installed they differ from the plain game. The log now marks them.
+- **Found and fixed:** the mod leaves medium plugins in the engine's file list, active, with index `FD`, and keeps them out of both plugin arrays. `File list (G1)` compares the list with the arrays, so it would have reported a wrong order. Medium plugins are now counted apart.
+- **Status:** from reading the mod's code. UNVERIFIED in game until a log with the mod installed is in (TESTING §4.5 step 8).

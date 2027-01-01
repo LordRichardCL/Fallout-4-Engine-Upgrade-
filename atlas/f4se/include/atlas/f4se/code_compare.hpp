@@ -50,6 +50,10 @@ namespace atlas::f4se
     /// already known to match Steam (LookupByID 0x152C90, and 0x119D70 from RL-0029).
     [[nodiscard]] const std::vector<CodeTarget>& DefaultCodeTargets();
 
+    /// Whether the MediumMasters mod (1.0.0 beta 13) patches the function at `rva` (RL-0051). With the mod installed, a
+    /// difference from the plain game is expected there.
+    [[nodiscard]] bool PatchedByMediumMod(std::uint32_t rva);
+
     /// Parses "0x131FA0:55, 0x1549F0, 132740" (hex RVA, optional ':' window in decimal or 0x hex). Invalid items are
     /// reported in `warnings` and skipped; at most kMaxCompareTargets are kept.
     [[nodiscard]] std::vector<CodeTarget> ParseCodeTargets(const std::string& text, std::vector<std::string>& warnings);

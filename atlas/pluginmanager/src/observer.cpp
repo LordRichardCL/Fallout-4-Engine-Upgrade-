@@ -153,6 +153,12 @@ namespace atlas::pluginmanager
         {
             if (!f.Active()) continue;
             ++r.active;
+            // A full plugin at FD that only happens to have the flag is in the files array, so it is compared as usual.
+            if (f.Medium() && std::none_of(arrays.full.begin(), arrays.full.end(), [&](const auto& o) { return Lower(o.name) == Lower(f.name); }))
+            {
+                ++r.activeMedium;
+                continue;
+            }
             if (f.Light())
             {
                 ++r.activeLight;

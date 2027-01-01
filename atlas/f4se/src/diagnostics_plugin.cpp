@@ -644,6 +644,7 @@ namespace atlas::f4se
             m_log->Emit(Channel::PluginIndexing, "File list (G1)", {
                 { "Listed", std::to_string(report.listed) }, { "Active", std::to_string(report.active) },
                 { "Active full", std::to_string(report.activeFull) }, { "Active light", std::to_string(report.activeLight) },
+                { "Active medium", std::to_string(report.activeMedium) },
                 { "Full order = files array", report.fullOrderMatches ? "yes" : "NO" },
                 { "Light order = smallFiles array", report.lightOrderMatches ? "yes" : "NO" },
                 { "All full before light", report.fullBeforeLight ? "yes" : "no" },
@@ -935,20 +936,26 @@ namespace atlas::f4se
                                                           { "Image", image.valid ? "valid" : image.problem },
                                                           { "Note", "read-only; compare with atlas/tools/code-compare/Compare-AtlasCode.ps1 and the GOG Fallout4.exe" } });
         if (!image.valid) return;
+        const bool mediumMod = research::MediumModInstalled(m_settings.dataDirectory);
+        if (mediumMod)
+            m_log->Emit(Channel::Runtime, "Code comparison: MediumMasters.dll is installed (RL-0051)", {
+                { "Note", "it patches some of these functions; their lines say so, and a difference there is expected" } });
         int ok = 0;
         for (const auto& target : targets)
         {
             const auto fp = FingerprintCode(*m_host.memory, m_host.imageBase, image, target);
+            const auto name = target.name + (mediumMod && PatchedByMediumMod(target.rva) ? " (patched by MediumMasters)" : "");
             if (!fp.ok)
             {
-                m_log->Emit(Channel::Runtime, "Code fingerprint", { { "RVA", diagnostics::Hex8(target.rva) }, { "Problem", fp.problem }, { "Name", target.name } });
+                m_log->Emit(Channel::Runtime, "Code fingerprint", { { "RVA", diagnostics::Hex8(target.rva) }, { "Problem", fp.problem }, { "Name", name } });
                 continue;
             }
             ++ok;
             m_log->Emit(Channel::Runtime, "Code fingerprint", { { "RVA", diagnostics::Hex8(target.rva) },
                                                                { "Range", diagnostics::Hex8(fp.begin) + "-" + diagnostics::Hex8(fp.end) },
                                                                { "Bytes", std::to_string(fp.bytes.size()) }, { "Source", fp.source },
-                                                               { "SHA-256", fp.sha256 }, { "Name", target.name } });
+                                                               { "SHA-256", fp.sha256 },
+                                                               { "Name", name } });
             // Every raw byte (at most kMaxCompareBytes), so the code can be checked without another run.
             const std::size_t shown = fp.bytes.size();
             for (std::size_t at = 0; at < shown; at += 32)

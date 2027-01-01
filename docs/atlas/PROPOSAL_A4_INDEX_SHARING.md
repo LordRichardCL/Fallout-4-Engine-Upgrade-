@@ -1,6 +1,6 @@
 # A4: plugins beyond 254 by index sharing (T1)
 
-**On hold since 2027-01-01 until question 6 (§7) is answered:** a released mod reaches the same goal with medium plugins (DESIGN Option M, RL-0050).
+**On hold since 2027-01-01 (decision 6, §7):** Atlas works alongside the MediumMasters mod, which reaches the same goal with medium plugins (DESIGN Option M, RL-0050, RL-0051). Nothing here is to be hooked or reviewed for hooking until the user lifts the hold.
 
 **Status: proposal; decisions 1–4 accepted (2026-12-20) and decision 5, keep local IDs, accepted (2026-12-31, §7). Stage 0 (the read-only dry run) is implemented in 0.10.14. Nothing that changes the engine is implemented or approved.** It follows the Atlas rules:
 - evidence first, then the proposed change, then a testing strategy;
@@ -255,7 +255,7 @@ Each stage ends with a log review before the next starts. **Rollback** at any st
 
 ## 7. Decisions (recorded 2026-12-20)
 
-The user accepted all five. The gates in §3 stay open; C1–C3 still need their own hook-site proposal (§6 step 3).
+The user accepted the first five, and chose M1 in the sixth. The gates in §3 stay open; C1–C3 still need their own hook-site proposal (§6 step 3).
 
 | Question | Decision |
 |---|---|
@@ -265,7 +265,7 @@ The user accepted all five. The gates in §3 stay open; C1–C3 still need their
 | 4. **Start stage 0** (the read-only dry run) now? | **Accepted**; implemented in 0.10.14 (§8) |
 | 5. **Keep each record's own local ID** when it is free (§2.9), instead of packing from `0x800`? (2026-12-31) | **Accepted** (2026-12-31); in the dry run since 0.10.26. The user's next log shows how many plugins clash |
 
-| 6. **Medium plugins (DESIGN Option M) or A4?** M1: work beside the MediumMasters mod. M2: continue A4. M3: Atlas's own medium support (2027-01-01) | **Open.** Recommended: M1, and decide on M2 when the numbers from the user's load order are in |
+| 6. **Medium plugins (DESIGN Option M) or A4?** M1: work beside the MediumMasters mod. M2: continue A4. M3: Atlas's own medium support (2027-01-01) | **M1, and A4 stays on hold** (2027-01-01). The hold is looked at again when the medium and clash counts from the user's load order are in |
 
 ## 8. Stage 0: the dry run (0.10.14)
 

@@ -3,8 +3,10 @@
 #include "atlas/pluginmanager/observer.hpp"
 #include "atlas_test.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -295,6 +297,24 @@ TEST_CASE("file list (G1): read in list order, compared with the arrays; bad lis
     CHECK(!swapped.fullOrderMatches);
     CHECK_EQ(swapped.differences.size(), 2u);
 
+    // With the MediumMasters mod, a medium plugin is in the list and in neither array: counted, not a difference (RL-0051).
+    PutFile(m, 0x20004000, "Medium.esp", 0xFD, 0x0010, 0x400);
+    PutList(m, kHandler + 0xFB0, 0x31000000, { 0x20000000, 0x20004000, 0x20001000, 0x20002000 });
+    const auto medium = pluginmanager::CompareFileList(pluginmanager::ReadFileList(m, kHandler), pluginmanager::ReadLoadedFiles(m, kHandler));
+    CHECK_EQ(medium.activeMedium, 1u);
+    CHECK_EQ(medium.active, 4u);
+    CHECK_EQ(medium.activeFull, 2u);
+    CHECK(medium.fullOrderMatches && medium.lightOrderMatches && medium.differences.empty());
+    // A plugin with the flag that is in the files array (no mod) is an ordinary full plugin.
+    pluginmanager::FileListState flagged{ { { "F.esp", 0xFD, 0, 0x400 } }, {} };
+    pluginmanager::ObservedState arrays;
+    arrays.full.resize(1);
+    arrays.full[0].name = "F.esp";
+    const auto plain = pluginmanager::CompareFileList(flagged, arrays);
+    CHECK_EQ(plain.activeMedium, 0u);
+    CHECK(plain.activeFull == 1 && plain.fullOrderMatches);
+    PutList(m, kHandler + 0xFB0, 0x31000000, { 0x20001000, 0x20000000, 0x20002000 });
+
     // A cycle stops at the node limit; an unreadable node stops the walk.
     m.Put(0x31000000 + 8, std::uint64_t{ kHandler + 0xFB0 });   // second node points back to the head
     pluginmanager::EngineLayout small;
@@ -496,7 +516,7 @@ TEST_CASE("plugin: located address -> loaded files observed once")
     const auto r = Simulate("located", memory);
     CHECK_EQ(r.observations, 1);
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Observed loaded files | Trigger: GameDataReady | Full: 2 | Light: 1 | Problems: 0"));
-    CHECK(Contains(r.lines, "File list (G1) | Listed: 3 | Active: 3 | Active full: 2 | Active light: 1 | Full order = files array: yes | "
+    CHECK(Contains(r.lines, "File list (G1) | Listed: 3 | Active: 3 | Active full: 2 | Active light: 1 | Active medium: 0 | Full order = files array: yes | "
                             "Light order = smallFiles array: yes | All full before light: yes | +0x372 on full files: 0x000 x2"));
     CHECK(!Contains(r.lines, "File list problem"));
     CHECK(Contains(r.lines, "[ATLAS] [PluginIndexing] Plugin: A.esp | Assigned index: 0x01"));
@@ -1311,6 +1331,9 @@ TEST_CASE("code identity: exact ranges are hashed and compared with published ha
         CHECK(t.exact && t.window > 0 && t.window <= f4se::kMaxCompareBytes);
         CHECK(seen.insert(t.rva).second);
     }
+    // The functions the MediumMasters mod patches are all in the list, and none is needed for the identity check.
+    CHECK_EQ(std::count_if(defaults.begin(), defaults.end(), [](const auto& t) { return f4se::PatchedByMediumMod(t.rva); }), 17);
+    for (const auto& t : f4se::DecompImageProbes()) CHECK(!f4se::PatchedByMediumMod(t.rva));
     CHECK_EQ(f4se::DecompImageProbes().size(), 16u);
     CHECK_EQ(f4se::kDecompImageProbesNeeded, 15u);
 }
@@ -1364,6 +1387,32 @@ TEST_CASE("code comparison: range rule and parsing")
     CHECK(s.compareCode);
 }
 
+TEST_CASE("code comparison: functions the MediumMasters mod patches are marked when it is installed (RL-0051)")
+{
+    auto memory = SampleEngine();
+    PutImage(memory);
+    std::vector<std::uint8_t> code(0x400, 0x90);
+    memory.PutBytes(kBase + 0x2000, code.data(), code.size());
+    const auto dir = std::filesystem::temp_directory_path() / "atlas_medium_mod";
+    std::filesystem::create_directories(dir / "F4SE" / "Plugins");
+    std::ofstream(dir / "F4SE" / "Plugins" / "MediumMasters.dll") << "x";
+    static std::filesystem::path data;
+    data = dir;
+    g_tweakSettings = [](f4se::PluginSettings& s) {
+        s.compareCode = true;
+        s.compareTargets = { { 0x2000, 0, "test entry" }, { 0x131FA0, 55, "converter" } };   // the second is outside this small image
+        s.dataDirectory = data;
+    };
+    const auto on = Simulate("documented", memory);
+    g_tweakSettings = nullptr;
+    std::filesystem::remove_all(dir);
+    CHECK(Contains(on.lines, "Code comparison: MediumMasters.dll is installed (RL-0051)"));
+    CHECK(Contains(on.lines, "| Name: test entry"));
+    CHECK(!Contains(on.lines, "test entry (patched by MediumMasters)"));
+    CHECK(Contains(on.lines, "Name: converter (patched by MediumMasters)"));
+    CHECK(f4se::PatchedByMediumMod(0x131FA0) && !f4se::PatchedByMediumMod(0x152C90));   // the lookup trace's function is not patched
+}
+
 TEST_CASE("code comparison: off by default; on, it logs fingerprints and bytes without changing anything")
 {
     auto memory = SampleEngine();
@@ -1385,6 +1434,7 @@ TEST_CASE("code comparison: off by default; on, it logs fingerprints and bytes w
     CHECK(Contains(on.lines, "Code fingerprint bytes | RVA: 0x00002000 | At: 0x000023E0 | Bytes: 90 90"));
     CHECK(Contains(on.lines, "Code fingerprint | RVA: 0x00009000 | Problem: code unreadable"));
     CHECK(Contains(on.lines, "Code comparison done | Fingerprinted: 1 of 2"));
+    CHECK(!Contains(on.lines, "MediumMasters"));
     // The decomp's ranges are not in this small fake image: none match, each is listed, and the result says so.
     CHECK(Contains(on.lines, "Code identity check (f4_decomp image_check) | Matched: 0 of 16 | Needed: 15 | Result: NOT the code the decomp describes"));
     CHECK(Contains(on.lines, "Code identity mismatch | Detail: 0x0002B110: unreadable"));
